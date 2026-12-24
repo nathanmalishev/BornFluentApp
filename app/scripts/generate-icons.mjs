@@ -13,23 +13,43 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, '..');
 const logoPath = path.join(appDir, 'public/images/logo-mark.svg');
 const logoSvg = fs.readFileSync(logoPath, 'utf8');
+// Full-bleed variant of the mark: the rounded tile fills the whole canvas so
+// iOS/Android can apply their own masks without exposing dark padding.
+function fullBleedSvg(scale = 1) {
+  let svg = logoSvg.replace(
+    /<rect x="8" y="8" width="496" height="496" rx="116"/g,
+    '<rect x="0" y="0" width="512" height="512"',
+  );
+  if (scale !== 1) {
+    const idx = svg.indexOf('<!-- back bubble');
+    svg =
+      svg.slice(0, idx) +
+      `<g transform="translate(256 256) scale(${scale}) translate(-256 -256)">` +
+      svg.slice(idx, svg.lastIndexOf('</svg>')) +
+      '</g></svg>';
+  }
+  return svg;
+}
+const logoFullBleed = fullBleedSvg();
+const logoAdaptive = fullBleedSvg(0.92);
 const tmpDir = path.join(appDir, 'build/icons');
 fs.mkdirSync(tmpDir, { recursive: true });
 
 const BG = '#1c1a17';
 
-function html({ width, height, logoSize, bg, transparent = false }) {
+function html({ width, height, logoSize, bg, transparent = false, svg = logoSvg, radius = 0 }) {
   return `<!doctype html><html><head><style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{width:${width}px;height:${height}px;background:${transparent ? 'transparent' : bg};display:flex;align-items:center;justify-content:center;overflow:hidden}
+html,body{background:transparent}
+.wrap{width:${width}px;height:${height}px;background:${transparent ? 'transparent' : bg};display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:${radius}}
 svg{width:${logoSize}px;height:${logoSize}px;display:block}
-</style></head><body>${logoSvg}</body></html>`;
+</style></head><body><div class="wrap">${svg}</div></body></html>`;
 }
 
-async function render(page, file, { width, height, logoSize, bg = BG, transparent = false }) {
+async function render(page, file, { width, height, logoSize, bg = BG, transparent = false, svg, radius }) {
   await page.setViewportSize({ width, height });
-  await page.setContent(html({ width, height, logoSize, bg, transparent }));
-  await page.screenshot({ path: file, omitBackground: transparent });
+  await page.setContent(html({ width, height, logoSize, bg, transparent, svg, radius }));
+  await page.screenshot({ path: file, omitBackground: true });
 }
 
 function sipsResize(src, dst, width, height) {
@@ -47,9 +67,37 @@ async function main() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ deviceScaleFactor: 1 });
 
-  // Master app icon (1024x1024): dark background + brand mark.
+  // Master app icon (1024x1024): full-bleed orange tile (OS applies the mask).
   const iconMaster = path.join(tmpDir, 'icon-1024.png');
-  await render(page, iconMaster, { width: 1024, height: 1024, logoSize: 700 });
+  await render(page, iconMaster, {
+    width: 1024,
+    height: 1024,
+    logoSize: 1024,
+    bg: '#E85A2A',
+    svg: logoFullBleed,
+  });
+
+  // Web apple-touch-icon (180x180): also full-bleed so iOS rounds it itself.
+  const appleTouchIcon = path.join(appDir, 'public/apple-touch-icon.png');
+  await render(page, appleTouchIcon, {
+    width: 180,
+    height: 180,
+    logoSize: 180,
+    bg: '#E85A2A',
+    svg: logoFullBleed,
+  });
+  console.log('apple-touch-icon ->', appleTouchIcon);
+
+  // Round Android legacy icon: same full-bleed art clipped to a circle.
+  const roundIconMaster = path.join(tmpDir, 'icon-round-1024.png');
+  await render(page, roundIconMaster, {
+    width: 1024,
+    height: 1024,
+    logoSize: 1024,
+    bg: '#E85A2A',
+    svg: logoFullBleed,
+    radius: '50%',
+  });
 
   // iOS AppIcon (single 1024 universal).
   const iosIcon = path.join(appDir, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png');
@@ -77,13 +125,21 @@ async function main() {
     ['xxhdpi', 144, 324],
     ['xxxhdpi', 192, 432],
   ];
+  // Adaptive foreground: full-bleed orange tile with the bubbles kept inside
+  // the 66% safe zone, so any launcher mask (circle/squircle) crops only orange.
   const fgMaster = path.join(tmpDir, 'android-foreground-432.png');
-  await render(page, fgMaster, { width: 432, height: 432, logoSize: 250, transparent: true });
+  await render(page, fgMaster, {
+    width: 432,
+    height: 432,
+    logoSize: 432,
+    bg: '#E85A2A',
+    svg: logoAdaptive,
+  });
   for (const [density, legacy, fg] of densities) {
     const dir = path.join(resDir, `mipmap-${density}`);
     if (!fs.existsSync(dir)) continue;
     sipsResize(iconMaster, path.join(dir, 'ic_launcher.png'), legacy, legacy);
-    sipsResize(iconMaster, path.join(dir, 'ic_launcher_round.png'), legacy, legacy);
+    sipsResize(roundIconMaster, path.join(dir, 'ic_launcher_round.png'), legacy, legacy);
     sipsResize(fgMaster, path.join(dir, 'ic_launcher_foreground.png'), fg, fg);
     console.log('android mipmap', density);
   }
@@ -91,7 +147,7 @@ async function main() {
     path.join(resDir, 'values/ic_launcher_background.xml'),
     `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1C1A17</color>
+    <color name="ic_launcher_background">#E85A2A</color>
 </resources>
 `,
   );
