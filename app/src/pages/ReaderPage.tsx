@@ -22,6 +22,7 @@ import { ReaderTopBar } from '../components/reader/ReaderTopBar';
 import { ChapterTabs } from '../components/reader/ChapterTabs';
 import { SentenceList } from '../components/reader/SentenceList';
 import { WordSheet, type MarkStatus, type WordSheetData } from '../components/reader/WordSheet';
+import { storeExternalStory } from '../components/community/storyStorage';
 import { SettingsSheet } from '../components/reader/SettingsSheet';
 import { AudioPlayer } from '../components/reader/AudioPlayer';
 import {
@@ -131,10 +132,45 @@ export function ReaderPage() {
     [numericId],
   );
   const catalogStory = numericId !== null ? catalog.storyById.get(numericId) : undefined;
-  const rawStory = validLocationStory ?? externalStory ?? catalogStory ?? null;
+  const localStory = validLocationStory ?? externalStory ?? catalogStory ?? null;
+
+  // Community/custom stories are not in the bundled catalog. When we arrive via
+  // a deep link, reload, or a plain link without a stored payload, look them up
+  // from the API before giving up with "Story not found".
+  const [fetchedStory, setFetchedStory] = useState<{ id: number; story: Story } | null>(null);
+  const [lookupFinishedFor, setLookupFinishedFor] = useState<number | null>(null);
+  const fetchedForId =
+    fetchedStory && numericId !== null && fetchedStory.id === numericId ? fetchedStory.story : null;
+  const needsRemoteLookup = numericId !== null && !localStory && !fetchedForId;
+
+  useEffect(() => {
+    if (!needsRemoteLookup || numericId === null) return;
+    let cancelled = false;
+    api
+      .communityStories()
+      .then((res) => {
+        if (cancelled) return;
+        const entry = (res?.stories || []).find((item) => item?.story?.id === numericId);
+        if (entry?.story) {
+          storeExternalStory(entry.story);
+          setFetchedStory({ id: numericId, story: entry.story });
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLookupFinishedFor(numericId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsRemoteLookup, numericId]);
+
+  const rawStory = localStory ?? fetchedForId;
   const story =
     rawStory && (rawStory.status === undefined || rawStory.status === 'published') ? rawStory : null;
-  const missing = numericId === null || !story;
+  const lookupDone =
+    numericId === null || !needsRemoteLookup || lookupFinishedFor === numericId || fetchedForId !== null;
+  const missing = numericId === null || (!story && lookupDone);
 
   const redirectedRef = useRef(false);
   useEffect(() => {

@@ -200,7 +200,8 @@ test('settings: preferences persist and save flash', async ({ page, request }) =
   await page.click('#save-settings-button');
   await expect(page.getByText('Settings saved.')).toBeVisible();
 
-  // Reload: settings hydrated from local store / sync.
+  // Reload: settings hydrated from local store / sync (let IDB write flush).
+  await page.waitForTimeout(500);
   await page.reload();
   await waitForBoot(page);
   await expect(page.locator('#pinyin-mode-full')).toHaveAttribute('aria-pressed', 'true');

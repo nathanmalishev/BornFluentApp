@@ -251,5 +251,10 @@ is unreachable (API-backed screens show the reference error/retry states).
   on the emulator (see `docs/VERIFICATION.md`).
 - Web offline app-shell reload requires a service worker (not enabled); native apps already bundle
   the shell. All data/media offline flows work in the running web app and natively.
+- **Production R2 media + offline downloads:** on Fly the media endpoint redirects to presigned R2
+  URLs. `<audio>`/native player streaming works without CORS (and is verified against Fly), but the
+  offline downloader (vocabulary audio / story caching) uses `fetch()` across the redirect, which
+  requires the R2 bucket to allow CORS for the Capacitor/web origins (or the API to proxy bytes).
+  Without an R2 CORS policy those downloads fail in production; local mock downloads are unaffected.
 - Font rendering: bundled Inter / Noto Sans SC variable fonts are used on all platforms to maximise
   parity; hinting/antialiasing still differs by platform rasterizer as described above.

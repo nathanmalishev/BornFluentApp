@@ -7,6 +7,7 @@ import { useApp } from '../lib/store';
 import { api, ApiError } from '../lib/api';
 import type { CommunityStory } from '../lib/types';
 import { StoryCard } from '../components/library/StoryCard';
+import { storeExternalStory } from '../components/community/storyStorage';
 import {
   buildCard,
   buildCommunityCard,
@@ -436,6 +437,8 @@ export function LibraryPage() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                 <Link
                   to={`/stories/${continueHero.id}`}
+                  state={{ story: continueHero.story }}
+                  onClick={() => storeExternalStory(continueHero.story)}
                   id={`continue-hero-link-${continueHero.id}`}
                   className="block w-full shrink-0 overflow-hidden rounded-2xl border border-base-300/50 bg-base-200 shadow-sm sm:w-56"
                 >
@@ -511,6 +514,8 @@ export function LibraryPage() {
 
                   <Link
                     to={`/stories/${continueHero.id}`}
+                    state={{ story: continueHero.story }}
+                    onClick={() => storeExternalStory(continueHero.story)}
                     id={`continue-hero-resume-${continueHero.id}`}
                     className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-95 sm:w-auto"
                   >

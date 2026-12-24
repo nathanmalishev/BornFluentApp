@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
 import { levelGradient, matchCountLabel } from './styles';
+import { storeExternalStory } from '../community/storyStorage';
 import type { LibraryCard } from './types';
 
 /** Port of `LanguageAppWeb.LibraryComponents.story_card/1`. */
@@ -31,6 +32,8 @@ export function StoryCard({
     >
       <Link
         to={`/stories/${card.id}`}
+        state={{ story: card.story }}
+        onClick={() => storeExternalStory(card.story)}
         id={`${prefix}-link-${card.id}`}
         className="block rounded-2xl outline-none transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-primary/60 active:scale-[0.98]"
       >

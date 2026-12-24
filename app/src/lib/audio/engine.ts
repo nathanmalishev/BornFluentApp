@@ -100,7 +100,9 @@ export class WebAudioEngine implements AudioEngine {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
-    this.audio.crossOrigin = 'anonymous';
+    // Do not set crossOrigin: media URLs are public presigned/same-origin URLs
+    // (often redirected to R2); forcing CORS mode would break playback when the
+    // bucket has no CORS policy. Plain media elements do not need CORS.
     this.audio.addEventListener('loadedmetadata', this.onLoadedMetadata);
     this.audio.addEventListener('durationchange', this.onLoadedMetadata);
     this.audio.addEventListener('timeupdate', this.onTimeUpdate);
