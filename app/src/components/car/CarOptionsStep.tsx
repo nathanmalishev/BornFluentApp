@@ -284,14 +284,14 @@ export function CarOptionsStep({
             controlsId="car-english-mode-pause-controls"
             labelText="Pause length"
             groupAriaLabel="Pause after each sentence"
-            value={options.shadowPauseSeconds}
-            custom={options.shadowPauseCustom}
+            value={options.englishPauseSeconds}
+            custom={options.englishPauseCustom}
             inputAriaLabel="Custom pause in seconds"
             onSelectPreset={(seconds) =>
-              onChange({ shadowPauseSeconds: seconds, shadowPauseCustom: false })
+              onChange({ englishPauseSeconds: seconds, englishPauseCustom: false })
             }
-            onSelectCustom={() => onChange({ shadowPauseCustom: true })}
-            onCommitValue={(seconds) => onChange({ shadowPauseSeconds: seconds })}
+            onSelectCustom={() => onChange({ englishPauseCustom: true })}
+            onCommitValue={(seconds) => onChange({ englishPauseSeconds: seconds })}
           />
         )}
       </section>

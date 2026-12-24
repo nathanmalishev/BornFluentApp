@@ -1,7 +1,8 @@
 /**
  * Car Mode URL state parsing/building.
  *
- * Mirrors the reference `/car-mode` query params:
+ * Mirrors the reference `/car-mode` query params plus independent English-mode
+ * pause values (`english_pause`, `english_custom`):
  * step, stories, shadow, shadow_mode, pause, custom, repeat_sentence,
  * repeat_pause, repeat_custom, repeat_story, repeat_count, speed, plus the
  * play-step keys story, story_id, story_play, chapter, sentence, t, playing,
@@ -25,6 +26,10 @@ export interface CarOptionsState {
   /** English mode (reference `shadow_enabled`). */
   shadowEnabled: boolean;
   shadowMode: boolean;
+  /** Pause after the English narration in English mode. */
+  englishPauseSeconds: number;
+  englishPauseCustom: boolean;
+  /** Pause after each sentence in Shadow mode. */
   shadowPauseSeconds: number;
   shadowPauseCustom: boolean;
   repeatSentence: boolean;
@@ -114,6 +119,8 @@ export function defaultsFromSettings(settings: UserSettings): CarOptionsState {
   return {
     shadowEnabled: !!settings.shadowReading,
     shadowMode: false,
+    englishPauseSeconds: shadowPauseSeconds,
+    englishPauseCustom: !pausePreset(shadowPauseSeconds),
     shadowPauseSeconds,
     shadowPauseCustom: !pausePreset(shadowPauseSeconds),
     repeatSentence: false,
@@ -145,6 +152,16 @@ export function parseCarUrl(
   else shadowEnabled = parseBoolParam(get('shadow'), defaults.shadowEnabled);
 
   const shadowMode = parseBoolParam(get('shadow_mode'), defaults.shadowMode);
+
+  const englishPause = parsePauseSeconds(get('english_pause')) ?? defaults.englishPauseSeconds;
+  let englishPauseCustom: boolean;
+  if (has('english_custom')) {
+    englishPauseCustom = parseBoolParam(get('english_custom'), defaults.englishPauseCustom);
+  } else if (has('english_pause')) {
+    englishPauseCustom = !pausePreset(englishPause);
+  } else {
+    englishPauseCustom = defaults.englishPauseCustom;
+  }
 
   const pause = parsePauseSeconds(get('pause')) ?? defaults.shadowPauseSeconds;
   let shadowPauseCustom: boolean;
@@ -195,6 +212,8 @@ export function parseCarUrl(
     selectedStoryIds,
     shadowEnabled,
     shadowMode,
+    englishPauseSeconds: englishPause,
+    englishPauseCustom,
     shadowPauseSeconds: pause,
     shadowPauseCustom,
     repeatSentence,
@@ -226,6 +245,8 @@ export function buildCarParams(snapshot: CarUrlSnapshot): URLSearchParams {
   params.set('stories', snapshot.selectedStoryIds.join(','));
   params.set('shadow', boolParam(snapshot.shadowEnabled));
   params.set('shadow_mode', boolParam(snapshot.shadowMode));
+  params.set('english_pause', elixirShortFloat(snapshot.englishPauseSeconds));
+  params.set('english_custom', boolParam(snapshot.englishPauseCustom));
   params.set('pause', elixirShortFloat(snapshot.shadowPauseSeconds));
   params.set('custom', boolParam(snapshot.shadowPauseCustom));
   params.set('repeat_sentence', boolParam(snapshot.repeatSentence));

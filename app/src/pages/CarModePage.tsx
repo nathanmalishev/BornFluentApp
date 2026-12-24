@@ -194,6 +194,8 @@ export function CarModePage() {
   const [options, setOptions] = useState<CarOptionsState>(() => ({
     shadowEnabled: initial.shadowEnabled,
     shadowMode: initial.shadowMode,
+    englishPauseSeconds: initial.englishPauseSeconds,
+    englishPauseCustom: initial.englishPauseCustom,
     shadowPauseSeconds: initial.shadowPauseSeconds,
     shadowPauseCustom: initial.shadowPauseCustom,
     repeatSentence: initial.repeatSentence,
@@ -952,6 +954,7 @@ export function CarModePage() {
             seekRequest={seekRequest}
             shadowEnabled={options.shadowEnabled}
             shadowMode={options.shadowMode}
+            englishPauseSeconds={options.englishPauseSeconds}
             shadowPauseSeconds={options.shadowPauseSeconds}
             repeatSentence={options.repeatSentence}
             repeatPauseSeconds={options.repeatPauseSeconds}

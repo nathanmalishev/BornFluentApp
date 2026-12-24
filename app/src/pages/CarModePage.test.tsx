@@ -162,15 +162,28 @@ describe('CarModePage', () => {
     fireEvent.click(byId('car-english-mode-toggle'));
     expect(byId('car-english-mode-pause-label')).toHaveTextContent('7.5s');
 
-    // Shadow mode toggle shares the English/shadow pause value.
+    // Shadow mode toggles independently and has its own pause value (default 3s,
+    // independent of the English mode pause of 7.5s).
     expect(document.getElementById('car-shadow-pause-controls')).toBeNull();
     fireEvent.click(byId('car-shadow-mode-toggle'));
     expect(byId('car-shadow-mode-toggle')).toHaveAttribute('aria-checked', 'true');
+    expect(byId('car-english-mode-toggle')).toHaveAttribute('aria-checked', 'true');
     expect(byId('car-shadow-pause-controls')).toBeInTheDocument();
-    expect(byId('car-shadow-pause-label')).toHaveTextContent('7.5s');
-    fireEvent.click(byId('car-shadow-pause-option-3'));
-    expect(byId('car-shadow-pause-option-3')).toHaveAttribute('aria-pressed', 'true');
     expect(byId('car-shadow-pause-label')).toHaveTextContent('3s');
+    expect(byId('car-english-mode-pause-label')).toHaveTextContent('7.5s');
+    fireEvent.click(byId('car-shadow-pause-option-5'));
+    expect(byId('car-shadow-pause-option-5')).toHaveAttribute('aria-pressed', 'true');
+    expect(byId('car-shadow-pause-label')).toHaveTextContent('5s');
+    // Changing shadow pause does not alter the English pause.
+    expect(byId('car-english-mode-pause-label')).toHaveTextContent('7.5s');
+
+    // Toggling English mode off leaves Shadow mode on.
+    fireEvent.click(byId('car-english-mode-toggle'));
+    expect(byId('car-english-mode-toggle')).toHaveAttribute('aria-checked', 'false');
+    expect(byId('car-shadow-mode-toggle')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(byId('car-english-mode-toggle'));
+    expect(byId('car-english-mode-toggle')).toHaveAttribute('aria-checked', 'true');
+    expect(byId('car-english-mode-pause-label')).toHaveTextContent('7.5s');
 
     // Repeat sentence + repeat pause presets/custom.
     expect(document.getElementById('car-repeat-pause-controls')).toBeNull();
@@ -207,7 +220,8 @@ describe('CarModePage', () => {
     expect(byId('car-player')).toHaveAttribute('data-shadow-enabled', 'true');
     expect(byId('car-player')).toHaveAttribute('data-english-mode', 'true');
     expect(byId('car-player')).toHaveAttribute('data-shadow-mode', 'true');
-    expect(byId('car-player')).toHaveAttribute('data-shadow-pause-seconds', '3.0');
+    expect(byId('car-player')).toHaveAttribute('data-english-mode-pause-seconds', '7.5');
+    expect(byId('car-player')).toHaveAttribute('data-shadow-pause-seconds', '5.0');
     expect(byId('car-player')).toHaveAttribute('data-repeat-sentence', 'true');
     expect(byId('car-player')).toHaveAttribute('data-repeat-pause-seconds', '6.5');
     expect(byId('car-player')).toHaveAttribute('data-speed', '1.0');
@@ -333,15 +347,17 @@ describe('CarModePage', () => {
   it('restores options and playback position from URL params', async () => {
     await renderApp({
       route:
-        '/car-mode?step=options&stories=1&shadow=1&pause=5&shadow_mode=1&repeat_sentence=1&repeat_pause=6.5&repeat_story=1&repeat_count=3&speed=0.75',
+        '/car-mode?step=options&stories=1&shadow=1&english_pause=7.5&english_custom=1&pause=5&shadow_mode=1&repeat_sentence=1&repeat_pause=6.5&repeat_story=1&repeat_count=3&speed=0.75',
       signedIn: false,
     });
 
     expect(byId('car-mode-options')).toBeInTheDocument();
     expect(byId('car-english-mode-toggle')).toHaveAttribute('aria-checked', 'true');
-    expect(byId('car-english-mode-pause-option-5')).toHaveAttribute('aria-pressed', 'true');
-    expect(byId('car-english-mode-pause-label')).toHaveTextContent('5s');
+    expect(byId('car-english-mode-pause-label')).toHaveTextContent('7.5s');
+    expect(byId<HTMLInputElement>('car-english-mode-pause-seconds').value).toBe('7.5');
     expect(byId('car-shadow-mode-toggle')).toHaveAttribute('aria-checked', 'true');
+    expect(byId('car-shadow-pause-option-5')).toHaveAttribute('aria-pressed', 'true');
+    expect(byId('car-shadow-pause-label')).toHaveTextContent('5s');
     expect(byId('car-repeat-sentence-toggle')).toHaveAttribute('aria-checked', 'true');
     expect(byId('car-repeat-pause-label')).toHaveTextContent('6.5s');
     expect(byId('car-repeat-story-toggle')).toHaveAttribute('aria-checked', 'true');
@@ -349,6 +365,7 @@ describe('CarModePage', () => {
 
     fireEvent.click(byId('car-start-button'));
     await waitFor(() => expect(byId('car-player')).toBeInTheDocument());
+    expect(byId('car-player')).toHaveAttribute('data-english-mode-pause-seconds', '7.5');
     expect(byId('car-player')).toHaveAttribute('data-shadow-pause-seconds', '5.0');
     expect(byId('car-player')).toHaveAttribute('data-repeat-pause-seconds', '6.5');
     expect(byId('car-player')).toHaveAttribute('data-speed', '0.75');

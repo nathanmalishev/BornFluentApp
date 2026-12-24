@@ -51,6 +51,7 @@ export interface CarPlayStepProps {
   seekRequest: number;
   shadowEnabled: boolean;
   shadowMode: boolean;
+  englishPauseSeconds: number;
   shadowPauseSeconds: number;
   repeatSentence: boolean;
   repeatPauseSeconds: number;
@@ -100,6 +101,7 @@ export function CarPlayStep(props: CarPlayStepProps) {
     seekRequest,
     shadowEnabled,
     shadowMode,
+    englishPauseSeconds,
     shadowPauseSeconds,
     repeatSentence,
     repeatPauseSeconds,
@@ -148,6 +150,7 @@ export function CarPlayStep(props: CarPlayStepProps) {
   }
 
   const playingAttr = String(playing);
+  const englishPauseAttr = elixirShortFloat(englishPauseSeconds);
   const halfAttr = elixirShortFloat(shadowPauseSeconds);
   const repeatPauseAttr = elixirShortFloat(repeatPauseSeconds);
   const speedAttr = elixirShortFloat(playbackSpeed);
@@ -165,7 +168,7 @@ export function CarPlayStep(props: CarPlayStepProps) {
       data-english-mode={String(shadowEnabled)}
       data-shadow-mode={String(shadowMode)}
       data-shadow-pause-seconds={halfAttr}
-      data-english-mode-pause-seconds={halfAttr}
+      data-english-mode-pause-seconds={englishPauseAttr}
       data-repeat-sentence={String(repeatSentence)}
       data-repeat-pause-seconds={repeatPauseAttr}
       data-speed={speedAttr}

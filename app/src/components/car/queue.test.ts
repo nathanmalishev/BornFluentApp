@@ -17,6 +17,7 @@ function cloneStory(story: Story, mutate?: (copy: Story) => void): Story {
 const baseOptions: CarQueueOptions = {
   shadowEnabled: false,
   shadowMode: false,
+  englishPauseSeconds: 3,
   shadowPauseSeconds: 3,
   repeatSentence: false,
   repeatPauseSeconds: 4,
@@ -110,7 +111,8 @@ describe('car queue builder', () => {
     const drafts = buildCarQueue([story], {
       ...baseOptions,
       shadowEnabled: true,
-      shadowPauseSeconds: 5,
+      englishPauseSeconds: 5,
+      shadowPauseSeconds: 8,
     });
 
     // 3 sentences, each: zh, en(+gap), zh replay.
@@ -181,6 +183,7 @@ describe('car queue builder', () => {
       ...baseOptions,
       shadowEnabled: true,
       shadowMode: true,
+      englishPauseSeconds: 2,
       shadowPauseSeconds: 5,
     });
     // 2 sentences * (zh, en, zh replay) = 6 entries.
@@ -188,7 +191,8 @@ describe('car queue builder', () => {
     const first = drafts.slice(0, 3);
     expect(first.map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh']);
     expect(first[0].gapAfterMs).toBeUndefined();
-    expect(first[1].gapAfterMs).toBe(5000);
+    // English pause and shadow pause are independent values.
+    expect(first[1].gapAfterMs).toBe(2000);
     expect(first[2].gapAfterMs).toBe(5000);
   });
 
@@ -197,6 +201,7 @@ describe('car queue builder', () => {
       ...baseOptions,
       shadowEnabled: true,
       shadowMode: true,
+      englishPauseSeconds: 2,
       shadowPauseSeconds: 5,
       repeatSentence: true,
       repeatPauseSeconds: 7,
@@ -206,7 +211,7 @@ describe('car queue builder', () => {
     const first = drafts.slice(0, 4);
     expect(first.map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh', 'zh']);
     expect(first.map((d) => d.meta.repeatIndex)).toEqual([0, 0, 1, 2]);
-    expect(first[1].gapAfterMs).toBe(5000);
+    expect(first[1].gapAfterMs).toBe(2000);
     expect(first[2].gapAfterMs).toBe(5000);
     expect(first[3].gapAfterMs).toBe(7000);
     expect(new Set(first.map((d) => d.id)).size).toBe(4);

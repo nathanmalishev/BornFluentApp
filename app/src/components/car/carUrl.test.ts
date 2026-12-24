@@ -21,6 +21,8 @@ describe('car URL state', () => {
     expect(defaults).toEqual({
       shadowEnabled: true,
       shadowMode: false,
+      englishPauseSeconds: 5,
+      englishPauseCustom: false,
       shadowPauseSeconds: 5,
       shadowPauseCustom: false,
       repeatSentence: false,
@@ -33,6 +35,7 @@ describe('car URL state', () => {
 
     const guest = defaultsFromSettings(DEFAULT_SETTINGS);
     expect(guest.shadowEnabled).toBe(false);
+    expect(guest.englishPauseSeconds).toBe(3);
     expect(guest.shadowPauseSeconds).toBe(3);
     expect(guest.repeatPauseSeconds).toBe(3);
     expect(guest.playbackSpeed).toBe(1);
@@ -43,7 +46,7 @@ describe('car URL state', () => {
     const defaults = defaultsFromSettings(DEFAULT_SETTINGS);
     const parsed = parseCarUrl(
       new URLSearchParams(
-        'step=options&stories=2,1,2,999&english=1&shadow_mode=1&pause=7.5&custom=1&repeat_sentence=1&repeat_pause=6.5&repeat_story=1&repeat_count=3&speed=0.251',
+        'step=options&stories=2,1,2,999&english=1&shadow_mode=1&english_pause=4.5&english_custom=0&pause=7.5&custom=1&repeat_sentence=1&repeat_pause=6.5&repeat_story=1&repeat_count=3&speed=0.251',
       ),
       defaults,
     );
@@ -51,6 +54,8 @@ describe('car URL state', () => {
     expect(parsed.selectedStoryIds).toEqual([2, 1, 999]);
     expect(parsed.shadowEnabled).toBe(true);
     expect(parsed.shadowMode).toBe(true);
+    expect(parsed.englishPauseSeconds).toBe(4.5);
+    expect(parsed.englishPauseCustom).toBe(false);
     expect(parsed.shadowPauseSeconds).toBe(7.5);
     expect(parsed.shadowPauseCustom).toBe(true);
     expect(parsed.repeatSentence).toBe(true);
@@ -110,6 +115,8 @@ describe('car URL state', () => {
       selectedStoryIds: [1, 2],
       shadowEnabled: true,
       shadowMode: true,
+      englishPauseSeconds: 6.5,
+      englishPauseCustom: true,
       shadowPauseSeconds: 5,
       shadowPauseCustom: false,
       repeatSentence: true,
@@ -133,6 +140,8 @@ describe('car URL state', () => {
     expect(params.get('stories')).toBe('1,2');
     expect(params.get('shadow')).toBe('1');
     expect(params.get('shadow_mode')).toBe('1');
+    expect(params.get('english_pause')).toBe('6.5');
+    expect(params.get('english_custom')).toBe('1');
     expect(params.get('pause')).toBe('5.0');
     expect(params.get('custom')).toBe('0');
     expect(params.get('repeat_sentence')).toBe('1');
@@ -156,6 +165,8 @@ describe('car URL state', () => {
       selectedStoryIds: [],
       shadowEnabled: false,
       shadowMode: false,
+      englishPauseSeconds: 3,
+      englishPauseCustom: false,
       shadowPauseSeconds: 3,
       shadowPauseCustom: false,
       repeatSentence: false,
@@ -184,6 +195,8 @@ describe('car URL state', () => {
       selectedStoryIds: [1, 2],
       shadowEnabled: false,
       shadowMode: false,
+      englishPauseSeconds: 3,
+      englishPauseCustom: false,
       shadowPauseSeconds: 3,
       shadowPauseCustom: false,
       repeatSentence: false,

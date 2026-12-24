@@ -24,7 +24,9 @@ export interface CarQueueOptions {
   shadowEnabled: boolean;
   /** Shadow mode (URL `shadow_mode`). */
   shadowMode: boolean;
-  /** Pause after English narration / shadow pause, in seconds. */
+  /** Pause after the English narration in English mode, in seconds. */
+  englishPauseSeconds: number;
+  /** Pause after each sentence in Shadow mode, in seconds. */
   shadowPauseSeconds: number;
   repeatSentence: boolean;
   /** Pause after the repeated Chinese sentence, in seconds. */
@@ -257,7 +259,7 @@ function buildSentenceDrafts(params: {
  * Per sentence:
  * - Chinese entry (standalone `sentence.audioKey`, else chapter slice).
  * - English mode (`shadowEnabled`): append the English clip with
- *   `gapAfterMs = shadowPauseSeconds * 1000`, then a Chinese replay.
+ *   `gapAfterMs = englishPauseSeconds * 1000`, then a Chinese replay.
  * - Shadow mode: adds `gapAfterMs = shadowPauseSeconds * 1000` after the
  *   final Chinese sentence entry (before the next sentence).
  * - Repeat sentence: appends one extra Chinese replay with
@@ -271,7 +273,7 @@ export function buildCarQueue(
   options: CarQueueOptions,
 ): CarQueueDraft[] {
   const drafts: CarQueueDraft[] = [];
-  const englishPauseMs = secondsToGapMs(options.shadowPauseSeconds);
+  const englishPauseMs = secondsToGapMs(options.englishPauseSeconds);
   const shadowPauseMs = secondsToGapMs(options.shadowPauseSeconds);
   const repeatPauseMs = secondsToGapMs(options.repeatPauseSeconds);
   const storyPlays = options.repeatStory
