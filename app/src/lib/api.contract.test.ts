@@ -1,0 +1,231 @@
+// @vitest-environment node
+/**
+ * API contract tests (docs/MOBILE_API_PLAN.md).
+ *
+ * Runs against a live server implementing the mobile API: the local mock
+ * (`api-mock/`, default http://127.0.0.1:8787) or the real Phoenix API
+ * (`API_BASE_URL=http://localhost:4010`).
+ *
+ *   npm run test:contract
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { api, apiUrl, ApiError, mediaUrl, setApiBaseUrl, setAuthToken } from './api';
+
+const BASE = process.env.API_BASE_URL || 'http://127.0.0.1:8787';
+const run = process.env.RUN_API_CONTRACT === '1';
+
+describe.runIf(run)('mobile API contract', () => {
+  let token = '';
+  let secondToken = '';
+
+  beforeAll(async () => {
+    setApiBaseUrl(BASE);
+    setAuthToken(null);
+    const res = await api.login({ username: 'demo', password: 'password1234' });
+    token = res.token;
+    setAuthToken(token);
+  });
+
+  afterAll(() => {
+    setAuthToken(null);
+  });
+
+  it('health + ping', async () => {
+    const health = await fetch(apiUrl('/health'));
+    expect(health.ok).toBe(true);
+    const ping = await (await fetch(apiUrl('/ping'))).json();
+    expect(ping.status).toBe('ok');
+  });
+
+  it('auth: login, me, bad credentials, register, logout', async () => {
+    const me = await api.me();
+    expect(me.user.username).toBe('demo');
+    expect(me.user.credits).toBe(150);
+    expect(me.settings).toBeTruthy();
+
+    await expect(api.login({ username: 'demo', password: 'wrong-password' })).rejects.toMatchObject({
+      status: 401,
+    });
+
+    const username = `contract_${Date.now().toString(36)}`;
+    const reg = await api.register({ username, password: 'password1234', password_confirmation: 'password1234' });
+    expect(reg.token).toBeTruthy();
+    expect(reg.user.username).toBe(username);
+    secondToken = reg.token;
+    setAuthToken(secondToken);
+    const regMe = await api.me();
+    expect(regMe.user.username).toBe(username);
+    await api.logout();
+    await expect(api.me()).rejects.toMatchObject({ status: 401 });
+
+    setAuthToken(token);
+    const again = await api.me();
+    expect(again.user.username).toBe('demo');
+  });
+
+  it('auth: validation errors use the error envelope', async () => {
+    const res = await fetch(apiUrl('/api/v1/auth/register'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'x', password: 'short' }),
+    });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toBeTruthy();
+    expect(body.error.code).toBeTruthy();
+  });
+
+  it('catalog + dictionary with ETag/304', async () => {
+    const res = await fetch(apiUrl('/api/v1/catalog'));
+    expect(res.ok).toBe(true);
+    const etag = res.headers.get('etag');
+    const body = await res.json();
+    expect(body.stories.length).toBeGreaterThan(0);
+    expect(body.stories[0].chapters).toBeTruthy();
+    expect(body.version).toBeTruthy();
+    if (etag) {
+      const notModified = await fetch(apiUrl('/api/v1/catalog'), { headers: { 'If-None-Match': etag } });
+      expect(notModified.status).toBe(304);
+    }
+    const dict = await (await fetch(apiUrl('/api/v1/dictionary'))).json();
+    expect(dict.entries.length).toBeGreaterThan(1000);
+    expect(dict.entries[0].audioKey).toMatch(/^seed\/audio\/words\//);
+  });
+
+  it('media: full, Range, 416, traversal rejected', async () => {
+    const key = 'seed/audio/words/test-missing.mp3';
+    // Find a real key from the manifest (or catalog audioKey).
+    const manifest = await (await fetch(apiUrl('/api/v1/media-manifest'))).json();
+    expect(manifest.keys.length).toBeGreaterThan(0);
+    const realKey = manifest.keys.find((k: any) => k.key.endsWith('.mp3'))?.key || key;
+    const full = await fetch(mediaUrl(realKey));
+    expect(full.ok).toBe(true);
+    expect(full.headers.get('accept-ranges')).toBe('bytes');
+    const total = Number(full.headers.get('content-length'));
+    expect(total).toBeGreaterThan(0);
+
+    const range = await fetch(mediaUrl(realKey), { headers: { Range: 'bytes=0-99' } });
+    expect(range.status).toBe(206);
+    expect(range.headers.get('content-range')).toMatch(/^bytes 0-99\//);
+    expect((await range.arrayBuffer()).byteLength).toBe(100);
+
+    const badRange = await fetch(mediaUrl(realKey), { headers: { Range: `bytes=${total + 10}-` } });
+    expect(badRange.status).toBe(416);
+
+    const traversal = await fetch(apiUrl('/api/v1/media/..%2F..%2Fpackage.json'));
+    expect([400, 403, 404]).toContain(traversal.status);
+  });
+
+  it('sync get/post round-trip', async () => {
+    const sync = await api.getSync();
+    expect(sync.wordProgress.length).toBeGreaterThan(0);
+    const storyIds = sync.storyProgress.map((p: any) => p.storyId);
+    expect(storyIds).toContain(1);
+    const posted = await api.postSync({
+      baseRevision: sync.revision,
+      settings: sync.settings,
+      wordProgress: sync.wordProgress,
+      categories: sync.categories,
+      storyProgress: sync.storyProgress,
+      listeningMisses: sync.listeningMisses,
+    });
+    expect(posted.serverState.revision).toBeGreaterThanOrEqual(sync.revision);
+  });
+
+  it('community: list, levels, upvote toggle', async () => {
+    const list = await api.communityStories();
+    expect(list.stories.length).toBeGreaterThan(0);
+    const story = list.stories[0];
+    expect(story.story.id).toBeTruthy();
+    expect(story.author_username).toBeTruthy();
+    expect(Array.isArray(story.word_list)).toBe(true);
+    const before = story.upvotes_count;
+    const up = await api.toggleUpvote(story.story.id);
+    expect(up.upvoted).toBe(!story.upvoted);
+    expect(up.upvotes_count).toBe(before + (up.upvoted ? 1 : -1));
+    const down = await api.toggleUpvote(story.story.id);
+    expect(down.upvoted).toBe(story.upvoted);
+    expect(down.upvotes_count).toBe(before);
+    const liked = await api.communityLiked();
+    expect(Array.isArray(liked.stories)).toBe(true);
+    const levels = await api.communityLevels();
+    expect(Array.isArray(levels.levels)).toBe(true);
+  });
+
+  it('custom: options, word list validate, requests list, create validation', async () => {
+    // Plan wire shape (snake_case) — client normalises to camelCase.
+    const rawRes = await fetch(apiUrl('/api/v1/custom/options'), { headers: { Authorization: `Bearer ${token}` } });
+    const rawOpts = await rawRes.json();
+    expect(rawOpts.voices.length).toBeGreaterThan(0);
+    expect(rawOpts.max_story_tokens).toEqual({ min: 30, max: 500, default: 90 });
+    expect(rawOpts.credit_cost_per_token).toBe(1);
+    const options = await api.customOptions();
+    expect(options.voices.length).toBeGreaterThan(0);
+    expect(options.maxStoryTokens).toEqual({ min: 30, max: 500, default: 90 });
+    expect(options.creditCostPerToken).toBe(1);
+
+    const validation = await api.validateWordList('苹果 香蕉 猫');
+    expect(Array.isArray(validation.recognized)).toBe(true);
+    expect(validation.recognized.length).toBeGreaterThan(0);
+
+    const list = await api.customRequests();
+    expect(typeof list.credits).toBe('number');
+    expect(Array.isArray(list.requests)).toBe(true);
+
+    // Invalid create → 422 envelope.
+    await expect(
+      api.createCustomRequest({ kind: 'word_list', format: 'story', hsk_level: 99, max_story_tokens: 10 }),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('listening: grade + misses', async () => {
+    const catalog = await api.catalog();
+    const sentence = catalog.stories[0].chapters[0].sentences[0];
+    const fail = await api.gradeListening(sentence.id, 'definitely wrong');
+    expect(fail.score).toBeLessThan(80);
+    expect(fail.passed).toBe(false);
+    const pass = await api.gradeListening(sentence.id, sentence.zhText);
+    expect(pass.score).toBeGreaterThanOrEqual(80);
+    expect(pass.passed).toBe(true);
+    const misses = await api.listeningMisses();
+    expect(misses.missed_counts).toBeTruthy();
+    expect(Array.isArray(misses.focus_sentence_ids)).toBe(true);
+  });
+
+  it('practice: config + disabled assess', async () => {
+    const config = await api.practiceConfig();
+    expect(typeof config.enabled).toBe('boolean');
+    const catalog = await api.catalog();
+    const wordTargetId = catalog.stories[0].chapters[0].sentences[0].tokens.find((t: any) => t.dictionaryEntryId)?.dictionaryEntryId;
+    expect(wordTargetId).toBeTruthy();
+    const form = new FormData();
+    form.append('kind', 'word');
+    form.append('target_id', String(wordTargetId));
+    form.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 'test.webm');
+    const res = await fetch(apiUrl('/api/v1/practice/assess'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (![200, 503].includes(res.status)) {
+      throw new Error(`unexpected ${res.status}: ${await res.text()}`);
+    }
+    if (res.status === 503) {
+      const body = await res.json();
+      expect(body.error.code).toBe('assessment_unavailable');
+    }
+  });
+
+  it('unauthenticated requests get 401', async () => {
+    setAuthToken(null);
+    try {
+      await expect(api.getSync()).rejects.toMatchObject({ status: 401 });
+      await expect(api.me()).rejects.toMatchObject({ status: 401 });
+      const err = await api.communityLiked().catch((e) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err.status).toBe(401);
+    } finally {
+      setAuthToken(token);
+    }
+  });
+});

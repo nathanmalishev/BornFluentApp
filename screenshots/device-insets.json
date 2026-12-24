@@ -1,0 +1,5 @@
+{
+  "web": { "top": 0, "bottom": 24 },
+  "ios": { "top": 177, "bottom": 102 },
+  "android": { "top": 145, "bottom": 72 }
+}

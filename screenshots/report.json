@@ -1,0 +1,977 @@
+{
+  "generatedAt": "2026-12-23T23:43:35.458Z",
+  "threshold": 0.2,
+  "maxDiffPct": 6,
+  "insets": {
+    "web": {
+      "top": 0,
+      "bottom": 24
+    },
+    "ios": {
+      "top": 177,
+      "bottom": 102
+    },
+    "android": {
+      "top": 145,
+      "bottom": 72
+    }
+  },
+  "screens": [
+    {
+      "name": "01-library-signed-out",
+      "route": "/",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/01-library-signed-out.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/01-library-signed-out.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/01-library-signed-out.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 0.5963794004506473,
+          "mismatch": 13922
+        },
+        "top:web-vs-android": {
+          "pct": 0.6282502720161753,
+          "mismatch": 14666
+        },
+        "top:ios-vs-android": {
+          "pct": 0.709726613034501,
+          "mismatch": 16568
+        },
+        "bottom:web-vs-ios": {
+          "pct": 15.482481894695635,
+          "mismatch": 28476
+        },
+        "bottom:web-vs-android": {
+          "pct": 9.16628607468302,
+          "mismatch": 16859
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.787151214632131,
+          "mismatch": 3287
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 0.709726613034501,
+      "worstBottomPct": 15.482481894695635,
+      "worstPct": 15.482481894695635,
+      "avgPct": 4.728379244918685,
+      "status": "PASS"
+    },
+    {
+      "name": "02-login",
+      "route": "/users/log-in",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/02-login.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/02-login.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/02-login.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.7342637571645205,
+          "mismatch": 40485
+        },
+        "top:web-vs-android": {
+          "pct": 0.9406619203056863,
+          "mismatch": 21959
+        },
+        "top:ios-vs-android": {
+          "pct": 1.1116251574266842,
+          "mismatch": 25950
+        },
+        "bottom:web-vs-ios": {
+          "pct": 0.010330353841804222,
+          "mismatch": 19
+        },
+        "bottom:web-vs-android": {
+          "pct": 0,
+          "mismatch": 0
+        },
+        "bottom:ios-vs-android": {
+          "pct": 0.010330353841804222,
+          "mismatch": 19
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.7342637571645205,
+      "worstBottomPct": 0.010330353841804222,
+      "worstPct": 1.7342637571645205,
+      "avgPct": 0.6345352570967498,
+      "status": "PASS"
+    },
+    {
+      "name": "03-register",
+      "route": "/users/register",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/03-register.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/03-register.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/03-register.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.8391292055414195,
+          "mismatch": 42933
+        },
+        "top:web-vs-android": {
+          "pct": 1.0003341301051225,
+          "mismatch": 23352
+        },
+        "top:ios-vs-android": {
+          "pct": 1.125804268297907,
+          "mismatch": 26281
+        },
+        "bottom:web-vs-ios": {
+          "pct": 0.010330353841804222,
+          "mismatch": 19
+        },
+        "bottom:web-vs-android": {
+          "pct": 0,
+          "mismatch": 0
+        },
+        "bottom:ios-vs-android": {
+          "pct": 0.010330353841804222,
+          "mismatch": 19
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.8391292055414195,
+      "worstBottomPct": 0.010330353841804222,
+      "worstPct": 1.8391292055414195,
+      "avgPct": 0.6643213852713429,
+      "status": "PASS"
+    },
+    {
+      "name": "04-library",
+      "route": "/",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/04-library.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/04-library.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/04-library.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.1522776535499182,
+          "mismatch": 26899
+        },
+        "top:web-vs-android": {
+          "pct": 0.6253801800875592,
+          "mismatch": 14599
+        },
+        "top:ios-vs-android": {
+          "pct": 1.166456764421141,
+          "mismatch": 27230
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9843848546138623,
+          "mismatch": 5489
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.28924990757051827,
+          "mismatch": 532
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.775189752288989,
+          "mismatch": 3265
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.166456764421141,
+      "worstBottomPct": 2.9843848546138623,
+      "worstPct": 2.9843848546138623,
+      "avgPct": 1.3321565187553315,
+      "status": "PASS"
+    },
+    {
+      "name": "05-reader",
+      "route": "/stories/26",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/05-reader.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/05-reader.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/05-reader.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 2.153554201900258,
+          "mismatch": 50273
+        },
+        "top:web-vs-android": {
+          "pct": 1.0949614893635249,
+          "mismatch": 25561
+        },
+        "top:ios-vs-android": {
+          "pct": 2.28656368605478,
+          "mismatch": 53378
+        },
+        "bottom:web-vs-ios": {
+          "pct": 0.32295948326482676,
+          "mismatch": 594
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.33600835127552686,
+          "mismatch": 618
+        },
+        "bottom:ios-vs-android": {
+          "pct": 0.0010874056675583394,
+          "mismatch": 2
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 2.28656368605478,
+      "worstBottomPct": 0.33600835127552686,
+      "worstPct": 2.28656368605478,
+      "avgPct": 1.0325224362544125,
+      "status": "PASS"
+    },
+    {
+      "name": "06-vocab",
+      "route": "/vocab",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/06-vocab.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/06-vocab.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/06-vocab.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 0.11471800275871522,
+          "mismatch": 2678
+        },
+        "top:web-vs-android": {
+          "pct": 0.23603293323395105,
+          "mismatch": 5510
+        },
+        "top:ios-vs-android": {
+          "pct": 0.3218786679346476,
+          "mismatch": 7514
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9958026141232246,
+          "mismatch": 5510
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.25825884604510563,
+          "mismatch": 475
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.759422370109393,
+          "mismatch": 3236
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 0.3218786679346476,
+      "worstBottomPct": 2.9958026141232246,
+      "worstPct": 2.9958026141232246,
+      "avgPct": 0.9476855723675062,
+      "status": "PASS"
+    },
+    {
+      "name": "07-flashcards",
+      "route": "/vocab/review",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/07-flashcards.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/07-flashcards.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/07-flashcards.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.975651339519024,
+          "mismatch": 46120
+        },
+        "top:web-vs-android": {
+          "pct": 0.41612049245637034,
+          "mismatch": 9714
+        },
+        "top:ios-vs-android": {
+          "pct": 1.7590664918909193,
+          "mismatch": 41064
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9039168352145452,
+          "mismatch": 5341
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.2131315108414345,
+          "mismatch": 392
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7354994454231096,
+          "mismatch": 3192
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.975651339519024,
+      "worstBottomPct": 2.9039168352145452,
+      "worstPct": 2.9039168352145452,
+      "avgPct": 1.5005643525575671,
+      "status": "PASS"
+    },
+    {
+      "name": "08-tone-guess",
+      "route": "/vocab/tone-guess",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/08-tone-guess.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/08-tone-guess.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/08-tone-guess.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 3.2254692814489254,
+          "mismatch": 75296
+        },
+        "top:web-vs-android": {
+          "pct": 0.5287823099527934,
+          "mismatch": 12344
+        },
+        "top:ios-vs-android": {
+          "pct": 3.3176977579013203,
+          "mismatch": 77449
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.92022792022792,
+          "mismatch": 5371
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.30012396424610166,
+          "mismatch": 552
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.791500837302364,
+          "mismatch": 3295
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 3.3176977579013203,
+      "worstBottomPct": 2.92022792022792,
+      "worstPct": 3.3176977579013203,
+      "avgPct": 2.0139670118465705,
+      "status": "PASS"
+    },
+    {
+      "name": "09-listening-game",
+      "route": "/vocab/listen",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/09-listening-game.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/09-listening-game.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/09-listening-game.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 3.9375091029035048,
+          "mismatch": 91918
+        },
+        "top:web-vs-android": {
+          "pct": 0.8759777589294129,
+          "mismatch": 20449
+        },
+        "top:ios-vs-android": {
+          "pct": 4.09506429862664,
+          "mismatch": 95596
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9044605380483244,
+          "mismatch": 5342
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.2343359213588221,
+          "mismatch": 431
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7365868510906677,
+          "mismatch": 3194
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 4.09506429862664,
+      "worstBottomPct": 2.9044605380483244,
+      "worstPct": 4.09506429862664,
+      "avgPct": 2.297322411826228,
+      "status": "PASS"
+    },
+    {
+      "name": "10-practice-setup",
+      "route": "/practice/setup",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/10-practice-setup.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/10-practice-setup.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/10-practice-setup.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 4.281877297144473,
+          "mismatch": 99957
+        },
+        "top:web-vs-android": {
+          "pct": 0.39131775772997146,
+          "mismatch": 9135
+        },
+        "top:ios-vs-android": {
+          "pct": 4.323515048705889,
+          "mismatch": 100929
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.8805376133620406,
+          "mismatch": 5298
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.2240055675170179,
+          "mismatch": 412
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7681216154498598,
+          "mismatch": 3252
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 4.323515048705889,
+      "worstBottomPct": 2.8805376133620406,
+      "worstPct": 4.323515048705889,
+      "avgPct": 2.311562483318209,
+      "status": "PASS"
+    },
+    {
+      "name": "11-practice",
+      "route": "/practice?mode=words&level=1",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/11-practice.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/11-practice.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/11-practice.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.255515288594169,
+          "mismatch": 29309
+        },
+        "top:web-vs-android": {
+          "pct": 0.05384635155627522,
+          "mismatch": 1257
+        },
+        "top:ios-vs-android": {
+          "pct": 1.25213115034998,
+          "mismatch": 29230
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9011983210456496,
+          "mismatch": 5336
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.21258780800765534,
+          "mismatch": 391
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7365868510906677,
+          "mismatch": 3194
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.255515288594169,
+      "worstBottomPct": 2.9011983210456496,
+      "worstPct": 2.9011983210456496,
+      "avgPct": 1.235310961774066,
+      "status": "PASS"
+    },
+    {
+      "name": "12-car-mode",
+      "route": "/car-mode",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/12-car-mode.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/12-car-mode.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/12-car-mode.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 0.7618594768721996,
+          "mismatch": 17785
+        },
+        "top:web-vs-android": {
+          "pct": 0.1609393339673238,
+          "mismatch": 3757
+        },
+        "top:ios-vs-android": {
+          "pct": 0.6059320944817128,
+          "mismatch": 14145
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.941976033579087,
+          "mismatch": 5411
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.243578869533068,
+          "mismatch": 448
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7490920162675887,
+          "mismatch": 3217
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 0.7618594768721996,
+      "worstBottomPct": 2.941976033579087,
+      "worstPct": 2.941976033579087,
+      "avgPct": 1.077229637450163,
+      "status": "PASS"
+    },
+    {
+      "name": "13-community",
+      "route": "/community",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/13-community.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/13-community.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/13-community.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 2.131493047523582,
+          "mismatch": 49758
+        },
+        "top:web-vs-android": {
+          "pct": 0.4619134517353347,
+          "mismatch": 10783
+        },
+        "top:ios-vs-android": {
+          "pct": 1.9696969696969695,
+          "mismatch": 45981
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9234901372305955,
+          "mismatch": 5377
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.24031665253039297,
+          "mismatch": 442
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7534416389378222,
+          "mismatch": 3225
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 2.131493047523582,
+      "worstBottomPct": 2.9234901372305955,
+      "worstPct": 2.9234901372305955,
+      "avgPct": 1.580058649609116,
+      "status": "PASS"
+    },
+    {
+      "name": "14-custom-new",
+      "route": "/custom",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/14-custom-new.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/14-custom-new.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/14-custom-new.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.818867213269249,
+          "mismatch": 42460
+        },
+        "top:web-vs-android": {
+          "pct": 0.34869475073037415,
+          "mismatch": 8140
+        },
+        "top:ios-vs-android": {
+          "pct": 1.6607122968446124,
+          "mismatch": 38768
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.894673887040299,
+          "mismatch": 5324
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.243578869533068,
+          "mismatch": 448
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.8029185968117267,
+          "mismatch": 3316
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.818867213269249,
+      "worstBottomPct": 2.894673887040299,
+      "worstPct": 2.894673887040299,
+      "avgPct": 1.4615742690382216,
+      "status": "PASS"
+    },
+    {
+      "name": "15-custom-stories",
+      "route": "/custom/stories",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/15-custom-stories.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/15-custom-stories.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/15-custom-stories.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 2.9510113861258898,
+          "mismatch": 68889
+        },
+        "top:web-vs-android": {
+          "pct": 0.42537332613668494,
+          "mismatch": 9930
+        },
+        "top:ios-vs-android": {
+          "pct": 2.70054231886293,
+          "mismatch": 63042
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9011983210456496,
+          "mismatch": 5336
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.2131315108414345,
+          "mismatch": 392
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7365868510906677,
+          "mismatch": 3194
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 2.9510113861258898,
+      "worstBottomPct": 2.9011983210456496,
+      "worstPct": 2.9510113861258898,
+      "avgPct": 1.821307285683876,
+      "status": "PASS"
+    },
+    {
+      "name": "16-settings",
+      "route": "/settings",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/16-settings.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/16-settings.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/16-settings.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 1.155019233899641,
+          "mismatch": 26963
+        },
+        "top:web-vs-android": {
+          "pct": 0.33610061599883484,
+          "mismatch": 7846
+        },
+        "top:ios-vs-android": {
+          "pct": 0.9926662725644914,
+          "mismatch": 23173
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.909353863552337,
+          "mismatch": 5351
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.27076401122202653,
+          "mismatch": 498
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7730149409538722,
+          "mismatch": 3261
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 1.155019233899641,
+      "worstBottomPct": 2.909353863552337,
+      "worstPct": 2.909353863552337,
+      "avgPct": 1.2394864896985338,
+      "status": "PASS"
+    },
+    {
+      "name": "17-account",
+      "route": "/account",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/17-account.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/17-account.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/17-account.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 0.631377387102578,
+          "mismatch": 14739
+        },
+        "top:web-vs-android": {
+          "pct": 0.19957848202123013,
+          "mismatch": 4659
+        },
+        "top:ios-vs-android": {
+          "pct": 0.6803402986609093,
+          "mismatch": 15882
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.9495878732519953,
+          "mismatch": 5425
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.25717144037754724,
+          "mismatch": 473
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7670342097823013,
+          "mismatch": 3250
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 0.6803402986609093,
+      "worstBottomPct": 2.9495878732519953,
+      "worstPct": 2.9495878732519953,
+      "avgPct": 1.0808482818660936,
+      "status": "PASS"
+    },
+    {
+      "name": "18-terms",
+      "route": "/terms",
+      "platforms": {
+        "web": "/Users/nathan/coding/language_device/screenshots/web/18-terms.png",
+        "ios": "/Users/nathan/coding/language_device/screenshots/ios/18-terms.png",
+        "android": "/Users/nathan/coding/language_device/screenshots/android/18-terms.png"
+      },
+      "regions": {},
+      "pairs": {
+        "top:web-vs-ios": {
+          "pct": 5.79839960247085,
+          "mismatch": 135359
+        },
+        "top:web-vs-android": {
+          "pct": 0.30024588548761577,
+          "mismatch": 7009
+        },
+        "top:ios-vs-android": {
+          "pct": 5.621910367457441,
+          "mismatch": 131239
+        },
+        "bottom:web-vs-ios": {
+          "pct": 2.883799830364716,
+          "mismatch": 5304
+        },
+        "bottom:web-vs-android": {
+          "pct": 0.24086035536417216,
+          "mismatch": 443
+        },
+        "bottom:ios-vs-android": {
+          "pct": 1.7463735020986928,
+          "mismatch": 3212
+        }
+      },
+      "webSize": [
+        1179,
+        2556
+      ],
+      "iosSize": [
+        1179,
+        2556
+      ],
+      "androidSize": [
+        1179,
+        2556
+      ],
+      "worstTopPct": 5.79839960247085,
+      "worstBottomPct": 2.883799830364716,
+      "worstPct": 5.79839960247085,
+      "avgPct": 2.7652649238739144,
+      "status": "PASS"
+    }
+  ],
+  "anyMissing": false,
+  "anyOver": true
+}

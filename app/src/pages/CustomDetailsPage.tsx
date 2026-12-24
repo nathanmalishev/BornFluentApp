@@ -1,0 +1,749 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AppShell } from '../components/AppShell';
+import { Icon } from '../components/Icon';
+import { CustomStoryHeader } from '../components/community/CustomStoryHeader';
+import { CustomTermsGate } from '../components/community/CustomTermsGate';
+import { useTermsAccepted } from '../components/community/terms';
+import {
+  DEFAULT_VOICE,
+  FALLBACK_CUSTOM_OPTIONS,
+  computeHskHint,
+  detailsHeading,
+  isCustomKind,
+  kindLabel,
+  normalizeCustomOptions,
+  normalizeWordListValidation,
+  parseFormInt,
+  parseLevel,
+  type CustomStoryFormat,
+  type CustomStoryKind,
+  type CustomVocabPreference,
+  type NormalizedCustomOptions,
+  type WordListValidationResult,
+} from '../components/community/customHelpers';
+import { api, ApiError, errorMessage } from '../lib/api';
+import { useApp } from '../lib/store';
+
+function FieldError({ id, messages }: { id?: string; messages?: string[] }) {
+  if (!messages || messages.length === 0) return null;
+  return (
+    <p id={id} className="mt-1.5 flex gap-2 items-center text-sm text-error">
+      <Icon name="hero-exclamation-circle" className="size-5" />
+      {messages[0]}
+    </p>
+  );
+}
+
+function firstFieldError(
+  fields: Record<string, string[] | undefined>,
+  ...keys: string[]
+): string[] | undefined {
+  for (const key of keys) {
+    const messages = fields[key];
+    if (messages && messages.length > 0) return messages;
+  }
+  return undefined;
+}
+
+export function CustomDetailsPage() {
+  const { kind } = useParams();
+  if (!isCustomKind(kind)) {
+    return <Navigate to="/custom" replace />;
+  }
+  return <CustomDetails kind={kind} />;
+}
+
+function CustomDetails({ kind }: { kind: CustomStoryKind }) {
+  const { user, setCredits, pushFlash, dictionary, wordProgress } = useApp();
+  const { accepted, accept } = useTermsAccepted();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [title, setTitle] = useState(() => searchParams.get('title') || '');
+  const [prompt, setPrompt] = useState(() => searchParams.get('prompt') || '');
+  const [wordListText, setWordListText] = useState(() => searchParams.get('word_list') || '');
+  const [format, setFormat] = useState<CustomStoryFormat>(() =>
+    searchParams.get('format') === 'dialogue' ? 'dialogue' : 'story',
+  );
+  const [hskLevel, setHskLevel] = useState(() => parseLevel(searchParams.get('hsk_level')) ?? 3);
+  const [maxTokens, setMaxTokens] = useState(() => {
+    const parsed = parseFormInt(searchParams.get('max_story_tokens'));
+    return parsed != null && parsed > 0 ? String(parsed) : '90';
+  });
+  const [vocabPreference, setVocabPreference] = useState<CustomVocabPreference>(() =>
+    searchParams.get('vocab_preference') === 'my_words' ? 'my_words' : 'level',
+  );
+  const [voice, setVoice] = useState(
+    () => searchParams.get('voice') || DEFAULT_VOICE,
+  );
+
+  const [options, setOptions] = useState<NormalizedCustomOptions>(FALLBACK_CUSTOM_OPTIONS);
+  const [optionsLoaded, setOptionsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [validation, setValidation] = useState<WordListValidationResult | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const mirrorReady = useRef(false);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    const [optionsResult, requestsResult] = await Promise.allSettled([
+      api.customOptions(),
+      api.customRequests(10),
+    ]);
+    let failed = false;
+    if (optionsResult.status === 'fulfilled') {
+      setOptions(normalizeCustomOptions(optionsResult.value));
+      setOptionsLoaded(true);
+    } else {
+      setOptions(FALLBACK_CUSTOM_OPTIONS);
+      failed = true;
+    }
+    if (requestsResult.status === 'fulfilled') {
+      if (typeof requestsResult.value.credits === 'number') {
+        setCredits(requestsResult.value.credits);
+      }
+    } else {
+      failed = true;
+    }
+    if (failed) {
+      setLoadError('Could not load custom story options. Check your connection and try again.');
+    }
+  }, [setCredits]);
+
+  useEffect(() => {
+    if (accepted) void load();
+  }, [accepted, load]);
+
+  // Keep the selected voice valid once the real option list arrives.
+  useEffect(() => {
+    if (optionsLoaded && options.voices.length > 0 && !options.voices.some((v) => v.id === voice)) {
+      setVoice(options.voices[0].id);
+    }
+  }, [optionsLoaded, options.voices, voice]);
+
+  // Mirror the draft into the URL query string like the reference LiveView.
+  useEffect(() => {
+    if (!mirrorReady.current) {
+      mirrorReady.current = true;
+      return;
+    }
+    const next = new URLSearchParams();
+    const entries: [string, string][] = [
+      ['title', title],
+      ['prompt', prompt],
+      ['word_list', wordListText],
+      ['format', format],
+      ['hsk_level', String(hskLevel)],
+      ['max_story_tokens', maxTokens],
+      ['vocab_preference', vocabPreference],
+      ['voice', voice],
+    ];
+    for (const [key, value] of entries) {
+      if ((key === 'title' || key === 'prompt' || key === 'word_list') && value === '') continue;
+      next.set(key, value);
+    }
+    setSearchParams(next, { replace: true });
+  }, [
+    title,
+    prompt,
+    wordListText,
+    format,
+    hskLevel,
+    maxTokens,
+    vocabPreference,
+    voice,
+    setSearchParams,
+  ]);
+
+  // Debounced word-list validation.
+  useEffect(() => {
+    if (kind !== 'word_list') {
+      setValidation(null);
+      return;
+    }
+    const text = wordListText;
+    if (!text.trim()) {
+      setValidation(null);
+      return;
+    }
+    setValidation(null);
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.validateWordList(text);
+        if (active) setValidation(normalizeWordListValidation(res));
+      } catch {
+        if (active) setValidation(null);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [kind, wordListText]);
+
+  const recognized = validation?.recognized || [];
+  const unrecognized = validation?.unrecognized || [];
+  const hskHint = useMemo(
+    () => (kind === 'word_list' ? computeHskHint(validation, hskLevel) : null),
+    [kind, validation, hskLevel],
+  );
+
+  const myWordsCount = useMemo(
+    () =>
+      Object.values(wordProgress).filter(
+        (p) => p && (p.status === 'known' || p.status === 'learning' || p.status === 'needs_practice'),
+      ).length,
+    [wordProgress],
+  );
+
+  const knownWordsCount = useMemo(() => {
+    let count = 0;
+    for (const progress of Object.values(wordProgress)) {
+      if (!progress || progress.status === 'new') continue;
+      const entry = dictionary.byId.get(progress.dictionaryEntryId);
+      if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= hskLevel) count += 1;
+    }
+    return count;
+  }, [wordProgress, dictionary, hskLevel]);
+
+  const credits = user?.credits ?? 0;
+  const parsedMaxTokens = parseFormInt(maxTokens);
+  const cost =
+    parsedMaxTokens != null && parsedMaxTokens > 0
+      ? parsedMaxTokens * options.creditCostPerToken
+      : options.maxStoryTokens.default * options.creditCostPerToken;
+  const insufficientCredits = credits < cost;
+  const disableSubmit = submitting || insufficientCredits;
+
+  const errTitle = firstFieldError(fieldErrors, 'title');
+  const errPrompt = firstFieldError(fieldErrors, 'prompt');
+  const errWordList = firstFieldError(fieldErrors, 'word_list', 'word_list_text');
+  const errFormat = firstFieldError(fieldErrors, 'format');
+  const errHsk = firstFieldError(fieldErrors, 'hsk_level', 'hskLevel');
+  const errVoice = firstFieldError(fieldErrors, 'voice');
+  const errMaxTokens = firstFieldError(fieldErrors, 'max_story_tokens', 'maxStoryTokens');
+  const errVocab = firstFieldError(fieldErrors, 'vocab_preference', 'vocabPreference');
+  const errKind = firstFieldError(fieldErrors, 'kind');
+
+  const vocabOptions: { value: CustomVocabPreference; label: string; description: string }[] = [
+    {
+      value: 'level',
+      label: 'HSK level vocabulary',
+      description: 'Use the standard HSK vocabulary for the chosen level.',
+    },
+    {
+      value: 'my_words',
+      label: 'Prefer my word list',
+      description:
+        'Weave in words from your saved vocabulary (known, learning, and needs practice) when they fit.',
+    },
+  ];
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!accepted) {
+      pushFlash(
+        'error',
+        'Please review and accept the Terms of Service before generating a custom story.',
+      );
+      return;
+    }
+    if (submitting) return;
+    setSubmitting(true);
+    setFieldErrors({});
+    setSubmitError(null);
+
+    const payload = {
+      kind,
+      format,
+      title,
+      prompt: kind === 'prompt' ? prompt : '',
+      word_list_text: kind === 'word_list' ? wordListText : '',
+      hsk_level: hskLevel,
+      vocab_preference: kind === 'known_words' ? 'level' : vocabPreference,
+      voice,
+      max_story_tokens: parsedMaxTokens != null ? parsedMaxTokens : maxTokens,
+    };
+
+    try {
+      const res = await api.createCustomRequest(payload);
+      const charged = res?.request?.creditsCharged ?? cost;
+      setCredits(Math.max(0, credits - charged));
+      pushFlash('info', 'Your story is queued. You can keep browsing while it generates.');
+      navigate('/custom/stories');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const fields = err.fields || {};
+        setFieldErrors(fields);
+        if (fields.credits && fields.credits.length > 0) {
+          pushFlash(
+            'error',
+            "You don't have enough credits to generate a story. Ask an administrator to add credits.",
+          );
+          try {
+            const res = await api.customRequests(10);
+            if (typeof res.credits === 'number') setCredits(res.credits);
+          } catch {
+            /* keep current balance */
+          }
+        } else if (fields.terms_accepted && fields.terms_accepted.length > 0) {
+          pushFlash(
+            'error',
+            'Please review and accept the Terms of Service before generating a custom story.',
+          );
+        } else if (Object.keys(fields).length === 0) {
+          setSubmitError(err.message || 'Could not queue story generation. Please try again.');
+        }
+      } else {
+        setSubmitError(errorMessage(err) || 'Could not queue story generation. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <AppShell activeNav="library">
+      <div id="custom-story-page" className="space-y-6 py-1">
+        <CustomStoryHeader credits={credits} />
+
+        {accepted ? (
+          <>
+            {loadError && (
+              <div
+                id="custom-load-error"
+                role="alert"
+                className="flex items-start gap-2.5 rounded-2xl border border-error/30 bg-error/10 px-3 py-2.5 text-xs leading-relaxed text-error"
+              >
+                <Icon name="hero-exclamation-circle" className="mt-0.5 size-4 shrink-0" />
+                <span className="min-w-0 flex-1">{loadError}</span>
+                <button
+                  type="button"
+                  id="custom-load-retry"
+                  onClick={() => void load()}
+                  className="shrink-0 rounded-full border border-error/40 bg-base-100/40 px-3 py-1.5 text-xs font-semibold text-error"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {insufficientCredits && (
+              <div
+                id="custom-credits-notice"
+                className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+              >
+                <Icon name="hero-bolt" className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  You need at least {cost} credits for this story length (1 credit per word). Lower
+                  the maximum story length or ask an administrator to add credits to your account.
+                </span>
+              </div>
+            )}
+
+            <section
+              id="custom-details-step"
+              className="rounded-3xl border border-base-300/70 bg-base-200/40 p-4 shadow-sm sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <Link
+                  to="/custom"
+                  id="custom-details-back"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-100/50 px-3.5 py-2 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
+                >
+                  <Icon name="hero-arrow-left" className="size-4" />
+                  Back
+                </Link>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-base-content/50">
+                  Step 2 of 3 · {kindLabel(kind)}
+                </p>
+              </div>
+
+              <h2 className="mt-3 text-lg font-semibold tracking-tight">{detailsHeading(kind)}</h2>
+
+              <form
+                id="custom-story-form"
+                onSubmit={onSubmit}
+                noValidate
+                className="mt-4 space-y-4"
+              >
+                <div className="fieldset mb-2">
+                  <label htmlFor="custom-story-title">
+                    <span className="label mb-1">Story name (optional)</span>
+                    <input
+                      type="text"
+                      id="custom-story-title"
+                      name="custom_story[title]"
+                      maxLength={200}
+                      placeholder="My trip to Beijing / 我的旅行"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      className={`w-full input ${errTitle?.length ? 'input-error' : ''}`}
+                    />
+                  </label>
+                  <FieldError id="custom-story-title-error" messages={errTitle} />
+                </div>
+                <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
+                  Give your story a name, or leave blank and we'll choose one.
+                </p>
+
+                {kind === 'prompt' && (
+                  <>
+                    <div className="fieldset mb-2">
+                      <label htmlFor="custom-story-prompt">
+                        <span className="label mb-1">Story prompt</span>
+                        <textarea
+                          id="custom-story-prompt"
+                          name="custom_story[prompt]"
+                          rows={4}
+                          maxLength={2000}
+                          placeholder="A story about a student who gets lost in Beijing and makes a new friend."
+                          value={prompt}
+                          onChange={(e) => setPrompt(e.target.value)}
+                          className={`w-full textarea ${errPrompt?.length ? 'textarea-error' : ''}`}
+                        />
+                      </label>
+                      <FieldError id="custom-story-prompt-error" messages={errPrompt} />
+                    </div>
+                    <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
+                      Describe the characters, setting, or situation. We'll keep the language within
+                      your chosen HSK level.
+                    </p>
+                  </>
+                )}
+
+                {kind === 'word_list' && (
+                  <>
+                    <div className="fieldset mb-2">
+                      <label htmlFor="custom-word-list">
+                        <span className="label mb-1">Word list</span>
+                        <textarea
+                          id="custom-word-list"
+                          name="custom_story[word_list]"
+                          rows={3}
+                          placeholder="你好，学习，朋友"
+                          value={wordListText}
+                          onChange={(e) => setWordListText(e.target.value)}
+                          className={`w-full textarea ${errWordList?.length ? 'textarea-error' : ''}`}
+                        />
+                      </label>
+                      <FieldError id="custom-word-list-error" messages={errWordList} />
+                    </div>
+                    <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
+                      Separate Chinese words or phrases with spaces, commas or new lines. Add as many
+                      as you like — phrases built from HSK words (like 对了) are welcome. Words we
+                      don't recognize are discarded and listed below. We treat the list as a
+                      vocabulary pool and weave in as many as fit your chosen HSK level;
+                      higher-level words may be used less or skipped.
+                    </p>
+                    {validation && (
+                      <p
+                        id="custom-word-list-recognized"
+                        className="-mt-3 text-xs leading-relaxed text-base-content/55"
+                      >
+                        {recognized.length} recognized word(s)
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {kind === 'known_words' && (
+                  <div
+                    id="custom-known-words-info"
+                    className="flex items-start gap-2.5 rounded-2xl border border-base-300/70 bg-base-100/40 px-3 py-2.5 text-xs leading-relaxed text-base-content/70"
+                  >
+                    <Icon name="hero-check-badge" className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <span>
+                      {knownWordsCount > 0
+                        ? `Using ${knownWordsCount} word(s) from your word list at HSK ${hskLevel} or below. The story will draw from these words.`
+                        : `You don't have any words in your word list at HSK ${hskLevel} or below yet. Save words from the reader or vocabulary list, or choose a higher HSK level.`}
+                    </span>
+                  </div>
+                )}
+
+                <fieldset className="space-y-2">
+                  <legend className="label mb-1 px-0 text-sm font-medium text-base-content/80">
+                    Story / Dialogue
+                  </legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label
+                      htmlFor="custom-format-story"
+                      className={[
+                        'flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors',
+                        format === 'story'
+                          ? 'border-primary/50 bg-primary/10'
+                          : 'border-base-300/70 bg-base-100/40 hover:border-base-300 hover:bg-base-200/60',
+                      ].join(' ')}
+                    >
+                      <input
+                        type="radio"
+                        id="custom-format-story"
+                        name="custom_story[format]"
+                        value="story"
+                        checked={format === 'story'}
+                        onChange={() => setFormat('story')}
+                        className="mt-0.5 size-4 accent-primary"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-base-content">Story</span>
+                        <span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
+                          A single-narrator narrative story.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label
+                      htmlFor="custom-format-dialogue"
+                      className={[
+                        'flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors',
+                        format === 'dialogue'
+                          ? 'border-primary/50 bg-primary/10'
+                          : 'border-base-300/70 bg-base-100/40 hover:border-base-300 hover:bg-base-200/60',
+                      ].join(' ')}
+                    >
+                      <input
+                        type="radio"
+                        id="custom-format-dialogue"
+                        name="custom_story[format]"
+                        value="dialogue"
+                        checked={format === 'dialogue'}
+                        onChange={() => setFormat('dialogue')}
+                        className="mt-0.5 size-4 accent-primary"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-base-content">
+                          Dialogue
+                        </span>
+                        <span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
+                          Characters talk together, with distinct voices matched to their roles.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                  {errFormat && errFormat.length > 0 && (
+                    <p id="custom-format-error" className="text-sm text-error">
+                      {errFormat[0]}
+                    </p>
+                  )}
+                </fieldset>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="fieldset mb-2">
+                    <label htmlFor="custom-hsk-level">
+                      <span className="label mb-1">HSK level preference</span>
+                      <select
+                        id="custom-hsk-level"
+                        name="custom_story[hsk_level]"
+                        value={hskLevel}
+                        onChange={(e) => setHskLevel(Number(e.target.value))}
+                        className="w-full select"
+                      >
+                        {Array.from({ length: 9 }, (_, i) => i + 1).map((level) => (
+                          <option key={level} value={level}>
+                            HSK {level}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <FieldError id="custom-hsk-level-error" messages={errHsk} />
+                  </div>
+
+                  <div className="fieldset mb-2">
+                    <label htmlFor="custom-voice">
+                      <span className="label mb-1">Main voice</span>
+                      <select
+                        id="custom-voice"
+                        name="custom_story[voice]"
+                        value={voice}
+                        onChange={(e) => setVoice(e.target.value)}
+                        className="w-full select"
+                      >
+                        {options.voices.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <FieldError id="custom-voice-error" messages={errVoice} />
+                  </div>
+                </div>
+                <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
+                  The main voice narrates the story. Character voices are chosen randomly and
+                  matched to the role's gender where possible.
+                </p>
+
+                <div className="space-y-1">
+                  <div className="fieldset mb-2">
+                    <label htmlFor="custom-max-story-tokens">
+                      <span className="label mb-1">Maximum story length (tokens)</span>
+                      <input
+                        type="number"
+                        id="custom-max-story-tokens"
+                        name="custom_story[max_story_tokens]"
+                        min={options.maxStoryTokens.min}
+                        max={options.maxStoryTokens.max}
+                        step="1"
+                        required
+                        value={maxTokens}
+                        onChange={(e) => setMaxTokens(e.target.value)}
+                        className={`w-full input ${errMaxTokens?.length ? 'input-error' : ''}`}
+                      />
+                    </label>
+                    <FieldError id="custom-max-story-tokens-error" messages={errMaxTokens} />
+                  </div>
+                  <p className="text-xs leading-relaxed text-base-content/55">
+                    Choose {options.maxStoryTokens.min}-{options.maxStoryTokens.max} Chinese word
+                    tokens. Higher values create longer stories and take longer to generate.
+                    Credits cost 1 per word — this selection reserves {cost} credits and unused
+                    credits are refunded once the story is generated.
+                  </p>
+                </div>
+
+                {hskHint && (
+                  <div
+                    id="custom-hsk-suggestion"
+                    className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+                  >
+                    <Icon name="hero-light-bulb" className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      Your word list includes words above HSK {hskHint.selectedLevel} (e.g.{' '}
+                      {hskHint.aboveWords.slice(0, 4).join('、')}). Consider choosing HSK{' '}
+                      {hskHint.suggestedLevel} or higher — at HSK {hskHint.selectedLevel} the story
+                      will still generate, but it will use fewer of the words you provided.
+                    </span>
+                  </div>
+                )}
+
+                {kind !== 'known_words' && (
+                  <fieldset className="space-y-2">
+                    <legend className="label mb-1 px-0 text-sm font-medium text-base-content/80">
+                      Vocabulary preference
+                    </legend>
+                    <div className="grid gap-2">
+                      {vocabOptions.map((option) => (
+                        <label
+                          key={option.value}
+                          htmlFor={`custom-vocab-preference-${option.value}`}
+                          className={[
+                            'flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors',
+                            vocabPreference === option.value
+                              ? 'border-primary/50 bg-primary/10'
+                              : 'border-base-300/70 bg-base-100/40 hover:border-base-300 hover:bg-base-200/60',
+                          ].join(' ')}
+                        >
+                          <input
+                            type="radio"
+                            id={`custom-vocab-preference-${option.value}`}
+                            name="custom_story[vocab_preference]"
+                            value={option.value}
+                            checked={vocabPreference === option.value}
+                            onChange={() => setVocabPreference(option.value)}
+                            className="mt-0.5 size-4 accent-primary"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-base-content">
+                              {option.label}
+                              {option.value === 'my_words' && (
+                                <span className="ml-1 rounded-full bg-base-200 px-1.5 py-0.5 text-[0.65rem] font-semibold tabular-nums text-base-content/60">
+                                  {myWordsCount}
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
+                              {option.description}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    {errVocab && errVocab.length > 0 && (
+                      <p id="custom-vocab-preference-error" className="text-sm text-error">
+                        {errVocab[0]}
+                      </p>
+                    )}
+                  </fieldset>
+                )}
+
+                {errKind && errKind.length > 0 && (
+                  <p id="custom-kind-error" className="text-sm text-error">
+                    {errKind[0]}
+                  </p>
+                )}
+
+                {kind === 'word_list' && unrecognized.length > 0 && (
+                  <div
+                    id="custom-unrecognized-words"
+                    className="rounded-2xl border border-base-300/70 bg-base-100/40 px-3 py-2.5 text-xs leading-relaxed text-base-content/65"
+                  >
+                    <p className="font-semibold text-base-content/75">Unrecognized words</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {unrecognized.map((word, i) => (
+                        <span
+                          key={`${word}-${i}`}
+                          className="font-cjk rounded-md bg-base-200 px-1.5 py-0.5 text-[0.7rem] text-base-content/70 ring-1 ring-base-300/60"
+                        >
+                          {word}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="mt-1.5 text-[0.7rem] text-base-content/50">
+                      These words aren't in the HSK dictionary and will be discarded when you
+                      generate the story.
+                    </p>
+                  </div>
+                )}
+
+                {submitError && (
+                  <p
+                    id="custom-submit-error"
+                    role="alert"
+                    className="flex items-start gap-2 rounded-2xl border border-error/30 bg-error/10 px-3 py-2.5 text-xs leading-relaxed text-error"
+                  >
+                    <Icon name="hero-exclamation-circle" className="mt-0.5 size-4 shrink-0" />
+                    <span>{submitError}</span>
+                  </p>
+                )}
+
+                <div className="flex flex-col gap-2 border-t border-base-300/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-xs leading-relaxed text-base-content/50">
+                    Stories are AI-generated, verified automatically, and shared to the community
+                    gallery once approved.
+                  </p>
+                  <button
+                    type="submit"
+                    id="custom-story-submit"
+                    disabled={disableSubmit}
+                    aria-disabled={disableSubmit ? 'true' : 'false'}
+                    className={[
+                      'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-transform duration-150',
+                      disableSubmit
+                        ? 'cursor-not-allowed opacity-50'
+                        : 'hover:brightness-105 active:scale-95',
+                    ].join(' ')}
+                  >
+                    <Icon name="hero-sparkles" className="size-4" />
+                    Generate story
+                  </button>
+                </div>
+              </form>
+            </section>
+          </>
+        ) : (
+          <CustomTermsGate onAccepted={accept} />
+        )}
+      </div>
+    </AppShell>
+  );
+}

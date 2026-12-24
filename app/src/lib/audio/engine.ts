@@ -1,0 +1,618 @@
+/**
+ * Audio engine abstraction.
+ *
+ * The web implementation drives a single HTMLAudioElement (with MediaSession
+ * metadata/controls). Native (iOS/Android) uses the custom Capacitor
+ * `BornFluentAudio` plugin which plays a queue natively so playback continues
+ * in the background with lockscreen / notification controls.
+ */
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+export interface QueueEntryMeta {
+  title?: string;
+  artist?: string;
+  album?: string;
+  artworkUrl?: string;
+  storyId?: number;
+  chapterId?: number;
+  sentenceId?: number;
+  [key: string]: unknown;
+}
+
+export interface QueueEntry {
+  /** Stable id for React keys / mapping. */
+  id: string;
+  /** URL usable by HTMLAudio (web URL / blob URL / convertFileSrc). */
+  url: string;
+  /** URL usable by the native player (file:// URI when cached, remote otherwise). */
+  nativeUrl?: string;
+  /** Clip start offset in ms within the source file (default 0). */
+  startMs?: number;
+  /** Clip end offset in ms (default: end of file). */
+  endMs?: number;
+  /** Pause inserted after this entry before advancing (ms). */
+  gapAfterMs?: number;
+  meta?: QueueEntryMeta;
+}
+
+export interface EngineSnapshot {
+  playing: boolean;
+  buffering: boolean;
+  index: number;
+  positionMs: number;
+  durationMs: number;
+  rate: number;
+  queueLength: number;
+  ended: boolean;
+}
+
+export type EngineEvent =
+  | { type: 'statechange'; snapshot: EngineSnapshot }
+  | { type: 'progress'; snapshot: EngineSnapshot }
+  | { type: 'entrychange'; index: number }
+  | { type: 'ended' }
+  | { type: 'error'; message: string; index: number };
+
+export type EngineListener = (event: EngineEvent) => void;
+
+export interface AudioEngine {
+  readonly kind: 'web' | 'native';
+  load(entries: QueueEntry[], startIndex?: number): Promise<void>;
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  seek(positionMs: number): Promise<void>;
+  setRate(rate: number): Promise<void>;
+  getSnapshot(): EngineSnapshot;
+  subscribe(listener: EngineListener): () => void;
+  destroy(): void;
+}
+
+const emptySnapshot = (): EngineSnapshot => ({
+  playing: false,
+  buffering: false,
+  index: 0,
+  positionMs: 0,
+  durationMs: 0,
+  rate: 1,
+  queueLength: 0,
+  ended: false,
+});
+
+// ---------------------------------------------------------------------------
+// Web engine (HTMLAudioElement + MediaSession)
+// ---------------------------------------------------------------------------
+export class WebAudioEngine implements AudioEngine {
+  readonly kind = 'web' as const;
+  private audio: HTMLAudioElement;
+  private entries: QueueEntry[] = [];
+  private index = 0;
+  private rate = 1;
+  private listeners = new Set<EngineListener>();
+  private progressTimer: ReturnType<typeof setInterval> | null = null;
+  private gapTimer: ReturnType<typeof setTimeout> | null = null;
+  private gapActive = false;
+  private ended = false;
+  private buffering = false;
+  private loadToken = 0;
+  private playIntent = false;
+  private objectCreated = false;
+
+  constructor() {
+    this.audio = new Audio();
+    this.audio.preload = 'auto';
+    this.audio.crossOrigin = 'anonymous';
+    this.audio.addEventListener('loadedmetadata', this.onLoadedMetadata);
+    this.audio.addEventListener('durationchange', this.onLoadedMetadata);
+    this.audio.addEventListener('timeupdate', this.onTimeUpdate);
+    this.audio.addEventListener('ended', this.onEnded);
+    this.audio.addEventListener('play', this.onPlay);
+    this.audio.addEventListener('pause', this.onPause);
+    this.audio.addEventListener('error', this.onError);
+    this.audio.addEventListener('waiting', this.onWaiting);
+    this.audio.addEventListener('playing', this.onPlaying);
+    this.setupMediaSession();
+  }
+
+  private setupMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      const ms = navigator.mediaSession;
+      ms.setActionHandler('play', () => {
+        void this.play();
+      });
+      ms.setActionHandler('pause', () => {
+        void this.pause();
+      });
+      ms.setActionHandler('seekto', (d) => {
+        if (typeof d.seekTime === 'number') void this.seek(Math.max(0, d.seekTime * 1000));
+      });
+      ms.setActionHandler('nexttrack', () => {
+        void this.next(true);
+      });
+      ms.setActionHandler('previoustrack', () => {
+        void this.previous();
+      });
+    } catch {
+      /* ignore unsupported handlers */
+    }
+  }
+
+  private updateMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      const ms = navigator.mediaSession;
+      const entry = this.entries[this.index];
+      if (!entry) return;
+      const meta = entry.meta || {};
+      if (typeof (globalThis as any).MediaMetadata !== 'undefined') {
+        ms.metadata = new (globalThis as any).MediaMetadata({
+          title: meta.title || 'BornFluent',
+          artist: meta.artist || 'BornFluent',
+          album: meta.album || 'BornFluent',
+          artwork: meta.artworkUrl
+            ? [{ src: meta.artworkUrl, sizes: '512x512', type: 'image/svg+xml' }]
+            : [],
+        });
+      }
+      ms.playbackState = this.audio.paused ? 'paused' : 'playing';
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private emit(event: EngineEvent): void {
+    for (const l of this.listeners) {
+      try {
+        l(event);
+      } catch (err) {
+        console.error('audio listener error', err);
+      }
+    }
+  }
+
+  private get durationMs(): number {
+    const entry = this.entries[this.index];
+    if (!entry) return 0;
+    const start = entry.startMs ?? 0;
+    if (typeof entry.endMs === 'number' && entry.endMs > start) return entry.endMs - start;
+    const fileDur = Number.isFinite(this.audio.duration) ? this.audio.duration * 1000 : 0;
+    return Math.max(0, fileDur - start);
+  }
+
+  private currentPositionMs(): number {
+    const entry = this.entries[this.index];
+    if (!entry) return 0;
+    if (this.gapActive) return this.durationMs;
+    const start = (entry.startMs ?? 0) / 1000;
+    const pos = Math.max(0, (this.audio.currentTime || 0) - start) * 1000;
+    const dur = this.durationMs;
+    return dur > 0 ? Math.min(pos, dur) : pos;
+  }
+
+  getSnapshot(): EngineSnapshot {
+    return {
+      playing: this.playIntent && !this.ended && !this.audio.paused ? true : this.gapActive,
+      buffering: this.buffering,
+      index: this.index,
+      positionMs: this.currentPositionMs(),
+      durationMs: this.durationMs,
+      rate: this.rate,
+      queueLength: this.entries.length,
+      ended: this.ended,
+    };
+  }
+
+  subscribe(listener: EngineListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private clearTimers(): void {
+    if (this.progressTimer) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = null;
+    }
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer);
+      this.gapTimer = null;
+    }
+    this.gapActive = false;
+  }
+
+  async load(entries: QueueEntry[], startIndex = 0): Promise<void> {
+    this.clearTimers();
+    this.entries = entries.slice();
+    this.index = Math.max(0, Math.min(startIndex, Math.max(0, entries.length - 1)));
+    this.ended = entries.length === 0;
+    this.playIntent = false;
+    this.rate = this.rate || 1;
+    if (entries.length === 0) {
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+      return;
+    }
+    await this.loadCurrent(false);
+  }
+
+  private async loadCurrent(autoPlay: boolean): Promise<void> {
+    const token = ++this.loadToken;
+    this.clearTimers();
+    const entry = this.entries[this.index];
+    if (!entry) return;
+    this.buffering = true;
+    this.audio.pause();
+    this.audio.src = entry.url;
+    this.audio.playbackRate = this.rate;
+    (this.audio as any).preservesPitch = true;
+    this.audio.load();
+    this.updateMediaSession();
+    this.emit({ type: 'entrychange', index: this.index });
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+    if (autoPlay) {
+      await this.startPlayback(token);
+    }
+  }
+
+  private onLoadedMetadata = (): void => {
+    const entry = this.entries[this.index];
+    if (!entry) return;
+    const startSec = (entry.startMs ?? 0) / 1000;
+    try {
+      if (Math.abs(this.audio.currentTime - startSec) > 0.01) this.audio.currentTime = startSec;
+    } catch {
+      /* ignore */
+    }
+    this.buffering = false;
+    this.emit({ type: 'progress', snapshot: this.getSnapshot() });
+  };
+
+  private async startPlayback(token: number): Promise<void> {
+    this.playIntent = true;
+    try {
+      await this.audio.play();
+    } catch (err: any) {
+      if (token === this.loadToken && err?.name !== 'AbortError') {
+        // Autoplay rejection or missing file; keep state consistent.
+        this.playIntent = false;
+        this.buffering = false;
+        this.emit({ type: 'error', message: err?.message || 'Playback failed', index: this.index });
+        this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+      }
+      return;
+    }
+    if (token !== this.loadToken) return;
+    this.ensureProgressTimer();
+    this.updateMediaSession();
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  }
+
+  private ensureProgressTimer(): void {
+    if (this.progressTimer) return;
+    this.progressTimer = setInterval(() => this.tick(), 80);
+  }
+
+  private tick(): void {
+    const entry = this.entries[this.index];
+    if (!entry) return;
+    const end = entry.endMs;
+    if (typeof end === 'number' && end > 0) {
+      const posMs = this.audio.currentTime * 1000;
+      if (posMs >= end - 15) {
+        this.handleEntryFinished();
+        return;
+      }
+    }
+    const snap = this.getSnapshot();
+    this.emit({ type: 'progress', snapshot: snap });
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+      try {
+        const dur = snap.durationMs / 1000;
+        if (dur > 0 && Number.isFinite(dur)) {
+          (navigator.mediaSession as any).setPositionState({
+            duration: dur,
+            playbackRate: this.rate,
+            position: Math.min(dur, snap.positionMs / 1000),
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private onTimeUpdate = (): void => {
+    this.emit({ type: 'progress', snapshot: this.getSnapshot() });
+  };
+
+  private onEnded = (): void => {
+    if (this.gapActive) return;
+    this.handleEntryFinished();
+  };
+
+  private handleEntryFinished(): void {
+    const entry = this.entries[this.index];
+    if (!entry) return;
+    if (this.gapTimer) return;
+    this.clearTimers();
+    const wasPlaying = this.playIntent;
+    this.audio.pause();
+    const gap = entry.gapAfterMs ?? 0;
+    this.emit({ type: 'progress', snapshot: this.getSnapshot() });
+    if (gap > 0 && wasPlaying) {
+      this.gapActive = true;
+      this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+      this.gapTimer = setTimeout(() => {
+        this.gapTimer = null;
+        this.gapActive = false;
+        if (wasPlaying) void this.next(true);
+      }, gap);
+      return;
+    }
+    if (wasPlaying) void this.next(true);
+    else this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  }
+
+  private async next(autoPlay: boolean): Promise<void> {
+    if (this.index + 1 >= this.entries.length) {
+      this.finishQueue();
+      return;
+    }
+    this.index += 1;
+    await this.loadCurrent(autoPlay);
+  }
+
+  private async previous(): Promise<void> {
+    if (this.index <= 0) return;
+    this.index -= 1;
+    const wasPlaying = this.playIntent;
+    await this.loadCurrent(wasPlaying);
+  }
+
+  private finishQueue(): void {
+    this.clearTimers();
+    this.ended = true;
+    this.playIntent = false;
+    this.buffering = false;
+    this.emit({ type: 'progress', snapshot: this.getSnapshot() });
+    this.emit({ type: 'ended' });
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  }
+
+  async play(): Promise<void> {
+    if (this.entries.length === 0) return;
+    this.ended = false;
+    if (this.gapActive) {
+      this.playIntent = true;
+      return;
+    }
+    const token = this.loadToken;
+    if (!this.audio.src) {
+      await this.loadCurrent(true);
+      return;
+    }
+    await this.startPlayback(token);
+  }
+
+  async pause(): Promise<void> {
+    this.playIntent = false;
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer);
+      this.gapTimer = null;
+      this.gapActive = false;
+    }
+    this.audio.pause();
+    this.updateMediaSession();
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  }
+
+  async seek(positionMs: number): Promise<void> {
+    const entry = this.entries[this.index];
+    if (!entry) return;
+    const start = entry.startMs ?? 0;
+    const dur = this.durationMs;
+    const clamped = Math.max(0, Math.min(dur || positionMs, positionMs));
+    this.audio.currentTime = (start + clamped) / 1000;
+    this.emit({ type: 'progress', snapshot: this.getSnapshot() });
+  }
+
+  async setRate(rate: number): Promise<void> {
+    this.rate = rate;
+    this.audio.playbackRate = rate;
+    (this.audio as any).preservesPitch = true;
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  }
+
+  private onPlay = (): void => {
+    this.ensureProgressTimer();
+    this.updateMediaSession();
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  };
+
+  private onPause = (): void => {
+    if (!this.gapActive) this.updateMediaSession();
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  };
+
+  private onWaiting = (): void => {
+    this.buffering = true;
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  };
+
+  private onPlaying = (): void => {
+    this.buffering = false;
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  };
+
+  private onError = (): void => {
+    if (!this.audio.src) return;
+    this.buffering = false;
+    this.playIntent = false;
+    this.emit({
+      type: 'error',
+      message: `Audio failed to load (${this.audio.error?.code ?? 'unknown'})`,
+      index: this.index,
+    });
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+  };
+
+  destroy(): void {
+    this.clearTimers();
+    this.listeners.clear();
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Native engine (Capacitor plugin: ios/App/App/BornFluentAudioPlugin.swift,
+// android/.../BornFluentAudioPlugin.kt)
+// ---------------------------------------------------------------------------
+interface NativePlugin {
+  loadQueue(options: { entries: string; startIndex: number; rate: number }): Promise<{ snapshot: any }>;
+  play(): Promise<{ snapshot: any }>;
+  pause(): Promise<{ snapshot: any }>;
+  seek(options: { positionMs: number }): Promise<{ snapshot: any }>;
+  setRate(options: { rate: number }): Promise<{ snapshot: any }>;
+  getState(): Promise<{ snapshot: any }>;
+  addListener(eventName: string, cb: (data: any) => void): Promise<{ remove: () => Promise<void> } | any>;
+}
+
+const NativeAudio = registerPlugin<NativePlugin>('BornFluentAudio');
+
+export class NativeAudioEngine implements AudioEngine {
+  readonly kind = 'native' as const;
+  private entries: QueueEntry[] = [];
+  private listeners = new Set<EngineListener>();
+  private snapshot: EngineSnapshot = emptySnapshot();
+  private listenerHandles: any[] = [];
+  private nativeRate = 1;
+
+  constructor() {
+    this.attach();
+  }
+
+  private attach(): void {
+    const on = (name: string, handler: (data: any) => void) => {
+      try {
+        const p = NativeAudio.addListener(name, handler);
+        if (p && typeof (p as any).then === 'function') {
+          (p as Promise<any>).then((h) => this.listenerHandles.push(h)).catch(() => undefined);
+        } else {
+          this.listenerHandles.push(p);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    on('stateChange', (data) => {
+      if (data?.snapshot) {
+        this.snapshot = { ...this.snapshot, ...data.snapshot };
+        this.emit({ type: 'statechange', snapshot: this.snapshot });
+      }
+    });
+    on('progress', (data) => {
+      if (data?.snapshot) {
+        this.snapshot = { ...this.snapshot, ...data.snapshot };
+        this.emit({ type: 'progress', snapshot: this.snapshot });
+      }
+    });
+    on('entryChange', (data) => {
+      if (typeof data?.index === 'number') {
+        this.snapshot = { ...this.snapshot, index: data.index };
+        this.emit({ type: 'entrychange', index: data.index });
+      }
+    });
+    on('ended', () => {
+      this.snapshot = { ...this.snapshot, ended: true, playing: false };
+      this.emit({ type: 'ended' });
+      this.emit({ type: 'statechange', snapshot: this.snapshot });
+    });
+    on('error', (data) => {
+      this.emit({ type: 'error', message: data?.message || 'Playback failed', index: data?.index ?? this.snapshot.index });
+    });
+  }
+
+  private applySnapshot(res: any): void {
+    if (res?.snapshot) {
+      this.snapshot = { ...this.snapshot, ...res.snapshot };
+      this.emit({ type: 'statechange', snapshot: this.snapshot });
+    }
+  }
+
+  private emit(event: EngineEvent): void {
+    for (const l of this.listeners) {
+      try {
+        l(event);
+      } catch (err) {
+        console.error('audio listener error', err);
+      }
+    }
+  }
+
+  getSnapshot(): EngineSnapshot {
+    return this.snapshot;
+  }
+
+  subscribe(listener: EngineListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async load(entries: QueueEntry[], startIndex = 0): Promise<void> {
+    this.entries = entries.slice();
+    const payload = entries.map((e) => ({
+      id: e.id,
+      url: e.nativeUrl || e.url,
+      startMs: e.startMs ?? 0,
+      endMs: e.endMs ?? 0,
+      gapAfterMs: e.gapAfterMs ?? 0,
+      title: e.meta?.title || '',
+      artist: e.meta?.artist || 'BornFluent',
+      album: e.meta?.album || 'BornFluent',
+      artworkUrl: e.meta?.artworkUrl || '',
+    }));
+    const res = await NativeAudio.loadQueue({
+      entries: JSON.stringify(payload),
+      startIndex: Math.max(0, Math.min(startIndex, Math.max(0, entries.length - 1))),
+      rate: this.nativeRate,
+    });
+    this.applySnapshot(res);
+    this.emit({ type: 'entrychange', index: this.snapshot.index });
+  }
+
+  async play(): Promise<void> {
+    this.applySnapshot(await NativeAudio.play());
+  }
+
+  async pause(): Promise<void> {
+    this.applySnapshot(await NativeAudio.pause());
+  }
+
+  async seek(positionMs: number): Promise<void> {
+    this.applySnapshot(await NativeAudio.seek({ positionMs }));
+  }
+
+  async setRate(rate: number): Promise<void> {
+    this.nativeRate = rate;
+    this.applySnapshot(await NativeAudio.setRate({ rate }));
+  }
+
+  destroy(): void {
+    this.listeners.clear();
+    for (const h of this.listenerHandles) {
+      try {
+        h?.remove?.();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.listenerHandles = [];
+  }
+}
+
+export function createAudioEngine(): AudioEngine {
+  if (Capacitor.isNativePlatform()) return new NativeAudioEngine();
+  return new WebAudioEngine();
+}

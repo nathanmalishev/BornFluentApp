@@ -1,0 +1,27 @@
+# Dependencies / build output
+node_modules/
+app/node_modules/
+app/dist/
+app/build/
+api-mock/node_modules/
+api-mock/data/
+app/test-results/
+app/playwright-report/
+app/blob-report/
+.DS_Store
+
+# Native build artifacts
+app/android/.gradle/
+app/android/build/
+app/android/app/build/
+app/android/local.properties
+app/android/capacitor-cordova-android-plugins/build/
+app/ios/App/Pods/
+app/ios/App/build/
+app/ios/DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Test/coverage output
+coverage/
+.vitest/

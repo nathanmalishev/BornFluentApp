@@ -1,0 +1,82 @@
+# Verification evidence
+
+This file records the concrete checks run while building the mobile app, including the native
+offline/background-audio verification on the Android emulator.
+
+## Test matrix (final run)
+
+| Suite | Command | Result |
+|---|---|---|
+| Unit/component | `cd app && npx vitest run` | 243 passed, 11 skipped (contract, opt-in) |
+| API contract vs mock | `cd app && API_BASE_URL=http://127.0.0.1:8787 npm run test:contract` | 11 passed |
+| Mock API | `cd api-mock && npm test` | 13 passed |
+| E2E web mobile | `cd app && npx playwright test` | 14 passed |
+| Android unit tests | `cd app/android && ./gradlew testDebugUnitTest` | 7 passed (`AudioQueueStateTest`) |
+| iOS planner tests | `cd app/native/ios/BornFluentAudio && xcrun swiftc Sources/AudioQueuePlanner.swift Tests/main.swift -o /tmp/bf-audio-tests && /tmp/bf-audio-tests` | 71 checks passed |
+| Android build | `cd app/android && ./gradlew assembleDebug` | BUILD SUCCESSFUL |
+| iOS simulator build | `xcodebuild ... -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'` | BUILD SUCCEEDED |
+| Screenshot parity | `cd app && npm run screens:compare` | 18/18 screens PASS (top in-flow content ≤ 5.8%) |
+
+## Screenshot parity numbers
+
+Compared regions: first 1,980 px (660 CSS px) of in-flow app content + 156 px bottom-nav item strip,
+all at 1179×2556 (393×852 @3x). OS chrome masked via `screenshots/device-insets.json`:
+web top 0 / bottom 24; iOS top 177 / bottom 102; Android top 145 / bottom 72.
+
+- web ↔ Android top region: 0.054% – 1.095% (same Chromium/Skia rasterizer; sub-pixel glyph AA only).
+- web ↔ iOS top region: 0.115% – 5.798%; iOS ↔ Android: 0.322% – 5.622%.
+  Diff images show only glyph edge differences and WebKit per-line rounding accumulating in dense
+  text (`18-terms` worst). Layout boxes: e.g. login primary button bounding box identical at
+  957×1328 px on web/iOS/Android; login heading top offset web 500, iOS 501 (678−177), Android 500
+  (645−145); content top offset (orange logo) web 97, iOS 97 (274−177), Android 97 (242−145).
+- Full table: `screenshots/REPORT.md`; gallery: `screenshots/index.html`.
+
+## Native Android offline + background audio verification
+
+Device: `bornfluent` AVD (Android 15 / API 35, `google_apis` arm64), display overridden to
+1179×2556 @ 480 dpi. App installed from `app-debug.apk` built with `VITE_SCREENSHOT_MODE=1`.
+
+1. Fresh install (`pm clear`), launched with `bornfluent://screenshot?action=login&then=%2F` →
+   signed in as `demo` against the mock API, synced 6 vocab rows + 2 story-progress rows.
+2. `bornfluent://screenshot?action=cacheStory&storyId=26&then=%2Fsettings` → then
+   `action=downloadVocab&limit=30&then=%2Fsettings`.
+   - `adb shell run-as dev.bornfluent.app find files/media/seed/audio/hsk1-1 -name "*.mp3" | wc -l` → **21**
+     (all 3 chapter MP3s + 18 sentence clips of story 26; 21/21 expected keys).
+   - `... find files/media/seed/audio/words -name "*.mp3" | wc -l` → **30** (30/30 requested).
+   - Found and fixed a Capacitor Filesystem race: concurrent `writeFile(recursive:true)` calls creating
+     the same new parent directory could fail with `OS-PLUG-FILE-0011 Missing parent directory`;
+     native writes are now serialized and the parent directory is created first (verified: 0 errors).
+3. Airplane mode enabled (`adb shell cmd connectivity airplane-mode enable` → 1; Wi-Fi disabled).
+4. Warm deep link `bornfluent://open?path=%2Fstories%2F26` → Reader rendered offline from bundled
+   catalog/dictionary/local state.
+5. Tapped the play button → `dumpsys media_session`:
+   - `state=PlaybackState {state=PLAYING(3), position=3392, …}` advancing to 3709, 6465 ms;
+   - `metadata: description=My Family, BornFluent, BornFluent`;
+   - `AudioPlaybackService` foreground: `isForeground=true foregroundId=4107 types=0x00000002`
+     with media notification (`channel=bornfluent_audio_playback`, `category=transport`).
+6. Pressed HOME (`KEYCODE_HOME`), waited 4 s → state still `PLAYING(3)` with position advancing
+   (3402 → 6465 ms), foreground service still running. Playback was from cached local files with no
+   network (airplane mode), proving both **offline playback** and **background audio** on Android.
+
+## Native iOS verification
+
+- `BornFluentAudioPlugin.swift` compiles and is linked via the local pod (`BornFluentAudio.framework`
+  in `App.app/Frameworks`), registered through `packageClassList` and the `getScreenshotUrl`/
+  `getSafeAreaInsets`-style plugin checks; `pod install` + simulator build succeed.
+- `AudioQueuePlanner.swift` (pure Foundation queue/index/segment/gap math) passes 71 standalone checks
+  under `xcrun swiftc` run on macOS.
+- iOS screenshots (18 screens) captured from the iPhone 15 Pro simulator show identical rendering to
+  web/Android within glyph-rasterization differences.
+- Interactive lock-screen/background playback was not automation-tested on iOS (no simulator tap/UI
+  automation in this environment); the implementation uses AVAudioSession `.playback`,
+  `UIBackgroundModes: audio`, AVPlayer queue, MPNowPlayingInfoCenter/MPRemoteCommandCenter, and the
+  same JS engine contract verified on Android.
+
+## Notes on non-identical pixels
+
+The same React bundle and CSS render on all platforms. Remaining pixel differences are:
+1. Glyph antialiasing/hinting (CoreText vs Skia) — edge-only diffs visible in `screenshots/diffs/`.
+2. WebKit line-box rounding on long dense text pages (cumulative vertical spacing by a few px).
+3. OS chrome masked out (status bar, cutout, home indicator, gesture bar); screenshots include native
+   status bars (iOS: 9:41 override; Android: emulator time) outside the compared regions.
+4. Bottom-nav translucency over different underlying scroll content on long pages (informational).

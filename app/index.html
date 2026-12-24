@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1c1a17" />
+    <meta
+      name="description"
+      content="BornFluent is a Mandarin graded reader: HSK 1–9 stories with synchronized audio, tap-to-look-up words, and spaced-repetition vocabulary review."
+    />
+    <meta name="application-name" content="BornFluent" />
+    <meta name="apple-mobile-web-app-title" content="BornFluent" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>BornFluent</title>
+    <script>
+      // Pre-paint theme script — same contract as the reference web app:
+      // localStorage["phx:theme"] (dark default) with system/user source tracking.
+      (() => {
+        const THEMES = ["dark", "light", "warm"];
+        const root = document.documentElement;
+
+        const systemTheme = () =>
+          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+
+        const resolveTheme = (theme) =>
+          theme === "system" || !THEMES.includes(theme) ? systemTheme() : theme;
+
+        const applyTheme = (theme, source) => {
+          root.setAttribute("data-theme", resolveTheme(theme));
+          root.setAttribute("data-theme-source", source);
+        };
+
+        const setTheme = (theme) => {
+          if (!theme || theme === "system") {
+            localStorage.removeItem("phx:theme");
+            applyTheme("system", "system");
+          } else {
+            localStorage.setItem("phx:theme", theme);
+            applyTheme(theme, "user");
+          }
+        };
+
+        if (!root.hasAttribute("data-theme")) {
+          setTheme(localStorage.getItem("phx:theme") || "dark");
+        }
+
+        window.addEventListener("storage", (e) => {
+          if (e.key === "phx:theme") setTheme(e.newValue || "dark");
+        });
+
+        window.addEventListener("phx:set-theme", (e) => {
+          const theme =
+            (e.detail && e.detail.theme) ||
+            (e.target && e.target.dataset && e.target.dataset.phxTheme);
+          if (theme) setTheme(theme);
+        });
+
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+          if (root.getAttribute("data-theme-source") === "system") {
+            applyTheme("system", "system");
+          }
+        });
+
+        window.__setTheme = setTheme;
+      })();
+    </script>
+  </head>
+  <body class="bg-base-100 text-base-content antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

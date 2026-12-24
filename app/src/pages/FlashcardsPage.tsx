@@ -1,0 +1,1055 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AppShell } from '../components/AppShell';
+import { Icon } from '../components/Icon';
+import { useApp, type Rating } from '../lib/store';
+import { playSentenceClip, playWordClip, stopClip } from '../lib/audio/clipPlayer';
+import {
+  RATING_KEYS,
+  SESSION_LIMIT,
+  URL_PARAM_KEYS,
+  applyFlashcardRating,
+  buildFlashcardSession,
+  buildReviewParams,
+  buildSessionParams,
+  categoryScope,
+  dueWords as flashDueWords,
+  emptyRatings,
+  emptyStateTitle,
+  hasUncategorizedWords,
+  levelDotClass,
+  modeOptions,
+  normalizeCategory,
+  normalizeLevel,
+  parseSeed,
+  progressPercent,
+  randomSeed,
+  ratingIntervalLabel,
+  ratingOptions,
+  revealCard,
+  shuffleEntries,
+  type CategoryCounts,
+  type FlashcardMode,
+  type FlashcardProgress,
+  type FlashcardSession,
+  type LevelCounts,
+} from '../lib/flashcards';
+import type { DictionaryEntry } from '../lib/types';
+import {
+  HskBadge,
+  StatusBadge,
+  formatDefinitions,
+} from '../components/vocab/vocabShared';
+
+const CATEGORY_DROPDOWN_OPTION_CLASS = {
+  selected:
+    'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg bg-primary/10 px-2.5 py-2 text-left text-xs font-semibold text-primary',
+  unselected:
+    'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-base-content/75 transition-colors hover:bg-base-200 hover:text-base-content',
+};
+
+const LEVEL_PILL_CLASS = {
+  selected:
+    'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[0.68rem] font-semibold text-primary-content shadow-sm transition-all duration-200 sm:min-h-9 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs',
+  unselected:
+    'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border border-base-300/70 bg-base-100/60 px-2.5 py-1 text-[0.68rem] font-medium text-base-content/70 transition-all duration-200 hover:border-primary/30 hover:bg-base-200/70 hover:text-base-content active:scale-95 sm:min-h-9 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs',
+};
+
+function modeButtonClass(active: boolean): string {
+  return active
+    ? 'border-primary/50 bg-primary/15 text-primary shadow-sm'
+    : 'border-transparent text-base-content/65 hover:bg-base-200/70 hover:text-base-content';
+}
+
+function speak(text: string) {
+  if (!text) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const Utterance =
+    (window as any).SpeechSynthesisUtterance ??
+    (typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : null);
+  if (!Utterance) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new Utterance(text);
+    utterance.lang = 'zh-CN';
+    utterance.rate = 0.9;
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const zhVoice = voices.find((voice) => (voice.lang || '').toLowerCase().startsWith('zh'));
+    if (zhVoice) utterance.voice = zhVoice;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    /* ignore */
+  }
+}
+
+function stopSpeech() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    /* ignore */
+  }
+}
+
+function paramsEqual(current: URLSearchParams, expected: Record<string, string>): boolean {
+  const normalized: Record<string, string> = {};
+  for (const key of URL_PARAM_KEYS) {
+    const value = current.get(key);
+    if (value === null || value === '') continue;
+    if ((RATING_KEYS as readonly string[]).includes(key) && value === '0') continue;
+    normalized[key] = value;
+  }
+  const keys = new Set([...Object.keys(normalized), ...Object.keys(expected)]);
+  for (const key of keys) {
+    if (normalized[key] !== expected[key]) return false;
+  }
+  return true;
+}
+
+function FlashcardModeSelector({
+  mode,
+  prefix,
+  onSetMode,
+}: {
+  mode: FlashcardMode;
+  prefix: string;
+  onSetMode: (mode: FlashcardMode) => void;
+}) {
+  const options = modeOptions();
+  return (
+    <div
+      id={`${prefix}mode`}
+      role="group"
+      aria-label="Card mode"
+      className="grid grid-cols-3 gap-1 rounded-2xl border border-base-300/60 bg-base-200/40 p-1"
+    >
+      {options.map((option) => (
+        <button
+          key={option.key}
+          id={`${prefix}mode-${option.key}`}
+          type="button"
+          onClick={() => onSetMode(option.key)}
+          aria-pressed={mode === option.key}
+          title={option.description}
+          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${modeButtonClass(
+            mode === option.key,
+          )}`}
+        >
+          <Icon name={option.icon} className="size-4" />
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FlashcardFilterFields({
+  prefix,
+  categoryOptions,
+  category,
+  hasCategoryPicker,
+  levels,
+  selectedLevel,
+  levelCounts,
+  stacked = false,
+  categoryOpen = false,
+  onToggleCategory,
+  onSelectCategory,
+  onSetLevel,
+}: {
+  prefix: string;
+  categoryOptions: Array<{ id: string; label: string; count: number }>;
+  category: string;
+  hasCategoryPicker: boolean;
+  levels: number[];
+  selectedLevel: number | null;
+  levelCounts: LevelCounts;
+  stacked?: boolean;
+  categoryOpen?: boolean;
+  onToggleCategory?: () => void;
+  onSelectCategory: (value: string) => void;
+  onSetLevel: (level: number | null) => void;
+}) {
+  const selectedOption =
+    categoryOptions.find((option) => option.id === category) ?? {
+      id: 'all',
+      label: 'All categories',
+      count: 0,
+    };
+  return (
+    <div className={`flex gap-2 sm:items-end sm:gap-3 ${stacked ? 'flex-col' : 'items-center'}`}>
+      {hasCategoryPicker &&
+        (stacked ? (
+          <div id={`${prefix}category-picker`} className="relative w-full space-y-1.5">
+            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
+              Category
+            </p>
+            <button
+              type="button"
+              id={`${prefix}category-button`}
+              onClick={onToggleCategory}
+              aria-haspopup="listbox"
+              aria-expanded={categoryOpen}
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-base-300/70 bg-base-100 px-3 py-2 text-left text-sm font-semibold text-base-content transition-colors hover:border-primary/35 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="truncate">{selectedOption.label}</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-base-content/45">
+                <span className="text-xs font-medium tabular-nums">{selectedOption.count}</span>
+                <Icon
+                  name="hero-chevron-down"
+                  className={`size-4 transition-transform ${categoryOpen ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
+            {categoryOpen && (
+              <div
+                id={`${prefix}category-menu`}
+                role="listbox"
+                aria-label="Review category"
+                className="absolute inset-x-0 top-full z-30 mt-1 max-h-[min(18rem,45vh)] overflow-y-auto rounded-xl border border-base-300/70 bg-base-100 p-1 shadow-2xl"
+              >
+                {categoryOptions.map((option) => {
+                  const selected = category === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      id={`${prefix}category-option-${option.id}`}
+                      role="option"
+                      onClick={() => onSelectCategory(option.id)}
+                      aria-selected={selected}
+                      className={
+                        selected
+                          ? CATEGORY_DROPDOWN_OPTION_CLASS.selected
+                          : CATEGORY_DROPDOWN_OPTION_CLASS.unselected
+                      }
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {selected && (
+                          <Icon name="hero-check" className="size-4 shrink-0 text-primary" />
+                        )}
+                        <span className="truncate">{option.label}</span>
+                      </span>
+                      <span className="shrink-0 text-xs font-medium tabular-nums text-base-content/45">
+                        {option.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <form
+            id={`${prefix}category-picker`}
+            onSubmit={(e) => e.preventDefault()}
+            className="w-[38%] max-w-[9rem] shrink-0 [&_.fieldset]:mb-0 sm:w-auto sm:max-w-xs"
+          >
+            <div className="fieldset mb-0">
+              <select
+                id={`${prefix}category-select`}
+                aria-label="Review category"
+                value={category}
+                onChange={(e) => onSelectCategory(e.target.value)}
+                className="min-h-9 w-full rounded-xl border border-base-300/70 bg-base-200/40 px-2.5 py-1.5 text-xs font-semibold text-base-content focus:border-primary focus:outline-none sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm"
+              >
+                {categoryOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label} ({option.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </form>
+        ))}
+
+      {levels.length > 0 && (
+        <div className={`min-w-0 flex-1 ${stacked ? 'w-full space-y-1.5' : 'sm:space-y-1.5'}`}>
+          <p
+            className={`text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/45 ${
+              stacked ? '' : 'sr-only sm:not-sr-only sm:block'
+            }`}
+          >
+            HSK level
+          </p>
+          <nav
+            id={`${prefix}level-filters`}
+            aria-label="Filter by HSK level"
+            className={`flex gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1.5 sm:pb-0.5 ${
+              stacked ? 'flex-wrap overflow-visible' : ''
+            }`}
+          >
+            <button
+              type="button"
+              id={`${prefix}level-all`}
+              onClick={() => onSetLevel(null)}
+              aria-pressed={selectedLevel === null}
+              className={
+                selectedLevel === null ? LEVEL_PILL_CLASS.selected : LEVEL_PILL_CLASS.unselected
+              }
+            >
+              All
+              <span className="tabular-nums opacity-70">{levelCounts.all}</span>
+            </button>
+            {levels.map((level) => {
+              const active = selectedLevel === level;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  id={`${prefix}level-${level}`}
+                  onClick={() => onSetLevel(level)}
+                  aria-pressed={active}
+                  className={active ? LEVEL_PILL_CLASS.selected : LEVEL_PILL_CLASS.unselected}
+                >
+                  <span className={`size-1.5 rounded-full ${levelDotClass(level)}`}></span>
+                  HSK {level}
+                  <span className="tabular-nums opacity-70">
+                    {levelCounts.levels[level] ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FlashcardsPage() {
+  const {
+    wordProgress,
+    dictionary,
+    catalog,
+    categories,
+    settings,
+    updateSettings,
+    reviewWord,
+  } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [showSettings, setShowSettings] = useState(false);
+  const [mobileCategoryOpen, setMobileCategoryOpen] = useState(false);
+
+  const flashCategories = useMemo(
+    () =>
+      [...categories]
+        .sort((a, b) => {
+          const byName = a.name.localeCompare(b.name);
+          return byName !== 0 ? byName : a.id - b.id;
+        })
+        .map((category) => ({ id: category.id, name: category.name })),
+    [categories],
+  );
+
+  const progressRows = useMemo<FlashcardProgress[]>(() => {
+    return Object.values(wordProgress)
+      .map((progress) => {
+        const entry = dictionary.byId.get(progress.dictionaryEntryId);
+        if (!entry) return null;
+        const dueAt = progress.dueAt ? new Date(progress.dueAt) : null;
+        return {
+          ...progress,
+          dueAt,
+          dictionaryEntry: entry,
+        } as FlashcardProgress;
+      })
+      .filter((row): row is FlashcardProgress => row !== null);
+  }, [wordProgress, dictionary]);
+
+  const hasUncategorized = useMemo(
+    () => hasUncategorizedWords(progressRows),
+    [progressRows],
+  );
+
+  const rawParams = useMemo(() => {
+    const obj: Record<string, string> = {};
+    for (const [key, value] of searchParams.entries()) obj[key] = value;
+    return obj;
+  }, [searchParams]);
+
+  const seedRef = useRef<number>(0);
+  const parsedSeed = parseSeed(rawParams.seed);
+  if (parsedSeed !== null) {
+    seedRef.current = parsedSeed;
+  } else if (!seedRef.current) {
+    seedRef.current = randomSeed();
+  }
+  const sessionParams =
+    parsedSeed === null ? { ...rawParams, seed: String(seedRef.current) } : rawParams;
+
+  const session: FlashcardSession = buildFlashcardSession(progressRows, sessionParams, {
+    now: new Date(),
+    categories: flashCategories,
+    hasUncategorized,
+    defaultMode: settings.flashcardMode,
+  });
+
+  // Canonicalise the URL (missing defaults, invalid params, random seed).
+  // A user action patches canonical params itself; skip the pending mount
+  // canonicalisation in that case so a stale render cannot overwrite it.
+  const skipCanonicalRef = useRef(false);
+  useEffect(() => {
+    if (skipCanonicalRef.current) {
+      skipCanonicalRef.current = false;
+      return;
+    }
+    const expected = buildSessionParams(session);
+    if (!paramsEqual(searchParams, expected)) {
+      setSearchParams(expected, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, session]);
+
+  const current = session.current;
+  const currentEntry: DictionaryEntry | null = current
+    ? current.dictionaryEntry ?? dictionary.byId.get(current.dictionaryEntryId) ?? null
+    : null;
+  const reference = current?.referenceSentenceId != null
+    ? catalog.sentenceStory.get(current.referenceSentenceId) ?? null
+    : null;
+  const cardKey = current ? `${current.dictionaryEntryId}-${session.reviewedCount}` : '';
+
+  // Audio hook parity with the LiveView `.FlashcardAudio` colocated hook.
+  const lastCardKeyRef = useRef<string | null>(null);
+  const lastModeRef = useRef<FlashcardMode | null>(null);
+
+  function playWordAudio(entry: DictionaryEntry) {
+    stopSpeech();
+    if (entry.audioKey) {
+      void playWordClip(entry);
+    } else {
+      speak(entry.simplified);
+    }
+  }
+
+  useEffect(() => {
+    const mode = session.mode;
+    const wantsAudio = mode === 'listen' || mode === 'both';
+    const initial = lastModeRef.current === null;
+    const changedCard = cardKey !== lastCardKeyRef.current;
+    const modeChanged = mode !== lastModeRef.current;
+    lastCardKeyRef.current = cardKey;
+    lastModeRef.current = mode;
+
+    const entry = session.current?.dictionaryEntry ?? null;
+    if (!wantsAudio || !entry || session.finished) {
+      stopClip();
+      stopSpeech();
+      return () => {};
+    }
+    if (initial || changedCard || modeChanged) {
+      playWordAudio(entry);
+    }
+    return () => {
+      stopClip();
+      stopSpeech();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardKey, session.mode, session.finished]);
+
+  useEffect(() => {
+    if (!showSettings) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowSettings(false);
+        setMobileCategoryOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSettings]);
+
+  function patchParams(params: Record<string, string>) {
+    skipCanonicalRef.current = true;
+    setSearchParams(params, { replace: true });
+  }
+
+  function startFreshSession(category: string, level: number | null) {
+    const seed = randomSeed();
+    const scope = categoryScope(category);
+    const due = flashDueWords(progressRows, {
+      limit: SESSION_LIMIT,
+      category: scope,
+      hskLevel: level,
+      now: new Date(),
+    });
+    const shuffled = shuffleEntries(due, seed);
+    const first = shuffled[0] ?? null;
+    const params = buildReviewParams({
+      mode: session.mode,
+      category,
+      selectedLevel: level,
+      current: first,
+      finished: false,
+      revealed: false,
+      completed: 0,
+      total: shuffled.length,
+      ratings: emptyRatings(),
+      requeuedIds: [],
+      orderedQueueIds: [],
+      queue: shuffled,
+      seed,
+    });
+    patchParams(params);
+  }
+
+  function handleReveal() {
+    if (!current || session.finished) return;
+    patchParams(buildSessionParams(revealCard(session)));
+  }
+
+  function handleRate(rating: Rating) {
+    if (!session.revealed || !current || session.finished) return;
+    reviewWord(current.dictionaryEntryId, rating);
+    const next = applyFlashcardRating(session, rating, current.dictionaryEntryId);
+    patchParams(buildSessionParams(next));
+  }
+
+  function handleSetMode(mode: FlashcardMode) {
+    updateSettings({ flashcardMode: mode });
+    patchParams(buildSessionParams({ ...session, mode }));
+  }
+
+  function handleSetCategory(raw: string) {
+    setMobileCategoryOpen(false);
+    const canonical = normalizeCategory(raw, flashCategories, hasUncategorized);
+    if (canonical === session.category) return;
+    startFreshSession(canonical, session.selectedLevel);
+  }
+
+  function handleSetLevel(value: number | null) {
+    const level = normalizeLevel(value);
+    if (level === session.selectedLevel) return;
+    startFreshSession(session.category, level);
+  }
+
+  function handleClearFilters() {
+    setMobileCategoryOpen(false);
+    if (session.category === 'all' && session.selectedLevel === null) return;
+    startFreshSession('all', null);
+  }
+
+  function handlePlayWord() {
+    if (currentEntry) playWordAudio(currentEntry);
+  }
+
+  function handlePlaySentence() {
+    if (!reference) return;
+    stopSpeech();
+    const { sentence, chapter } = reference;
+    if (sentence.audioKey || chapter?.audioKey) {
+      void playSentenceClip(sentence, chapter);
+    } else {
+      speak(sentence.zhText);
+    }
+  }
+
+  const filtersActive = session.category !== 'all' || session.selectedLevel !== null;
+  const sentenceAudioKey = reference
+    ? reference.sentence.audioKey || reference.chapter?.audioKey || ''
+    : '';
+  const sentenceStartMs = reference && !reference.sentence.audioKey
+    ? reference.sentence.audioStartMs ?? 0
+    : 0;
+  const sentenceEndMs = reference && !reference.sentence.audioKey
+    ? reference.sentence.audioEndMs ?? 0
+    : 0;
+
+  return (
+    <AppShell activeNav="vocab">
+      <div id="flashcards-page" className="space-y-5 py-2">
+        <header className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Review</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">Flashcards</h1>
+              {session.categoryLabel && (
+                <span
+                  id="flashcard-category-label"
+                  className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300"
+                >
+                  <Icon name="hero-folder" className="size-3.5" />
+                  {session.categoryLabel}
+                </span>
+              )}
+              {session.selectedLevel !== null && (
+                <span
+                  id="flashcard-level-label"
+                  className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300"
+                >
+                  <Icon name="hero-academic-cap" className="size-3.5" /> HSK {session.selectedLevel}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {(session.hasCategoryPicker ||
+              session.levels.length > 0 ||
+              (current !== null && !session.finished)) && (
+              <button
+                type="button"
+                id="flashcard-mobile-settings-button"
+                onClick={() => {
+                  setShowSettings(true);
+                  setMobileCategoryOpen(false);
+                }}
+                aria-label="Deck settings"
+                className="relative flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:hidden"
+              >
+                <Icon name="hero-cog-6-tooth" className="size-5" />
+                {filtersActive && (
+                  <span className="absolute right-2 top-2 size-2 rounded-full bg-primary ring-2 ring-base-100"></span>
+                )}
+              </button>
+            )}
+            <Link
+              id="flashcards-back-link"
+              to="/vocab"
+              aria-label="Back to vocabulary"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <Icon name="hero-arrow-left" className="size-5" />
+            </Link>
+          </div>
+        </header>
+
+        {(session.hasCategoryPicker || session.levels.length > 0) && (
+          <section
+            id="flashcard-filters"
+            className="hidden space-y-3 rounded-3xl border border-base-300/60 bg-base-100/50 p-4 shadow-sm sm:block"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:size-9 sm:rounded-2xl">
+                  <Icon name="hero-adjustments-horizontal" className="size-3.5 sm:size-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-base-content/45 sm:text-[0.65rem] sm:tracking-[0.18em]">
+                    Deck filters
+                  </p>
+                  <p className="hidden truncate text-xs text-base-content/60 sm:block">
+                    Focus your review by category and HSK level
+                  </p>
+                </div>
+              </div>
+              {filtersActive && (
+                <button
+                  type="button"
+                  id="flashcard-filter-reset"
+                  onClick={handleClearFilters}
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border border-base-300/70 bg-base-200/50 px-2.5 py-1 text-[0.68rem] font-semibold text-base-content/65 transition-colors hover:bg-base-200 hover:text-base-content sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-xs"
+                >
+                  <Icon name="hero-x-mark" className="size-3" />
+                  Reset
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 sm:items-end sm:gap-3">
+              <FlashcardFilterFields
+                prefix="flashcard-"
+                categoryOptions={session.categoryOptions}
+                category={session.category}
+                hasCategoryPicker={session.hasCategoryPicker}
+                levels={session.levels}
+                selectedLevel={session.selectedLevel}
+                levelCounts={session.levelCounts}
+                onSelectCategory={handleSetCategory}
+                onSetLevel={handleSetLevel}
+              />
+            </div>
+          </section>
+        )}
+
+        {session.finished ? (
+          <div
+            id="flashcard-summary"
+            className="rounded-3xl border border-primary/25 bg-gradient-to-br from-primary/15 via-base-200/70 to-base-200/40 p-6 text-center shadow-sm"
+          >
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+              <Icon name="hero-trophy" className="size-7" />
+            </div>
+            <h2 className="mt-4 text-xl font-semibold tracking-tight">Review complete</h2>
+            <p className="mt-1 text-sm text-base-content/65">
+              You reviewed {session.total} {session.total === 1 ? 'word' : 'words'}.
+            </p>
+
+            <div className="mt-5 grid grid-cols-4 gap-2">
+              {ratingOptions().map((rating) => (
+                <div
+                  key={rating.key}
+                  className="rounded-xl border border-base-300/60 bg-base-100/40 p-2.5 text-center"
+                >
+                  <p
+                    id={`summary-${rating.key}-count`}
+                    className="text-lg font-semibold tabular-nums"
+                  >
+                    {session.ratings[rating.key]}
+                  </p>
+                  <p className="text-[0.65rem] font-medium uppercase tracking-wider text-base-content/55">
+                    {rating.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+              <Link
+                id="flashcards-summary-back-link"
+                to="/vocab"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <Icon name="hero-rectangle-stack" className="size-4" />
+                Back to vocabulary
+              </Link>
+              <Link
+                to="/"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <Icon name="hero-book-open" className="size-4" />
+                Read a story
+              </Link>
+            </div>
+          </div>
+        ) : !current || !currentEntry ? (
+          <div
+            id="flashcard-empty"
+            className="rounded-3xl border border-dashed border-base-300 bg-base-200/40 p-8 text-center"
+          >
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
+              <Icon name="hero-check-circle" className="size-7" />
+            </div>
+            <h2 className="mt-4 text-lg font-semibold">
+              {emptyStateTitle(session.category, session.categoryLabel, session.selectedLevel)}
+            </h2>
+            <p className="mt-1 text-sm text-base-content/65">
+              You're all caught up. Save new words while reading or come back later.
+            </p>
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+              {session.category !== 'all' && (
+                <Link
+                  id="review-all-categories"
+                  to="/vocab/review"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Icon name="hero-rectangle-stack" className="size-4" />
+                  Review all categories
+                </Link>
+              )}
+              <Link
+                id="flashcards-empty-back-link"
+                to="/vocab"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <Icon name="hero-rectangle-stack" className="size-4" />
+                Back to vocabulary
+              </Link>
+              <Link
+                to="/"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <Icon name="hero-book-open" className="size-4" />
+                Read a story
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="hidden sm:block">
+              <FlashcardModeSelector
+                mode={session.mode}
+                prefix="flashcard-"
+                onSetMode={handleSetMode}
+              />
+            </div>
+
+            <div
+              id="flashcard-study"
+              data-mode={session.mode}
+              data-card-key={cardKey}
+              data-text={currentEntry.simplified}
+              data-audio-url={currentEntry.audioKey || ''}
+              data-audio-start-ms="0"
+              data-audio-end-ms="0"
+              data-sentence-audio-url={sentenceAudioKey}
+              data-sentence-audio-start-ms={String(sentenceStartMs)}
+              data-sentence-audio-end-ms={String(sentenceEndMs)}
+              className="space-y-4"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-3 text-xs font-medium text-base-content/60">
+                  <span id="flashcard-progress">
+                    Reviewed {session.reviewedCount} of {session.total}
+                  </span>
+                  <span id="flashcard-remaining">{session.remaining} remaining</span>
+                </div>
+                <div
+                  className="h-1.5 overflow-hidden rounded-full bg-base-300/60"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={session.total}
+                  aria-valuenow={session.reviewedCount}
+                >
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    style={{
+                      width: `${progressPercent(session.reviewedCount, session.total)}%`,
+                    }}
+                  ></div>
+                </div>
+              </div>
+
+              <div
+                id="flashcard"
+                className="overflow-hidden rounded-3xl border border-base-300/70 bg-gradient-to-br from-base-200/90 via-base-200/70 to-base-100/60 p-5 shadow-sm sm:p-6"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <HskBadge level={currentEntry.hskLevel} />
+                    <StatusBadge status={current.status} />
+                  </div>
+                  <span className="text-xs font-medium tabular-nums text-base-content/45">
+                    Card {Math.min(session.reviewedCount + 1, Math.max(session.total, 1))}
+                  </span>
+                </div>
+
+                <div className="flex min-h-48 flex-col items-center justify-center py-8 text-center">
+                  {(session.mode !== 'listen' || session.revealed) && (
+                    <p
+                      id="flashcard-hanzi"
+                      className="font-cjk text-6xl font-semibold leading-none tracking-tight sm:text-7xl"
+                    >
+                      {currentEntry.simplified}
+                    </p>
+                  )}
+
+                  {(session.mode === 'listen' || session.mode === 'both') && (
+                    <>
+                      <button
+                        id="flashcard-play-audio"
+                        type="button"
+                        onClick={handlePlayWord}
+                        aria-label="Play word audio"
+                        className={`flex items-center justify-center rounded-full border border-primary/35 bg-primary/10 text-primary shadow-sm transition-all duration-150 hover:bg-primary/20 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                          session.mode === 'listen' && !session.revealed
+                            ? 'size-20'
+                            : 'mt-4 size-12'
+                        }`}
+                      >
+                        <Icon
+                          name="hero-speaker-wave"
+                          className={
+                            session.mode === 'listen' && !session.revealed
+                              ? 'size-9'
+                              : 'size-6'
+                          }
+                        />
+                      </button>
+                      {session.mode === 'listen' && !session.revealed && (
+                        <p className="mt-4 text-sm text-base-content/50">
+                          Listen and recall the meaning
+                        </p>
+                      )}
+                    </>
+                  )}
+
+                  {session.revealed ? (
+                    <>
+                      <p id="flashcard-pinyin" className="mt-5 text-lg font-medium text-primary">
+                        {currentEntry.pinyin}
+                      </p>
+                      <p className="mt-2 max-w-md text-base leading-relaxed text-base-content/80">
+                        {formatDefinitions(currentEntry.definitions, 3)}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-6 text-sm text-base-content/50">
+                      Show the answer to check yourself
+                    </p>
+                  )}
+                </div>
+
+                {reference && (
+                  <div
+                    id="flashcard-sentence"
+                    className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-base-300/60 bg-base-100/40 px-3 py-2.5"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-base-content/50">
+                        From the story
+                      </p>
+                      {session.revealed && (
+                        <p
+                          id="flashcard-sentence-text"
+                          className="truncate font-cjk text-sm text-base-content/80"
+                        >
+                          {reference.sentence.zhText}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      id="flashcard-play-sentence"
+                      type="button"
+                      onClick={handlePlaySentence}
+                      aria-label="Play the sentence where you heard this word"
+                      className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-all duration-150 hover:bg-primary/20 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <Icon name="hero-speaker-wave" className="size-4" />
+                      Sentence
+                    </button>
+                  </div>
+                )}
+
+                {session.revealed ? (
+                  <div id="flashcard-ratings" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {ratingOptions().map((rating) => (
+                      <button
+                        key={rating.key}
+                        id={`rate-${rating.key}`}
+                        type="button"
+                        onClick={() => handleRate(rating.key)}
+                        className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl border px-3 py-2 transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${rating.class}`}
+                      >
+                        <span className="text-sm font-semibold">{rating.label}</span>
+                        <span className="text-[0.68rem] font-normal tabular-nums opacity-80">
+                          {ratingIntervalLabel(current, rating.key)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <button
+                    id="show-answer-button"
+                    type="button"
+                    onClick={handleReveal}
+                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-sm font-semibold text-primary transition-colors duration-150 hover:bg-primary/10 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <Icon name="hero-eye" className="size-5" />
+                    Show answer
+                  </button>
+                )}
+              </div>
+
+              <p className="text-center text-xs text-base-content/45">
+                Rate honestly — cards you find hard come back sooner.
+              </p>
+            </div>
+          </>
+        )}
+
+        {showSettings && (
+          <div id="flashcard-settings-overlay" className="fixed inset-0 z-50 sm:hidden">
+            <button
+              type="button"
+              id="flashcard-settings-backdrop"
+              onClick={() => {
+                setShowSettings(false);
+                setMobileCategoryOpen(false);
+              }}
+              aria-label="Close deck settings"
+              className="absolute inset-0 h-full w-full bg-black/55 backdrop-blur-[2px]"
+            ></button>
+            <div
+              id="flashcard-settings-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="flashcard-settings-title"
+              className="absolute inset-x-0 bottom-0 max-h-[86vh] overflow-y-auto rounded-t-3xl border-t border-base-300 bg-base-100 px-4 pt-3 pb-[max(1rem,var(--bf-safe-bottom))] shadow-2xl"
+            >
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-base-300"></div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <Icon name="hero-cog-6-tooth" className="size-5" />
+                  </span>
+                  <h2
+                    id="flashcard-settings-title"
+                    className="truncate text-base font-semibold tracking-tight"
+                  >
+                    Deck settings
+                  </h2>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {filtersActive && (
+                    <button
+                      type="button"
+                      id="flashcard-mobile-filter-reset"
+                      onClick={handleClearFilters}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-full border border-base-300/70 bg-base-200/50 px-3 py-1.5 text-xs font-semibold text-base-content/65 transition-colors hover:bg-base-200 hover:text-base-content"
+                    >
+                      <Icon name="hero-arrow-path" className="size-3.5" />
+                      Reset
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    id="flashcard-settings-close"
+                    onClick={() => {
+                      setShowSettings(false);
+                      setMobileCategoryOpen(false);
+                    }}
+                    aria-label="Close deck settings"
+                    className="flex size-9 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/65 transition-colors hover:bg-base-200 hover:text-base-content"
+                  >
+                    <Icon name="hero-x-mark" className="size-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-4">
+                {(session.hasCategoryPicker || session.levels.length > 0) && (
+                  <section className="space-y-2 rounded-2xl border border-base-300/60 bg-base-200/30 p-3">
+                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
+                      Focus
+                    </p>
+                    <FlashcardFilterFields
+                      prefix="flashcard-mobile-"
+                      categoryOptions={session.categoryOptions}
+                      category={session.category}
+                      hasCategoryPicker={session.hasCategoryPicker}
+                      levels={session.levels}
+                      selectedLevel={session.selectedLevel}
+                      levelCounts={session.levelCounts}
+                      stacked
+                      categoryOpen={mobileCategoryOpen}
+                      onToggleCategory={() => setMobileCategoryOpen((open) => !open)}
+                      onSelectCategory={handleSetCategory}
+                      onSetLevel={handleSetLevel}
+                    />
+                  </section>
+                )}
+
+                {current !== null && !session.finished && (
+                  <section className="space-y-2 rounded-2xl border border-base-300/60 bg-base-200/30 p-3">
+                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
+                      Card mode
+                    </p>
+                    <FlashcardModeSelector
+                      mode={session.mode}
+                      prefix="flashcard-mobile-"
+                      onSetMode={handleSetMode}
+                    />
+                  </section>
+                )}
+
+                <button
+                  type="button"
+                  id="flashcard-settings-done"
+                  onClick={() => {
+                    setShowSettings(false);
+                    setMobileCategoryOpen(false);
+                  }}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-105 active:scale-[0.99]"
+                >
+                  <Icon name="hero-check" className="size-4" />
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

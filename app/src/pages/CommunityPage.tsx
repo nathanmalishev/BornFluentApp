@@ -1,0 +1,302 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AppShell } from '../components/AppShell';
+import { Brand } from '../components/Brand';
+import { Icon } from '../components/Icon';
+import { StoryCard } from '../components/community/StoryCard';
+import { api, errorMessage } from '../lib/api';
+import type { CommunityStory } from '../lib/types';
+import { useApp } from '../lib/store';
+
+function countLabel(count: number): string {
+  if (count === 0) return 'No community stories';
+  if (count === 1) return '1 community story';
+  return `${count} community stories`;
+}
+
+function likedCountLabel(count: number): string {
+  if (count === 0) return 'No liked stories';
+  if (count === 1) return '1 liked story';
+  return `${count} liked stories`;
+}
+
+function filterPillClass(active: boolean): string {
+  if (active) {
+    return 'flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-content shadow-sm transition-all duration-200';
+  }
+  return 'flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-base-300/70 bg-base-200/50 px-4 py-2 text-sm font-medium text-base-content/70 transition-all duration-200 hover:border-base-300 hover:bg-base-200 hover:text-base-content active:scale-95';
+}
+
+export function CommunityPage() {
+  const { signedIn, pushFlash } = useApp();
+  const [stories, setStories] = useState<CommunityStory[]>([]);
+  const [liked, setLiked] = useState<CommunityStory[]>([]);
+  const [levels, setLevels] = useState<number[]>([]);
+  const [selectedLevel, setSelectedLevel] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const pendingUpvotes = useRef<Set<number>>(new Set());
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [storiesRes, levelsRes] = await Promise.all([
+        api.communityStories(),
+        api.communityLevels().catch(() => null),
+      ]);
+      const fetchedStories = storiesRes?.stories || [];
+      const fetchedLiked = storiesRes?.liked || [];
+      setStories(fetchedStories);
+      setLiked(fetchedLiked);
+
+      const levelSet = new Set<number>();
+      for (const entry of fetchedStories) {
+        if (entry?.story && typeof entry.story.hskLevel === 'number') {
+          levelSet.add(entry.story.hskLevel);
+        }
+      }
+      const apiLevels = (levelsRes as any)?.levels;
+      if (Array.isArray(apiLevels)) {
+        for (const item of apiLevels) {
+          if (item && typeof item.level === 'number' && Number(item.count) > 0) {
+            levelSet.add(item.level);
+          }
+        }
+      }
+      setLevels(Array.from(levelSet).filter((l) => l >= 1 && l <= 9).sort((a, b) => a - b));
+    } catch (err) {
+      setError(errorMessage(err) || 'Could not load community stories.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const filteredStories = useMemo(
+    () =>
+      selectedLevel == null
+        ? stories
+        : stories.filter((entry) => entry.story.hskLevel === selectedLevel),
+    [stories, selectedLevel],
+  );
+  const filteredLiked = useMemo(
+    () =>
+      selectedLevel == null
+        ? liked
+        : liked.filter((entry) => entry.story.hskLevel === selectedLevel),
+    [liked, selectedLevel],
+  );
+
+  async function handleUpvote(storyId: number) {
+    if (!signedIn) {
+      pushFlash('error', 'Sign in to upvote community stories.');
+      return;
+    }
+    if (pendingUpvotes.current.has(storyId)) return;
+    pendingUpvotes.current.add(storyId);
+    try {
+      const res = await api.toggleUpvote(storyId);
+      const apply = (entry: CommunityStory): CommunityStory =>
+        entry.story.id === storyId
+          ? { ...entry, upvoted: res.upvoted === true, upvotes_count: res.upvotes_count }
+          : entry;
+      setStories((prev) => prev.map(apply));
+      setLiked((prev) => {
+        const existing =
+          prev.find((entry) => entry.story.id === storyId) ||
+          stories.find((entry) => entry.story.id === storyId);
+        if (res.upvoted) {
+          if (!existing) return prev;
+          const updated = {
+            ...existing,
+            upvoted: true,
+            upvotes_count: res.upvotes_count,
+          };
+          return prev.some((entry) => entry.story.id === storyId)
+            ? prev.map((entry) => (entry.story.id === storyId ? updated : entry))
+            : [updated, ...prev];
+        }
+        return prev.filter((entry) => entry.story.id !== storyId);
+      });
+    } catch {
+      pushFlash('error', 'Could not update that upvote.');
+    } finally {
+      pendingUpvotes.current.delete(storyId);
+    }
+  }
+
+  return (
+    <AppShell activeNav="library">
+      <div id="community-page" className="space-y-5 py-1">
+        <header id="community-header" className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Brand id="community-brand" size="sm" to="/" />
+                <span className="h-3.5 w-px shrink-0 bg-base-content/20"></span>
+                <p className="truncate text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-primary">
+                  Community
+                </p>
+              </div>
+              <h1 className="mt-1 truncate text-2xl font-semibold tracking-tight">
+                Community stories
+              </h1>
+            </div>
+
+            <Link
+              id="community-create-link"
+              to="/custom"
+              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-content shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-95"
+            >
+              <Icon name="hero-sparkles" className="size-4" />
+              Create
+            </Link>
+          </div>
+          <p className="text-sm leading-relaxed text-base-content/65">
+            Original stories generated by learners from their own word lists.
+          </p>
+        </header>
+
+        <nav
+          id="community-hsk-filters"
+          aria-label="Filter community stories by HSK level"
+          className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <button
+            type="button"
+            id="community-filter-hsk-all"
+            onClick={() => setSelectedLevel(null)}
+            aria-pressed={selectedLevel == null ? 'true' : 'false'}
+            className={filterPillClass(selectedLevel == null)}
+          >
+            All
+          </button>
+          {levels.map((level) => (
+            <button
+              key={level}
+              type="button"
+              id={`community-filter-hsk-${level}`}
+              onClick={() => setSelectedLevel(level)}
+              aria-pressed={selectedLevel === level ? 'true' : 'false'}
+              className={filterPillClass(selectedLevel === level)}
+            >
+              HSK {level}
+            </button>
+          ))}
+        </nav>
+
+        {error && (
+          <div
+            id="community-error"
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-error/30 bg-error/10 px-3 py-2.5 text-xs leading-relaxed text-error"
+          >
+            <Icon name="hero-exclamation-circle" className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0 flex-1">Could not load community stories. {error}</span>
+            <button
+              type="button"
+              id="community-retry"
+              onClick={() => void load()}
+              className="shrink-0 rounded-full border border-error/40 bg-base-100/40 px-3 py-1.5 text-xs font-semibold text-error"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {loading && (
+          <p id="community-loading" className="py-6 text-center text-xs text-base-content/55">
+            Loading community stories…
+          </p>
+        )}
+
+        {signedIn && (
+          <section id="community-liked-section" className="space-y-3">
+            <div className="flex items-end justify-between gap-3 px-0.5">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-base-content/55">
+                Liked stories
+              </h2>
+              <p
+                id="community-liked-count"
+                className="text-xs font-medium tabular-nums text-base-content/45"
+              >
+                {likedCountLabel(filteredLiked.length)}
+              </p>
+            </div>
+
+            <div id="community-liked-list" className="space-y-3">
+              {filteredLiked.map((entry) => (
+                <StoryCard
+                  key={entry.story.id}
+                  entry={entry}
+                  prefix="community-liked-story"
+                  upvotePrefix="community-liked-upvote"
+                  onUpvote={(id) => void handleUpvote(id)}
+                />
+              ))}
+            </div>
+
+            {filteredLiked.length === 0 && (
+              <div
+                id="community-liked-empty"
+                className="rounded-2xl border border-dashed border-base-300 bg-base-200/30 px-4 py-5 text-center"
+              >
+                <Icon name="hero-arrow-up" className="mx-auto size-5 text-base-content/30" />
+                <p className="mt-2 text-xs leading-relaxed text-base-content/55">
+                  Stories you like will appear here.
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
+        <div className="flex items-end justify-between gap-3 px-0.5">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-base-content/55">
+            Latest
+          </h2>
+          <p id="community-count" className="text-xs font-medium tabular-nums text-base-content/45">
+            {countLabel(filteredStories.length)}
+          </p>
+        </div>
+
+        <div id="community-list" className="space-y-3">
+          {filteredStories.map((entry) => (
+            <StoryCard
+              key={entry.story.id}
+              entry={entry}
+              prefix="community-story"
+              upvotePrefix="community-upvote"
+              onUpvote={(id) => void handleUpvote(id)}
+            />
+          ))}
+        </div>
+
+        {!loading && !error && filteredStories.length === 0 && (
+          <div
+            id="community-empty"
+            className="rounded-3xl border border-dashed border-base-300 bg-base-200/40 px-5 py-10 text-center"
+          >
+            <Icon name="hero-users" className="mx-auto size-8 text-base-content/35" />
+            <p className="mt-3 text-sm font-medium text-base-content/75">
+              No community stories yet
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-base-content/50">
+              Be the first to generate a story from your own word list.
+            </p>
+            <Link
+              id="community-empty-create-link"
+              to="/custom"
+              className="mt-4 inline-flex min-h-11 items-center rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-content"
+            >
+              Create a story
+            </Link>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

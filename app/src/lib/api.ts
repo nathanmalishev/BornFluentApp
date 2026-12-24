@@ -1,0 +1,316 @@
+/**
+ * API client for the BornFluent mobile API (docs/MOBILE_API_PLAN.md).
+ *
+ * All server-dependent features (auth, community, custom stories, listening
+ * grading, speaking assessment, optional sync) go through this module. The
+ * base URL defaults to the local mock API (`api-mock/`): localhost on web/iOS
+ * and 10.0.2.2 on the Android emulator. Override with VITE_API_BASE_URL.
+ */
+import { Capacitor } from '@capacitor/core';
+import type { ApiUser, Catalog, CommunityStory, DictionaryData, Story } from './types';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  fields?: Record<string, string[]>;
+  constructor(status: number, code: string, message: string, fields?: Record<string, string[]>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+  }
+}
+
+function defaultBaseUrl(): string {
+  const env = (import.meta as any).env || {};
+  if (env.VITE_API_BASE_URL) return String(env.VITE_API_BASE_URL).replace(/\/$/, '');
+  if (Capacitor.isNativePlatform()) {
+    return Capacitor.getPlatform() === 'android' ? 'http://10.0.2.2:8787' : 'http://localhost:8787';
+  }
+  if (typeof location !== 'undefined' && location.port === '5173') {
+    // Dev server proxies /api → mock API; relative URLs also work in Playwright.
+    return '';
+  }
+  if (typeof location !== 'undefined' && location.port === '4173') {
+    return '';
+  }
+  return 'http://localhost:8787';
+}
+
+let apiBaseUrl = defaultBaseUrl();
+
+export function getApiBaseUrl(): string {
+  return apiBaseUrl;
+}
+
+/** Test-only override for the API base URL. */
+export function setApiBaseUrl(url: string): void {
+  apiBaseUrl = url.replace(/\/$/, '');
+}
+
+export function mediaUrl(key: string): string {
+  const base = getApiBaseUrl();
+  return `${base}/api/v1/media/${key}`;
+}
+export function apiUrl(path: string): string {
+  return `${getApiBaseUrl()}${path}`;
+}
+
+// ---------------------------------------------------------------------------
+// Token storage (in-memory + localStorage mirror for the API layer; the app
+// store keeps the authoritative session token in IndexedDB).
+// ---------------------------------------------------------------------------
+let authToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  authToken = token;
+  try {
+    if (token) localStorage.setItem('bf:token', token);
+    else localStorage.removeItem('bf:token');
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getAuthToken(): string | null {
+  if (authToken) return authToken;
+  try {
+    return localStorage.getItem('bf:token');
+  } catch {
+    return null;
+  }
+}
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  auth?: boolean;
+  formData?: FormData;
+  signal?: AbortSignal;
+}
+
+async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, auth = true, formData, signal } = opts;
+  const headers: Record<string, string> = {};
+  if (auth) {
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  let payload: BodyInit | undefined;
+  if (formData) {
+    payload = formData;
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), { method, headers, body: payload, signal });
+  } catch (err: any) {
+    throw new ApiError(0, 'network_error', err?.message || 'Network request failed');
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  let json: any = undefined;
+  try {
+    json = text ? JSON.parse(text) : undefined;
+  } catch {
+    /* non-JSON */
+  }
+  if (!res.ok) {
+    const e = json?.error;
+    if (e && typeof e === 'object') {
+      throw new ApiError(res.status, e.code || 'error', e.message || res.statusText, e.fields);
+    }
+    throw new ApiError(res.status, 'error', json?.message || text || res.statusText);
+  }
+  return json as T;
+}
+
+// ---------------------------------------------------------------------------
+// Endpoints
+// ---------------------------------------------------------------------------
+export interface AuthResponse {
+  token: string;
+  user: ApiUser;
+}
+
+export interface SyncState {
+  revision: number;
+  settings: Record<string, unknown> | null;
+  wordProgress: any[];
+  categories: any[];
+  storyProgress: any[];
+  listeningMisses: any[];
+  votes: any[];
+}
+
+export interface CustomStoryRequest {
+  id: number;
+  title: string | null;
+  kind: 'prompt' | 'word_list' | 'known_words';
+  format: 'story' | 'dialogue';
+  prompt: string | null;
+  hskLevel: number;
+  maxStoryTokens: number;
+  creditsCharged: number;
+  vocabPreference: 'level' | 'my_words';
+  voice: string | null;
+  wordList: string[];
+  status: 'queued' | 'processing' | 'published' | 'failed';
+  error: string | null;
+  storyId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WordListValidation {
+  recognized: string[];
+  unrecognized: string[];
+  hskLevelHint: {
+    suggested?: number | null;
+    words?: { word: string; level: number }[];
+    message?: string | null;
+  };
+}
+
+export interface CustomOptions {
+  voices: { id: string; label: string }[];
+  maxStoryTokens: { min: number; max: number; default: number };
+  creditCostPerToken: number;
+}
+
+export const api = {
+  // Auth
+  register(input: { username: string; password: string; password_confirmation?: string }) {
+    return request<AuthResponse>('/api/v1/auth/register', {
+      method: 'POST',
+      body: input,
+      auth: false,
+    });
+  },
+  login(input: { username: string; password: string }) {
+    return request<AuthResponse>('/api/v1/auth/login', { method: 'POST', body: input, auth: false });
+  },
+  logout() {
+    return request<void>('/api/v1/auth/session', { method: 'DELETE' });
+  },
+  me() {
+    return request<{ user: ApiUser; settings: Record<string, unknown> | null }>('/api/v1/me');
+  },
+
+  // Catalog (bundled snapshot is primary; these allow refresh)
+  catalog() {
+    return request<{ version: string; stories: Story[] }>('/api/v1/catalog', { auth: false });
+  },
+  dictionary() {
+    return request<{ version: string; entries: DictionaryData['entries'] }>('/api/v1/dictionary', {
+      auth: false,
+    });
+  },
+  catalogBundled() {
+    return request<Catalog>('/api/v1/catalog', { auth: false });
+  },
+
+  // Sync (optional backup/restore)
+  getSync() {
+    return request<SyncState>('/api/v1/sync');
+  },
+  postSync(payload: Record<string, unknown>) {
+    return request<{ revision: number; applied: number; serverState: SyncState }>('/api/v1/sync', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // Community
+  communityStories(level?: number | null) {
+    const q = level ? `?level=${level}` : '';
+    return request<{ stories: CommunityStory[]; liked: CommunityStory[] }>(
+      `/api/v1/community/stories${q}`,
+    );
+  },
+  communityLiked(level?: number | null) {
+    const q = level ? `?level=${level}` : '';
+    return request<{ stories: CommunityStory[] }>(`/api/v1/community/liked${q}`);
+  },
+  communityLevels() {
+    return request<{ levels: { level: number; count: number }[] }>('/api/v1/community/levels', {
+      auth: false,
+    });
+  },
+  toggleUpvote(storyId: number) {
+    return request<{ upvoted: boolean; upvotes_count: number }>(
+      `/api/v1/community/stories/${storyId}/upvote`,
+      { method: 'POST' },
+    );
+  },
+
+  // Custom stories
+  async customOptions(): Promise<CustomOptions> {
+    const raw = await request<any>('/api/v1/custom/options');
+    return {
+      voices: raw.voices || [],
+      maxStoryTokens: raw.maxStoryTokens ?? raw.max_story_tokens ?? { min: 30, max: 500, default: 90 },
+      creditCostPerToken: raw.creditCostPerToken ?? raw.credit_cost_per_token ?? 1,
+    };
+  },
+  validateWordList(text: string) {
+    return request<WordListValidation>('/api/v1/custom/word-list/validate', {
+      method: 'POST',
+      body: { text },
+    });
+  },
+  createCustomRequest(input: Record<string, unknown>) {
+    return request<{ request: CustomStoryRequest }>('/api/v1/custom/requests', {
+      method: 'POST',
+      body: input,
+    });
+  },
+  customRequests(limit = 10) {
+    return request<{ requests: CustomStoryRequest[]; credits: number }>(
+      `/api/v1/custom/requests?limit=${limit}`,
+    );
+  },
+  customRequest(id: number) {
+    return request<{ request: CustomStoryRequest }>(`/api/v1/custom/requests/${id}`);
+  },
+
+  // Listening game
+  gradeListening(sentenceId: number, answer: string) {
+    return request<{ score: number; passed: boolean }>('/api/v1/listening/grade', {
+      method: 'POST',
+      body: { sentence_id: sentenceId, answer },
+    });
+  },
+  listeningMisses() {
+    return request<{ missed_counts: Record<string, number>; focus_sentence_ids: number[] }>(
+      '/api/v1/listening/misses',
+    );
+  },
+
+  // Practice
+  practiceConfig() {
+    return request<{ enabled: boolean }>('/api/v1/practice/config', { auth: false });
+  },
+  assessPractice(input: { kind: 'word' | 'sentence'; targetId: number; audio: Blob; filename?: string }) {
+    const fd = new FormData();
+    fd.append('kind', input.kind);
+    fd.append('target_id', String(input.targetId));
+    fd.append('audio', input.audio, input.filename || 'recording.webm');
+    return request<{ attempt_id: number; result: any }>('/api/v1/practice/assess', {
+      method: 'POST',
+      formData: fd,
+    });
+  },
+  practiceAttempt(id: number) {
+    return request<{ attempt_id: number; result: any }>(`/api/v1/practice/attempts/${id}`);
+  },
+};
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  if (err instanceof Error) return err.message;
+  return 'Something went wrong';
+}

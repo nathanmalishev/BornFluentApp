@@ -1,0 +1,435 @@
+@import "tailwindcss" source(none);
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/noto-sans-sc";
+@source "../";
+@source "../../index.html";
+
+/* Copy of the BornFluent Tailwind v4 + daisyUI theme configuration
+   (reference: language_app/assets/css/app.css). Kept verbatim so utilities and
+   component classes match the web app. */
+
+@plugin "../vendor/heroicons.js";
+
+@plugin "daisyui" {
+  themes: false;
+  include: rootcolor, scrollbar;
+}
+
+@plugin "daisyui/theme" {
+  name: "dark";
+  default: true;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(21% 0.012 60);
+  --color-base-200: oklch(25.5% 0.014 60);
+  --color-base-300: oklch(31% 0.016 60);
+  --color-base-content: oklch(94% 0.014 85);
+  --color-primary: oklch(72% 0.16 38);
+  --color-primary-content: oklch(20% 0.03 30);
+  --color-secondary: oklch(72% 0.09 160);
+  --color-secondary-content: oklch(20% 0.02 160);
+  --color-accent: oklch(80% 0.12 85);
+  --color-accent-content: oklch(25% 0.03 60);
+  --color-neutral: oklch(32% 0.014 60);
+  --color-neutral-content: oklch(94% 0.014 85);
+  --color-info: oklch(72% 0.12 235);
+  --color-info-content: oklch(20% 0.02 235);
+  --color-success: oklch(74% 0.13 155);
+  --color-success-content: oklch(20% 0.02 155);
+  --color-warning: oklch(80% 0.15 75);
+  --color-warning-content: oklch(25% 0.03 75);
+  --color-error: oklch(69% 0.19 25);
+  --color-error-content: oklch(20% 0.02 25);
+  --radius-selector: 0.75rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "light";
+  default: false;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(99% 0.006 85);
+  --color-base-200: oklch(96% 0.01 85);
+  --color-base-300: oklch(91% 0.014 85);
+  --color-base-content: oklch(22% 0.015 60);
+  --color-primary: oklch(62% 0.19 35);
+  --color-primary-content: oklch(99% 0.01 35);
+  --color-secondary: oklch(55% 0.09 160);
+  --color-secondary-content: oklch(99% 0.01 160);
+  --color-accent: oklch(70% 0.13 75);
+  --color-accent-content: oklch(22% 0.03 75);
+  --color-neutral: oklch(38% 0.016 60);
+  --color-neutral-content: oklch(98% 0.005 85);
+  --color-info: oklch(62% 0.16 235);
+  --color-info-content: oklch(99% 0.01 235);
+  --color-success: oklch(62% 0.14 155);
+  --color-success-content: oklch(99% 0.01 155);
+  --color-warning: oklch(72% 0.16 75);
+  --color-warning-content: oklch(22% 0.03 75);
+  --color-error: oklch(60% 0.21 25);
+  --color-error-content: oklch(99% 0.01 25);
+  --radius-selector: 0.75rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "warm";
+  default: false;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(95% 0.032 85);
+  --color-base-200: oklch(91% 0.038 85);
+  --color-base-300: oklch(86% 0.042 85);
+  --color-base-content: oklch(28% 0.03 55);
+  --color-primary: oklch(58% 0.17 35);
+  --color-primary-content: oklch(97% 0.02 85);
+  --color-secondary: oklch(52% 0.08 160);
+  --color-secondary-content: oklch(97% 0.01 160);
+  --color-accent: oklch(66% 0.13 75);
+  --color-accent-content: oklch(24% 0.03 65);
+  --color-neutral: oklch(35% 0.025 55);
+  --color-neutral-content: oklch(95% 0.03 85);
+  --color-info: oklch(58% 0.13 235);
+  --color-info-content: oklch(97% 0.01 235);
+  --color-success: oklch(58% 0.12 155);
+  --color-success-content: oklch(97% 0.01 155);
+  --color-warning: oklch(68% 0.15 70);
+  --color-warning-content: oklch(25% 0.03 70);
+  --color-error: oklch(56% 0.19 25);
+  --color-error-content: oklch(97% 0.01 25);
+  --radius-selector: 0.75rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Use the data attribute for dark mode (matches daisyUI theme attr) */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+
+/* Add variants based on LiveView classes */
+@custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
+@custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
+@custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
+
+/* Use the data attribute for dark mode  */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Make LiveView wrapper divs transparent for layout */
+[data-phx-session], [data-phx-teleported-src] { display: contents }
+
+/* Hand-written component primitives (replaces daisyUI component bundle). */
+@layer components {
+  .fieldset {
+    display: grid;
+    gap: 0.375rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .fieldset > label {
+    display: block;
+  }
+
+  .label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-base-content);
+  }
+
+  .input,
+  .select,
+  .textarea {
+    width: 100%;
+    min-height: 2.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-300) 85%, transparent);
+    border-radius: var(--radius-field, 0.75rem);
+    background-color: var(--color-base-100);
+    padding: 0.5rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-base-content);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .textarea {
+    min-height: 5rem;
+    resize: vertical;
+  }
+
+  .select {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem 1rem;
+  }
+
+  .input::placeholder,
+  .textarea::placeholder {
+    color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  }
+
+  .input:focus,
+  .select:focus,
+  .textarea:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 20%, transparent);
+  }
+
+  .input-error,
+  .select-error,
+  .textarea-error {
+    border-color: var(--color-error);
+  }
+
+  .input-error:focus,
+  .select-error:focus,
+  .textarea-error:focus {
+    border-color: var(--color-error);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-error) 20%, transparent);
+  }
+
+  .checkbox {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 0.25rem;
+    accent-color: var(--color-primary);
+  }
+
+  .toggle {
+    appearance: none;
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 1.4rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-300) 90%, transparent);
+    border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .toggle::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0.15rem;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 9999px;
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    transform: translateY(-50%);
+    transition: transform 0.15s ease;
+  }
+
+  .toggle:checked,
+  .toggle-primary:checked {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary);
+  }
+
+  .toggle:checked::before {
+    transform: translate(1.05rem, -50%);
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-field, 0.75rem);
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    cursor: pointer;
+    transition: background-color 0.15s ease, filter 0.15s ease, transform 0.15s ease;
+  }
+
+  .btn:active {
+    transform: scale(0.99);
+  }
+
+  .btn:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .btn:disabled,
+  .btn[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.06);
+  }
+
+  .btn-soft {
+    background-color: color-mix(in oklab, var(--color-primary) 16%, transparent);
+    color: var(--color-primary);
+    box-shadow: none;
+  }
+
+  .btn-soft:hover {
+    background-color: color-mix(in oklab, var(--color-primary) 24%, transparent);
+    filter: none;
+  }
+
+  .toast {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    z-index: 50;
+  }
+
+  .toast-top {
+    top: 1rem;
+  }
+
+  .toast-end {
+    right: 1rem;
+  }
+
+  .alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    border-radius: var(--radius-box, 1rem);
+    background-color: var(--color-base-200);
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-base-content);
+  }
+
+  .alert-info {
+    border-color: color-mix(in oklab, var(--color-info) 45%, transparent);
+    background-color: color-mix(in oklab, var(--color-info) 14%, var(--color-base-100));
+  }
+
+  .alert-error {
+    border-color: color-mix(in oklab, var(--color-error) 50%, transparent);
+    background-color: color-mix(in oklab, var(--color-error) 16%, var(--color-base-100));
+  }
+
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .table th,
+  .table td {
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
+  }
+
+  .table-zebra tbody tr:nth-child(even) {
+    background-color: color-mix(in oklab, var(--color-base-200) 60%, transparent);
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .list-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.75rem;
+  }
+
+  .list-col-grow {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+}
+
+/* Typography: clean UI sans + readable CJK stack for hanzi/pinyin content. */
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-cjk: "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", sans-serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Reader typography helpers (used by the reader UI). */
+.font-cjk {
+  font-family: var(--font-cjk);
+}
+
+/* Respect reduced motion preferences. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+/* Safe-area handling: WKWebView/Chromium edge-to-edge draw under the system
+   bars. iOS exposes env(safe-area-inset-*); on Android the Capacitor plugin
+   reports the bar/cutout insets and we set --bf-safe-top/--bf-safe-bottom. */
+:root {
+  --bf-safe-top: env(safe-area-inset-top, 0px);
+  --bf-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+.app-top-safe {
+  padding-top: var(--bf-safe-top);
+}
