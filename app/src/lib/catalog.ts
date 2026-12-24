@@ -1,4 +1,5 @@
 /** Loads the bundled catalog + dictionary and builds lookup indexes. */
+import { apiUrl } from './api';
 import type { Catalog, Chapter, DictionaryEntry, DictionaryData, Sentence, Story, Token } from './types';
 
 export interface CatalogIndex {
@@ -32,12 +33,36 @@ export function loadCatalogJson(): Promise<Catalog> {
   return catalogPromise;
 }
 
+async function loadBundledDictionary(): Promise<DictionaryEntry[]> {
+  const r = await fetch('/content/dictionary.json');
+  if (!r.ok) throw new Error(`Failed to load dictionary (${r.status})`);
+  const d = (await r.json()) as DictionaryData;
+  return d.entries;
+}
+
+async function loadServerDictionary(): Promise<DictionaryEntry[]> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/dictionary'));
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data && Array.isArray(data.entries) ? (data.entries as DictionaryEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function loadDictionaryJson(): Promise<DictionaryEntry[]> {
   if (!dictionaryPromise) {
-    dictionaryPromise = fetch('/content/dictionary.json').then((r) => {
-      if (!r.ok) throw new Error(`Failed to load dictionary (${r.status})`);
-      return r.json().then((d: DictionaryData) => d.entries);
-    });
+    dictionaryPromise = (async () => {
+      const [bundled, server] = await Promise.all([loadBundledDictionary(), loadServerDictionary()]);
+      if (server.length === 0) return bundled;
+      const byId = new Map<number, DictionaryEntry>();
+      for (const entry of bundled) byId.set(entry.id, entry);
+      for (const entry of server) {
+        if (entry && typeof entry.id === 'number') byId.set(entry.id, entry);
+      }
+      return Array.from(byId.values());
+    })();
   }
   return dictionaryPromise;
 }
