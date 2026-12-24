@@ -56,6 +56,12 @@ scripts/
     audio focus, partial wake lock, gap handling.
   - Web: HTMLAudioElement queue + MediaSession metadata/actions.
 - **Offline media**:
+  - *Offline mode* (Settings → Offline & downloads): one toggle downloads every **official** story
+    (chapter, sentence and English narration audio) plus all 11,008 vocabulary word clips, with
+    resumable progress. With it on, vocabulary review, the tone guesser (word + sentence mode),
+    and the listening/sentence game all work without internet (listening is graded locally using
+    the same scorer as the mock API). Community stories are never downloaded and speaking
+    practice is disabled with a clear offline notice; model audio still works.
   - *Download all vocabulary audio* (Settings → Offline & downloads): downloads the 11,008 word clips
     with progress, resume and pause; resumable and skips already-cached clips.
   - *Cache stories after listening* (default on): when a story/chapter finishes playing (or a story is
