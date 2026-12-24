@@ -7,9 +7,10 @@ const config: CapacitorConfig = {
   backgroundColor: '#1c1a17',
   loggingBehavior: 'debug',
   server: {
-    // Dev/mock API is plain HTTP on the emulator host; use http://localhost as the app origin
-    // so fetch() to the mock API is not blocked as mixed content. Use https for production.
-    androidScheme: 'http',
+    // Production API is HTTPS (https://bornfluent.fly.dev). Keep the app origin on
+    // https://localhost like iOS; debug cleartext config still permits local mock
+    // testing over HTTP if needed.
+    androidScheme: 'https',
   },
   ios: {
     contentInset: 'never',

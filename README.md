@@ -123,10 +123,13 @@ cd ../ios/App && xcodebuild -workspace App.xcworkspace -scheme App -configuratio
 ```
 
 Notes:
-- The mock API is plain HTTP on the dev host; for development the Android app uses
-  `androidScheme: 'http'` (origin `http://localhost`) and allows mixed content so `fetch` to
-  `http://10.0.2.2:8787` works. Point `VITE_API_BASE_URL` at your HTTPS API and switch
-  `server.androidScheme` to `https` for production.
+- `server.androidScheme` is `https` (app origin `https://localhost`) and production builds point
+  `VITE_API_BASE_URL` at the deployed HTTPS API (for the Fly deployment:
+  `VITE_API_BASE_URL=https://bornfluent.fly.dev npm run build && npm run sync:native`, APK in
+  `builds/bornfluent-fly.apk`).
+- The debug-only Android network security config still permits cleartext HTTP so the local mock
+  (`http://10.0.2.2:8787` / LAN IP) and mixed-content allowance can be used for emulator/device
+  testing with `VITE_API_BASE_URL` pointing at the mock; release builds keep the restricted config.
 - Android uses edge-to-edge drawing: `MainActivity` enables `setDecorFitsSystemWindows(false)`, and the
   BornFluentAudio plugin reports system-bar/cutout insets (`getSafeAreaInsets`) which the app applies
   as CSS variables (`--bf-safe-top`, `--bf-safe-bottom`). iOS uses `env(safe-area-inset-*)`.

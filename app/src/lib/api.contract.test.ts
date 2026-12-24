@@ -192,27 +192,59 @@ describe.runIf(run)('mobile API contract', () => {
     expect(Array.isArray(misses.focus_sentence_ids)).toBe(true);
   });
 
-  it('practice: config + disabled assess', async () => {
+  it('practice: config + assess validation / disabled state', async () => {
     const config = await api.practiceConfig();
     expect(typeof config.enabled).toBe('boolean');
     const catalog = await api.catalog();
     const wordTargetId = catalog.stories[0].chapters[0].sentences[0].tokens.find((t: any) => t.dictionaryEntryId)?.dictionaryEntryId;
     expect(wordTargetId).toBeTruthy();
-    const form = new FormData();
-    form.append('kind', 'word');
-    form.append('target_id', String(wordTargetId));
-    form.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 'test.webm');
-    const res = await fetch(apiUrl('/api/v1/practice/assess'), {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: form,
-    });
-    if (![200, 503].includes(res.status)) {
-      throw new Error(`unexpected ${res.status}: ${await res.text()}`);
-    }
-    if (res.status === 503) {
+
+    if (!config.enabled) {
+      // Disabled assessment: a syntactically valid multipart request must return 503.
+      const form = new FormData();
+      form.append('kind', 'word');
+      form.append('target_id', String(wordTargetId));
+      form.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 'test.webm');
+      const res = await fetch(apiUrl('/api/v1/practice/assess'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      expect(res.status).toBe(503);
       const body = await res.json();
       expect(body.error.code).toBe('assessment_unavailable');
+    } else {
+      // Enabled assessment (e.g. a live provider in dev): never spend provider
+      // credits from the contract suite. Verify multipart validation + auth only.
+      const noAudio = new FormData();
+      noAudio.append('kind', 'word');
+      noAudio.append('target_id', String(wordTargetId));
+      const missing = await fetch(apiUrl('/api/v1/practice/assess'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: noAudio,
+      });
+      expect(missing.status).toBe(422);
+      const missingBody = await missing.json();
+      expect(missingBody.error).toBeTruthy();
+
+      const badKind = new FormData();
+      badKind.append('kind', 'bogus');
+      badKind.append('target_id', String(wordTargetId));
+      badKind.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 't.webm');
+      const badRes = await fetch(apiUrl('/api/v1/practice/assess'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: badKind,
+      });
+      expect(badRes.status).toBe(422);
+
+      const unauth = new FormData();
+      unauth.append('kind', 'word');
+      unauth.append('target_id', String(wordTargetId));
+      unauth.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 't.webm');
+      const unauthRes = await fetch(apiUrl('/api/v1/practice/assess'), { method: 'POST', body: unauth });
+      expect(unauthRes.status).toBe(401);
     }
   });
 
