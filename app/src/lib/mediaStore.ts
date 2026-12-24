@@ -9,7 +9,7 @@
  * Object keys are the stable storage keys from the content catalog, e.g.
  * `seed/audio/hsk1-1/chapter-1.mp3` or `seed/audio/words/<hash>.mp3`.
  */
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { mediaUrl } from './api';
 import {
@@ -129,17 +129,57 @@ function mimeForKey(key: string): string {
   return 'application/octet-stream';
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error || new Error('Failed to read blob'));
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const idx = result.indexOf(',');
-      resolve(idx >= 0 ? result.slice(idx + 1) : result);
-    };
-    reader.readAsDataURL(blob);
-  });
+function abortError(): Error {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function base64ByteLength(base64: string): number {
+  const clean = base64.replace(/\s/g, '');
+  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+}
+
+/**
+ * Native media download via Capacitor's native HTTP stack. In production the
+ * API redirects `/api/v1/media/*` to presigned R2 URLs; R2 does not send CORS
+ * headers, so a WebView `fetch()` across that redirect is blocked. Native HTTP
+ * follows the redirect and returns the bytes as base64 without CORS.
+ */
+async function fetchNativeMedia(
+  key: string,
+  signal?: AbortSignal,
+): Promise<{ base64: string; size: number; mime: string }> {
+  if (signal?.aborted) throw abortError();
+  let res: Awaited<ReturnType<typeof CapacitorHttp.request>>;
+  try {
+    res = await CapacitorHttp.request({
+      url: mediaUrl(key),
+      method: 'GET',
+      responseType: 'blob',
+      connectTimeout: 30000,
+      readTimeout: 120000,
+    });
+  } catch (err: any) {
+    if (signal?.aborted) throw abortError();
+    throw new Error(`Download failed for ${key}: ${err?.message || 'network error'}`);
+  }
+  if (signal?.aborted) throw abortError();
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Download failed for ${key}: HTTP ${res.status}`);
+  }
+  const base64 = typeof res.data === 'string' ? res.data : '';
+  if (!base64) throw new Error(`Download failed for ${key}: empty response`);
+  let contentType = '';
+  for (const [name, value] of Object.entries(res.headers || {})) {
+    if (name.toLowerCase() === 'content-type' && typeof value === 'string') {
+      contentType = value.split(';')[0].trim();
+    }
+  }
+  const mime =
+    contentType && contentType !== 'application/octet-stream' ? contentType : mimeForKey(key);
+  return { base64, size: base64ByteLength(base64), mime };
 }
 
 function rememberObjectUrl(key: string, url: string): void {
@@ -232,10 +272,47 @@ export async function resolveMedia(key: string): Promise<ResolvedMedia> {
   return { webUrl: remote, nativeUrl: remote, cached: false, key };
 }
 
+function writeNativeMedia(key: string, base64: string, size: number, mime: string): Promise<MediaIndexRecord> {
+  const path = nativePath(key);
+  const parentDir = path.split('/').slice(0, -1).join('/');
+  const task = fsWriteChain.then(async () => {
+    try {
+      await Filesystem.mkdir({ path: parentDir, directory: Directory.Data, recursive: true });
+    } catch {
+      /* directory already exists */
+    }
+    await Filesystem.writeFile({
+      path,
+      data: base64,
+      directory: Directory.Data,
+      recursive: true,
+    });
+    return (await Filesystem.getUri({ path, directory: Directory.Data })).uri;
+  });
+  fsWriteChain = task.catch(() => undefined);
+  return task.then(async (uri) => {
+    const rec: MediaIndexRecord = {
+      key,
+      size,
+      mime,
+      cachedAt: new Date().toISOString(),
+      uri,
+    };
+    await putMediaIndex(rec);
+    index.set(key, rec);
+    return rec;
+  });
+}
+
 export async function fetchAndCache(key: string, opts: { signal?: AbortSignal; blob?: Blob } = {}): Promise<MediaIndexRecord> {
   await initMediaStore();
   const existing = index.get(key);
   if (existing) return existing;
+
+  if (isNative()) {
+    const { base64, size, mime } = await fetchNativeMedia(key, opts.signal);
+    return writeNativeMedia(key, base64, size, mime);
+  }
 
   let blob = opts.blob;
   if (!blob) {
@@ -250,37 +327,6 @@ export async function fetchAndCache(key: string, opts: { signal?: AbortSignal; b
     blob = await res.blob();
   }
   const mime = blob.type && blob.type !== 'application/octet-stream' ? blob.type : mimeForKey(key);
-  if (isNative()) {
-    const base64 = await blobToBase64(blob);
-    const path = nativePath(key);
-    const parentDir = path.split('/').slice(0, -1).join('/');
-    const task = fsWriteChain.then(async () => {
-      try {
-        await Filesystem.mkdir({ path: parentDir, directory: Directory.Data, recursive: true });
-      } catch {
-        /* directory already exists */
-      }
-      await Filesystem.writeFile({
-        path,
-        data: base64,
-        directory: Directory.Data,
-        recursive: true,
-      });
-      return (await Filesystem.getUri({ path, directory: Directory.Data })).uri;
-    });
-    fsWriteChain = task.catch(() => undefined);
-    const uri = await task;
-    const rec: MediaIndexRecord = {
-      key,
-      size: blob.size,
-      mime,
-      cachedAt: new Date().toISOString(),
-      uri,
-    };
-    await putMediaIndex(rec);
-    index.set(key, rec);
-    return rec;
-  }
   await putWebBlob(key, blob);
   const rec: MediaIndexRecord = {
     key,
@@ -397,12 +443,20 @@ export interface OfflineLibraryProgress {
   storyDownloaded: number;
   storyFailed: number;
   storyTotal: number;
+  error?: string;
 }
 
 /**
  * Downloads standalone word-audio clips for every dictionary entry that has an
  * audio key. Resumable: already cached entries are skipped.
  */
+// If this many requests fail in a row before a single success, the host is
+// almost certainly unreachable or blocking cross-origin fetches. Stop early
+// instead of grinding through ~14k files at 0 downloaded.
+const SYSTEMIC_FAILURE_THRESHOLD = 12;
+export const DOWNLOAD_BLOCKED_MESSAGE =
+  'Downloads are failing — the media host blocked the request (CORS) or the connection is unavailable.';
+
 export async function downloadVocabAudio(
   keys: string[],
   opts: {
@@ -411,7 +465,7 @@ export async function downloadVocabAudio(
     onProgress?: (p: { downloaded: number; failed: number; total: number }) => void;
     onRecord?: (rec: MediaIndexRecord) => void;
   } = {},
-): Promise<{ downloaded: number; failed: number; total: number; aborted: boolean }> {
+): Promise<{ downloaded: number; failed: number; total: number; aborted: boolean; error?: string }> {
   await initMediaStore();
   const unique = Array.from(new Set(keys.filter(Boolean)));
   const pending = unique.filter((k) => !index.has(k));
@@ -421,6 +475,8 @@ export async function downloadVocabAudio(
   let failed = 0;
   let cursor = 0;
   let aborted = false;
+  let consecutiveFailures = 0;
+  let systemicError: string | null = null;
   opts.onProgress?.({ downloaded, failed, total });
   const concurrency = opts.concurrency ?? 6;
   async function worker() {
@@ -429,24 +485,30 @@ export async function downloadVocabAudio(
         aborted = true;
         return;
       }
+      if (systemicError) return;
       const key = pending[cursor++];
       try {
         const rec = await fetchAndCache(key, { signal: opts.signal });
         opts.onRecord?.(rec);
         downloaded += 1;
+        consecutiveFailures = 0;
       } catch (err: any) {
         if (err?.name === 'AbortError' || opts.signal?.aborted) {
           aborted = true;
           return;
         }
         failed += 1;
+        consecutiveFailures += 1;
+        if (downloaded === 0 && consecutiveFailures >= SYSTEMIC_FAILURE_THRESHOLD) {
+          systemicError = DOWNLOAD_BLOCKED_MESSAGE;
+        }
       }
       opts.onProgress?.({ downloaded, failed, total });
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
   opts.onProgress?.({ downloaded, failed, total });
-  return { downloaded, failed, total, aborted };
+  return { downloaded, failed, total, aborted, error: systemicError || undefined };
 }
 
 /**
@@ -485,6 +547,8 @@ export async function downloadOfflineLibrary(
   let storyDownloaded = 0;
   let storyFailed = 0;
   let aborted = false;
+  let consecutiveFailures = 0;
+  let systemicError: string | null = null;
 
   const pending: Array<[string, 'vocab' | 'story']> = [];
   for (const [key, kind] of entries) {
@@ -508,6 +572,7 @@ export async function downloadOfflineLibrary(
     storyDownloaded,
     storyFailed,
     storyTotal,
+    ...(systemicError ? { error: systemicError } : {}),
   });
 
   // Persisting progress state + media index on every one of ~15k files would
@@ -537,12 +602,14 @@ export async function downloadOfflineLibrary(
         aborted = true;
         return;
       }
+      if (systemicError) return;
       const [key, kind] = pending[cursor++];
       try {
         await fetchAndCache(key, { signal: opts.signal });
         downloaded += 1;
         if (kind === 'vocab') vocabDownloaded += 1;
         else storyDownloaded += 1;
+        consecutiveFailures = 0;
       } catch (err: any) {
         if (err?.name === 'AbortError' || opts.signal?.aborted) {
           aborted = true;
@@ -551,6 +618,10 @@ export async function downloadOfflineLibrary(
         failed += 1;
         if (kind === 'vocab') vocabFailed += 1;
         else storyFailed += 1;
+        consecutiveFailures += 1;
+        if (downloaded === 0 && consecutiveFailures >= SYSTEMIC_FAILURE_THRESHOLD) {
+          systemicError = DOWNLOAD_BLOCKED_MESSAGE;
+        }
       }
       report();
     }

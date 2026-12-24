@@ -1138,12 +1138,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ...s.offline,
             vocabDownload: {
               ...s.offline.vocabDownload,
-              status: result.aborted ? 'paused' : result.failed > 0 && result.downloaded === 0 ? 'error' : 'complete',
+              status: result.aborted
+                ? 'paused'
+                : result.error || (result.failed > 0 && result.downloaded === 0)
+                  ? 'error'
+                  : 'complete',
               downloaded: result.downloaded,
               failed: result.failed,
               total: result.total,
               updatedAt: new Date().toISOString(),
-              error: result.failed > 0 && result.downloaded === 0 ? 'Download failed' : null,
+              error:
+                result.error || (result.failed > 0 && result.downloaded === 0 ? 'Download failed' : null),
             },
           },
         }));
@@ -1241,7 +1246,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const partialFailure = result.failed > 0 && result.downloaded < result.total;
       const libraryStatus = result.aborted
         ? 'paused'
-        : partialFailure
+        : result.error || partialFailure
           ? 'error'
           : 'complete';
       const vocabComplete = result.vocabFailed === 0 && result.vocabDownloaded >= result.vocabTotal;
@@ -1253,19 +1258,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ...s.offline.vocabDownload,
             status: result.aborted
               ? 'paused'
-              : vocabComplete
-                ? 'complete'
-                : result.vocabFailed > 0 && result.vocabDownloaded === 0
-                  ? 'error'
-                  : 'complete',
+              : result.error || (!vocabComplete && result.vocabFailed > 0 && result.vocabDownloaded === 0)
+                ? 'error'
+                : 'complete',
             downloaded: result.vocabDownloaded,
             failed: result.vocabFailed,
             total: result.vocabTotal,
             updatedAt: now,
             error:
-              result.vocabFailed > 0 && result.vocabDownloaded === 0
+              result.error ||
+              (result.vocabFailed > 0 && result.vocabDownloaded === 0
                 ? 'Download failed'
-                : null,
+                : null),
           },
           offlineLibrary: {
             ...s.offline.offlineLibrary,
@@ -1279,9 +1283,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
             storyTotal: result.storyTotal,
             updatedAt: now,
             error:
-              !result.aborted && partialFailure
+              result.error ||
+              (!result.aborted && partialFailure
                 ? `${result.failed} ${result.failed === 1 ? 'file' : 'files'} failed to download. Please try again.`
-                : null,
+                : null),
           },
         },
       }));

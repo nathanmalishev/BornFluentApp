@@ -643,7 +643,7 @@ export function SettingsPage() {
                   <div className="flex items-start justify-between gap-3">
                     <p id="offline-mode-status" className="text-xs text-base-content/65">
                       {ol.status === 'downloading'
-                        ? `Downloading ${ol.downloaded} of ${ol.total} files…`
+                        ? `Downloading ${ol.downloaded} of ${ol.total} files…${ol.failed > 0 ? ` (${ol.failed} failed)` : ''}`
                         : ol.status === 'complete'
                           ? `Offline ready · ${ol.total} files on device`
                           : ol.status === 'error'
@@ -735,6 +735,7 @@ export function SettingsPage() {
                   <p id="vocab-download-status" className="text-xs text-base-content/55">
                     {dl.downloaded} of {dl.total} words downloaded
                     {dl.status === 'downloading' ? '…' : ''}
+                    {dl.failed > 0 ? ` (${dl.failed} failed)` : ''}
                   </p>
                 </div>
                 {dl.status === 'complete' && dl.downloaded >= dl.total && dl.total > 0 ? (

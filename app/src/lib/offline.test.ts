@@ -6,6 +6,7 @@ import {
   clearMediaCache,
   downloadOfflineLibrary,
   downloadVocabAudio,
+  DOWNLOAD_BLOCKED_MESSAGE,
   fetchAndCache,
   initMediaStore,
   isCached,
@@ -173,6 +174,18 @@ describe('mediaStore offline cache', () => {
     expect(result.failed).toBe(1);
     expect(result.downloaded).toBe(2);
     expect(isCached(keys[1])).toBe(false);
+  });
+
+  it('stops early with an error when every request fails (e.g. CORS)', async () => {
+    (globalThis as any).fetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const keys = testDictionary.map((e) => e.audioKey!) as string[];
+    const result = await downloadVocabAudio(keys, { concurrency: 6 });
+    expect(result.downloaded).toBe(0);
+    expect(result.error).toBe(DOWNLOAD_BLOCKED_MESSAGE);
+    expect(result.failed).toBeGreaterThanOrEqual(12);
+    expect(result.failed).toBeLessThan(keys.length);
   });
 
   it('downloadOfflineLibrary downloads all official stories plus vocabulary and resumes', async () => {
