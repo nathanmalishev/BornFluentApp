@@ -4,6 +4,7 @@ import {
   cachedKeys,
   cachedSizeBytes,
   clearMediaCache,
+  downloadOfflineLibrary,
   downloadVocabAudio,
   fetchAndCache,
   initMediaStore,
@@ -172,5 +173,45 @@ describe('mediaStore offline cache', () => {
     expect(result.failed).toBe(1);
     expect(result.downloaded).toBe(2);
     expect(isCached(keys[1])).toBe(false);
+  });
+
+  it('downloadOfflineLibrary downloads all official stories plus vocabulary and resumes', async () => {
+    const vocabKeys = testDictionary.slice(0, 4).map((e) => e.audioKey!) as string[];
+    const progress: Array<{ downloaded: number; total: number }> = [];
+    const result = await downloadOfflineLibrary(vocabKeys, testStories, {
+      concurrency: 2,
+      onProgress: (p) => progress.push({ downloaded: p.downloaded, total: p.total }),
+    });
+    expect(result.failed).toBe(0);
+    expect(result.aborted).toBe(false);
+    expect(result.vocabDownloaded).toBe(vocabKeys.length);
+    expect(result.vocabTotal).toBe(vocabKeys.length);
+    expect(result.storyDownloaded).toBe(result.storyTotal);
+    expect(result.storyTotal).toBeGreaterThan(0);
+    expect(result.downloaded).toBe(result.total);
+    expect(progress[progress.length - 1]).toEqual({
+      downloaded: result.total,
+      total: result.total,
+    });
+    for (const story of testStories) expect(isStoryCached(story)).toBe(true);
+    for (const key of vocabKeys) expect(isCached(key)).toBe(true);
+
+    const callsBefore = fetchCalls.length;
+    const second = await downloadOfflineLibrary(vocabKeys, testStories);
+    expect(second.downloaded).toBe(second.total);
+    expect(second.failed).toBe(0);
+    expect(fetchCalls.length).toBe(callsBefore);
+  });
+
+  it('downloadOfflineLibrary can be aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const vocabKeys = testDictionary.slice(0, 2).map((e) => e.audioKey!) as string[];
+    const result = await downloadOfflineLibrary(vocabKeys, testStories, {
+      signal: controller.signal,
+      concurrency: 2,
+    });
+    expect(result.aborted).toBe(true);
+    expect(fetchCalls.length).toBe(0);
   });
 });

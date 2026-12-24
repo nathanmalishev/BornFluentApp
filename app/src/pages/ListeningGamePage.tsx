@@ -16,6 +16,7 @@ import {
   DEFAULT_LIMIT,
   PASSING_SCORE,
   availableListeningCounts,
+  gradeListening as gradeListeningLocal,
   listListeningFocusSentenceIds,
   listListeningRounds,
   missedCounts,
@@ -183,7 +184,8 @@ function resultClass(passed: boolean): string {
 }
 
 export function ListeningGamePage() {
-  const { catalog, user, listeningMisses, recordListeningResult } = useApp();
+  const { catalog, user, listeningMisses, recordListeningResult, offline, online } = useApp();
+  const offlineGrading = offline.offlineMode || !online;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -204,6 +206,10 @@ export function ListeningGamePage() {
 
   useEffect(() => {
     if (!setup) return;
+    if (offlineGrading) {
+      setServerMisses(null);
+      return;
+    }
     let cancelled = false;
     api
       .listeningMisses()
@@ -229,7 +235,7 @@ export function ListeningGamePage() {
     return () => {
       cancelled = true;
     };
-  }, [setup]);
+  }, [setup, offlineGrading]);
 
   const localMissRows = useMemo<ListeningMiss[]>(
     () =>
@@ -509,8 +515,10 @@ export function ListeningGamePage() {
     if (startedKeyRef.current === gradingKey) return;
     startedKeyRef.current = gradingKey;
     let cancelled = false;
-    api
-      .gradeListening(current.sentence.id, answer)
+    const gradingRequest = offlineGrading
+      ? Promise.resolve(gradeListeningLocal(current.sentence, answer))
+      : api.gradeListening(current.sentence.id, answer);
+    gradingRequest
       .then((res) => {
         if (cancelled) return;
         const nextScore = res?.score;
@@ -548,7 +556,7 @@ export function ListeningGamePage() {
       cancelled = true;
       if (startedKeyRef.current === gradingKey) startedKeyRef.current = null;
     };
-  }, [pending, gradingKey, retryTick]);
+  }, [pending, gradingKey, retryTick, offlineGrading]);
 
   const retryGrade = () => {
     setGradeError(null);

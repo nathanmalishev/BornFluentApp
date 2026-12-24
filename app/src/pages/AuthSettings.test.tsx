@@ -142,6 +142,34 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: /Download all vocabulary audio/ })).toBeInTheDocument();
   });
 
+  it('offline mode downloads all official stories and every vocabulary word', async () => {
+    await renderApp({ route: '/settings', signedIn: true });
+    const toggle = screen.getByLabelText('Offline mode');
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+
+    await waitFor(
+      () => {
+        expect(document.getElementById('offline-mode-status')).toHaveTextContent('Offline ready');
+      },
+      { timeout: 4000 },
+    );
+    expect(document.getElementById('offline-mode-details')).toHaveTextContent('24/24 words');
+    expect(document.getElementById('offline-mode-details')).toHaveTextContent(
+      '3/3 official stories cached',
+    );
+
+    const { isCached, isStoryCached } = await import('../lib/mediaStore');
+    const { testStories } = await import('../test/fixtures');
+    for (const story of testStories) expect(isStoryCached(story)).toBe(true);
+    expect(isCached(testDictionary[0].audioKey!)).toBe(true);
+
+    // Turning offline mode off keeps the downloaded files but stops offline mode.
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+  });
+
   it('marks custom pauses separately from presets', async () => {
     await renderApp({ route: '/settings', signedIn: true });
     expect(screen.getAllByRole('button', { name: /^5s$/ }).length).toBeGreaterThan(0);

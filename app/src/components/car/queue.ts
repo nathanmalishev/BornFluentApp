@@ -24,9 +24,9 @@ export interface CarQueueOptions {
   shadowEnabled: boolean;
   /** Shadow mode (URL `shadow_mode`). */
   shadowMode: boolean;
-  /** Pause after the English narration in English mode, in seconds. */
+  /** Pause after the Chinese sentence before English (English mode), in seconds. */
   englishPauseSeconds: number;
-  /** Pause after each sentence in Shadow mode, in seconds. */
+  /** Pause after the final Chinese replay / sentence in Shadow mode, in seconds. */
   shadowPauseSeconds: number;
   repeatSentence: boolean;
   /** Pause after the repeated Chinese sentence, in seconds. */
@@ -256,15 +256,17 @@ function buildSentenceDrafts(params: {
 /**
  * Builds the complete car-mode queue in playback order.
  *
- * Per sentence:
+ * Per sentence (mirrors the reference CarAudio boundary logic):
  * - Chinese entry (standalone `sentence.audioKey`, else chapter slice).
- * - English mode (`shadowEnabled`): append the English clip with
- *   `gapAfterMs = englishPauseSeconds * 1000`, then a Chinese replay.
+ * - English mode (`shadowEnabled`): the first Chinese entry carries
+ *   `gapAfterMs = englishPauseSeconds * 1000` (the pause before English),
+ *   then the English clip plays (no gap after it), then a Chinese replay.
  * - Shadow mode: adds `gapAfterMs = shadowPauseSeconds * 1000` after the
- *   final Chinese sentence entry (before the next sentence).
+ *   final Chinese replay entry (before the next sentence). In Chinese-only
+ *   mode it is applied after the sentence's single Chinese entry.
  * - Repeat sentence: appends one extra Chinese replay with
- *   `gapAfterMs = repeatPauseSeconds * 1000` after it (and, in English mode
- *   with Shadow mode, keeps the shadow pause before that extra replay).
+ *   `gapAfterMs = repeatPauseSeconds * 1000` after it. In English mode with
+ *   Shadow mode, the shadow pause stays before that extra replay.
  * - Repeat story: repeats the whole story's entries `repeatStoryCount` times
  *   (storyPlay 1..N).
  */
@@ -317,14 +319,12 @@ export function buildCarQueue(
           });
 
           if (options.shadowEnabled) {
-            // Chinese -> English (followed by pause) -> Chinese replay.
-            drafts.push(zh);
-            if (en) {
-              drafts.push({
-                ...en,
-                gapAfterMs: englishPauseMs > 0 ? englishPauseMs : undefined,
-              });
-            }
+            // Chinese -> (English pause) -> English -> Chinese replay.
+            drafts.push({
+              ...zh,
+              gapAfterMs: englishPauseMs > 0 ? englishPauseMs : undefined,
+            });
+            if (en) drafts.push(en);
             if (options.repeatSentence) {
               const replayGap = options.shadowMode ? shadowPauseMs : 0;
               drafts.push(withGap(zh, replayGap, ':replay', 1));

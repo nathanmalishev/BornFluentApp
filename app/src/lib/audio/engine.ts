@@ -41,6 +41,8 @@ export interface EngineSnapshot {
   index: number;
   positionMs: number;
   durationMs: number;
+  /** Remaining inter-entry pause (shadow / English / repeat) while in a gap. */
+  gapRemainingMs: number;
   rate: number;
   queueLength: number;
   ended: boolean;
@@ -73,6 +75,7 @@ const emptySnapshot = (): EngineSnapshot => ({
   index: 0,
   positionMs: 0,
   durationMs: 0,
+  gapRemainingMs: 0,
   rate: 1,
   queueLength: 0,
   ended: false,
@@ -91,6 +94,7 @@ export class WebAudioEngine implements AudioEngine {
   private progressTimer: ReturnType<typeof setInterval> | null = null;
   private gapTimer: ReturnType<typeof setTimeout> | null = null;
   private gapActive = false;
+  private gapDeadline = 0;
   private ended = false;
   private buffering = false;
   private loadToken = 0;
@@ -198,6 +202,7 @@ export class WebAudioEngine implements AudioEngine {
       index: this.index,
       positionMs: this.currentPositionMs(),
       durationMs: this.durationMs,
+      gapRemainingMs: this.gapActive ? Math.max(0, this.gapDeadline - Date.now()) : 0,
       rate: this.rate,
       queueLength: this.entries.length,
       ended: this.ended,
@@ -219,6 +224,7 @@ export class WebAudioEngine implements AudioEngine {
       this.gapTimer = null;
     }
     this.gapActive = false;
+    this.gapDeadline = 0;
   }
 
   async load(entries: QueueEntry[], startIndex = 0): Promise<void> {
@@ -343,10 +349,12 @@ export class WebAudioEngine implements AudioEngine {
     this.emit({ type: 'progress', snapshot: this.getSnapshot() });
     if (gap > 0 && wasPlaying) {
       this.gapActive = true;
+      this.gapDeadline = Date.now() + gap;
       this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
       this.gapTimer = setTimeout(() => {
         this.gapTimer = null;
         this.gapActive = false;
+        this.gapDeadline = 0;
         if (wasPlaying) void this.next(true);
       }, gap);
       return;
@@ -402,6 +410,7 @@ export class WebAudioEngine implements AudioEngine {
       clearTimeout(this.gapTimer);
       this.gapTimer = null;
       this.gapActive = false;
+      this.gapDeadline = 0;
     }
     this.audio.pause();
     this.updateMediaSession();

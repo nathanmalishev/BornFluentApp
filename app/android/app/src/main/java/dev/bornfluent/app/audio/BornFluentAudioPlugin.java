@@ -536,6 +536,7 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
         o.put("index", s.index);
         o.put("positionMs", s.positionMs);
         o.put("durationMs", s.durationMs);
+        o.put("gapRemainingMs", s.gapRemainingMs);
         o.put("rate", s.rate);
         o.put("queueLength", s.queueLength);
         o.put("ended", s.ended);

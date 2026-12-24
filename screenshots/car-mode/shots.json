@@ -1,0 +1,130 @@
+{
+  "generatedAt": "2026-12-24T03:57:55.569Z",
+  "shots": {
+    "select": {
+      "ref": {
+        "title": "Select stories",
+        "total": "1-6 of 124",
+        "hsk1": "HSK 1\n              \n                31"
+      },
+      "app": {
+        "title": "Select stories",
+        "total": "1-6 of 125",
+        "hsk1": "HSK 135"
+      }
+    },
+    "options": {
+      "ref": {
+        "title": "Set up playback",
+        "selected": "1 story selected",
+        "english": "false",
+        "shadow": "false"
+      },
+      "app": {
+        "title": "Set up playback",
+        "selected": "1 story selected",
+        "english": "false",
+        "shadow": "false"
+      }
+    },
+    "play-default": {
+      "ref": {
+        "title": "Now playing",
+        "story": "Winter",
+        "storySubtitle": "冬天",
+        "progress": "Story 1/1 · Play 1/1 · Chapter 1/1 · Sentence 1/9",
+        "status": "",
+        "zh": "冬天到了，天气很冷。",
+        "pinyin": "Dōngtiān dào le, tiānqì hěn lěng.",
+        "en": "Winter has arrived, and the weather is very cold.",
+        "playLabel": "Pause car mode"
+      },
+      "app": {
+        "title": "Now playing",
+        "story": "Winter",
+        "storySubtitle": "冬天",
+        "progress": "Story 1/1 · Play 1/1 · Chapter 1/1 · Sentence 1/9",
+        "status": "",
+        "zh": "冬天到了，天气很冷。",
+        "pinyin": "Dōngtiān dào le, tiānqì hěn lěng.",
+        "en": "Winter has arrived, and the weather is very cold.",
+        "playLabel": "Pause car mode"
+      }
+    },
+    "play-pause": {
+      "ref": {
+        "title": "Now playing",
+        "story": "Winter",
+        "storySubtitle": "冬天",
+        "progress": "Story 1/1 · Play 1/1 · Chapter 1/1 · Sentence 1/9",
+        "status": "Pause · 2s",
+        "zh": "冬天到了，天气很冷。",
+        "pinyin": "Dōngtiān dào le, tiānqì hěn lěng.",
+        "en": "Winter has arrived, and the weather is very cold.",
+        "playLabel": "Pause car mode"
+      },
+      "app": {
+        "title": "Now playing",
+        "story": "Winter",
+        "storySubtitle": "冬天",
+        "progress": "Story 1/1 · Play 1/1 · Chapter 1/1 · Sentence 1/9",
+        "status": "Pause · 2s",
+        "zh": "冬天到了，天气很冷。",
+        "pinyin": "Dōngtiān dào le, tiānqì hěn lěng.",
+        "en": "Winter has arrived, and the weather is very cold.",
+        "playLabel": "Pause car mode"
+      }
+    },
+    "play-english": {
+      "ref": {
+        "title": "Now playing",
+        "story": "Winter",
+        "storySubtitle": "冬天",
+        "progress": "Story 1/1 · Play 1/1 · Chapter 1/1 · Sentence 1/9",
+        "status": "English",
+        "zh": "冬天到了，天气很冷。",
+        "pinyin": "Dōngtiān dào le, tiānqì hěn lěng.",
+        "en": "Winter has arrived, and the weather is very cold.",
+        "playLabel": "Pause car mode"
+      },
+      "app": {
+        "title": "Now playing",
+        "story": "Winter",
+        "storySubtitle": "冬天",
+        "progress": "Story 1/1 · Play 1/1 · Chapter 1/1 · Sentence 1/9",
+        "status": "English",
+        "zh": "冬天到了，天气很冷。",
+        "pinyin": "Dōngtiān dào le, tiānqì hěn lěng.",
+        "en": "Winter has arrived, and the weather is very cold.",
+        "playLabel": "Pause car mode"
+      }
+    }
+  },
+  "diffs": {
+    "select": {
+      "mismatch": 24369,
+      "total": 3013524,
+      "pct": 0.8086545851302329
+    },
+    "options": {
+      "mismatch": 35202,
+      "total": 3013524,
+      "pct": 1.168134051694959
+    },
+    "play-default": {
+      "mismatch": 31082,
+      "total": 3013524,
+      "pct": 1.0314170386564034
+    },
+    "play-pause": {
+      "mismatch": 26623,
+      "total": 3013524,
+      "pct": 0.8834507374090932
+    },
+    "play-english": {
+      "mismatch": 26565,
+      "total": 3013524,
+      "pct": 0.881526080429424
+    }
+  }
+}

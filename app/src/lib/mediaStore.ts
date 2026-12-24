@@ -386,6 +386,19 @@ export interface VocabDownloadProgress {
   error?: string | null;
 }
 
+export interface OfflineLibraryProgress {
+  downloaded: number;
+  failed: number;
+  total: number;
+  aborted: boolean;
+  vocabDownloaded: number;
+  vocabFailed: number;
+  vocabTotal: number;
+  storyDownloaded: number;
+  storyFailed: number;
+  storyTotal: number;
+}
+
 /**
  * Downloads standalone word-audio clips for every dictionary entry that has an
  * audio key. Resumable: already cached entries are skipped.
@@ -434,6 +447,119 @@ export async function downloadVocabAudio(
   await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
   opts.onProgress?.({ downloaded, failed, total });
   return { downloaded, failed, total, aborted };
+}
+
+/**
+ * Downloads everything needed for offline mode in one resumable pass: all
+ * vocabulary word clips plus every audio file belonging to the supplied
+ * (official) stories. Community/custom stories must not be passed here.
+ */
+export async function downloadOfflineLibrary(
+  vocabKeys: string[],
+  stories: Story[],
+  opts: {
+    signal?: AbortSignal;
+    concurrency?: number;
+    onProgress?: (p: OfflineLibraryProgress) => void;
+  } = {},
+): Promise<OfflineLibraryProgress> {
+  await initMediaStore();
+  const kinds = new Map<string, 'vocab' | 'story'>();
+  for (const key of vocabKeys) {
+    if (key && !kinds.has(key)) kinds.set(key, 'vocab');
+  }
+  for (const story of stories) {
+    for (const key of storyAudioKeys(story)) {
+      if (key && !kinds.has(key)) kinds.set(key, 'story');
+    }
+  }
+  const entries = Array.from(kinds.entries());
+  const total = entries.length;
+  const vocabTotal = entries.filter(([, kind]) => kind === 'vocab').length;
+  const storyTotal = total - vocabTotal;
+
+  let downloaded = 0;
+  let failed = 0;
+  let vocabDownloaded = 0;
+  let vocabFailed = 0;
+  let storyDownloaded = 0;
+  let storyFailed = 0;
+  let aborted = false;
+
+  const pending: Array<[string, 'vocab' | 'story']> = [];
+  for (const [key, kind] of entries) {
+    if (index.has(key)) {
+      downloaded += 1;
+      if (kind === 'vocab') vocabDownloaded += 1;
+      else storyDownloaded += 1;
+    } else {
+      pending.push([key, kind]);
+    }
+  }
+
+  const snapshot = (): OfflineLibraryProgress => ({
+    downloaded,
+    failed,
+    total,
+    aborted,
+    vocabDownloaded,
+    vocabFailed,
+    vocabTotal,
+    storyDownloaded,
+    storyFailed,
+    storyTotal,
+  });
+
+  // Persisting progress state + media index on every one of ~15k files would
+  // thrash React/IndexedDB; batch UI updates to ~5/second (final always sent).
+  let lastReportAt = 0;
+  let sinceReport = 0;
+  const report = (force = false) => {
+    if (!force) {
+      sinceReport += 1;
+      const now = Date.now();
+      if (sinceReport < 50 && now - lastReportAt < 200) return;
+      lastReportAt = now;
+      sinceReport = 0;
+    }
+    opts.onProgress?.(snapshot());
+  };
+
+  lastReportAt = Date.now();
+  report(true);
+  if (pending.length === 0) return snapshot();
+
+  const concurrency = opts.concurrency ?? 6;
+  let cursor = 0;
+  async function worker() {
+    while (cursor < pending.length) {
+      if (opts.signal?.aborted) {
+        aborted = true;
+        return;
+      }
+      const [key, kind] = pending[cursor++];
+      try {
+        await fetchAndCache(key, { signal: opts.signal });
+        downloaded += 1;
+        if (kind === 'vocab') vocabDownloaded += 1;
+        else storyDownloaded += 1;
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || opts.signal?.aborted) {
+          aborted = true;
+          return;
+        }
+        failed += 1;
+        if (kind === 'vocab') vocabFailed += 1;
+        else storyFailed += 1;
+      }
+      report();
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, pending.length) }, worker),
+  );
+  report(true);
+  return snapshot();
 }
 
 /** Test helper. */

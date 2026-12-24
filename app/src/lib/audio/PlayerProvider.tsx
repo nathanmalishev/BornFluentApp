@@ -39,6 +39,7 @@ const initialSnapshot: EngineSnapshot = {
   index: 0,
   positionMs: 0,
   durationMs: 0,
+  gapRemainingMs: 0,
   rate: 1,
   queueLength: 0,
   ended: false,

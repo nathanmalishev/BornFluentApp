@@ -155,9 +155,21 @@ export function SettingsPage() {
   }
 
   // Offline section state
-  const { offline, catalog, startVocabDownload, cancelVocabDownload, clearOfflineDownloads, setAutoCacheStories } = app;
+  const {
+    offline,
+    catalog,
+    startVocabDownload,
+    cancelVocabDownload,
+    startOfflineDownload,
+    setOfflineMode,
+    clearOfflineDownloads,
+    setAutoCacheStories,
+  } = app;
   const dl = offline.vocabDownload;
+  const ol = offline.offlineLibrary;
   const vocabPercent = dl.total > 0 ? Math.min(100, Math.round((dl.downloaded / dl.total) * 100)) : 0;
+  const offlinePercent =
+    ol.total > 0 ? Math.min(100, Math.round((ol.downloaded / ol.total) * 100)) : 0;
   const cachedStoriesCount = useMemo(
     () => catalog.officialStories.filter((s) => app.isStoryCachedNow(s.id)).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -602,6 +614,100 @@ export function SettingsPage() {
             </p>
           </div>
           <div className="space-y-4 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+            <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
+              <div className="fieldset mb-2">
+                <label htmlFor="offline-mode-input">
+                  <span className="label">
+                    <input
+                      type="checkbox"
+                      id="offline-mode-input"
+                      checked={offline.offlineMode}
+                      disabled={!app.online && !offline.offlineMode}
+                      onChange={(e) => void setOfflineMode(e.target.checked)}
+                      className="toggle toggle-primary"
+                    />
+                    Offline mode
+                  </span>
+                </label>
+              </div>
+              <p className="text-xs leading-relaxed text-base-content/55">
+                Downloads every official story and all vocabulary words to this device, and enables
+                vocabulary mode, the tone guesser, sentence guessing, and the listening game without
+                internet. Community stories and speaking practice still need a connection.
+              </p>
+
+              {(offline.offlineMode ||
+                ol.status !== 'idle' ||
+                ol.total > 0) && (
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <p id="offline-mode-status" className="text-xs text-base-content/65">
+                      {ol.status === 'downloading'
+                        ? `Downloading ${ol.downloaded} of ${ol.total} files…`
+                        : ol.status === 'complete'
+                          ? `Offline ready · ${ol.total} files on device`
+                          : ol.status === 'error'
+                            ? ol.error || `Downloaded ${ol.downloaded} of ${ol.total} files`
+                            : ol.status === 'paused'
+                              ? `Paused · ${ol.downloaded} of ${ol.total} files downloaded`
+                              : 'Offline mode is on'}
+                    </p>
+                    {offline.offlineMode && ol.status === 'complete' ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                        <Icon name="hero-check" className="size-3.5" />
+                        Offline
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={offlinePercent}
+                    className="h-2 w-full overflow-hidden rounded-full bg-base-300/60"
+                  >
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-200"
+                      style={{ width: `${offlinePercent}%` }}
+                    />
+                  </div>
+                  <p id="offline-mode-details" className="text-[0.68rem] leading-relaxed text-base-content/50">
+                    {ol.vocabTotal > 0 ? `${ol.vocabDownloaded}/${ol.vocabTotal} words` : `${dl.downloaded}/${dl.total} words`}
+                    {' · '}
+                    {ol.storyTotal > 0 ? `${ol.storyDownloaded}/${ol.storyTotal} story files` : 'Official stories'}
+                    {' · '}
+                    {cachedStoriesCount}/{catalog.officialStories.length} official stories cached
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {offline.offlineMode && ol.status === 'downloading' ? (
+                      <button
+                        type="button"
+                        id="pause-offline-download-button"
+                        className="btn btn-soft"
+                        onClick={() => cancelVocabDownload()}
+                      >
+                        <Icon name="hero-pause" className="size-4" />
+                        Pause download
+                      </button>
+                    ) : null}
+                    {offline.offlineMode &&
+                    (ol.status === 'paused' || ol.status === 'error' || ol.status === 'idle') ? (
+                      <button
+                        type="button"
+                        id="start-offline-download-button"
+                        className="btn btn-primary"
+                        disabled={!app.online}
+                        onClick={() => void startOfflineDownload()}
+                      >
+                        <Icon name="hero-arrow-down-tray" className="size-4" />
+                        {ol.status === 'paused' ? 'Resume offline download' : 'Retry offline download'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
               <div className="fieldset mb-2">
                 <label htmlFor="auto-cache-stories-input">

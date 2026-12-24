@@ -32,6 +32,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   cacheStory,
   clearMediaCache,
+  downloadOfflineLibrary,
   downloadVocabAudio,
   initMediaStore,
   isStoryCached,
@@ -83,9 +84,25 @@ export interface ListeningMiss {
   lastMissedAt: string;
 }
 
+export interface OfflineLibraryDownload {
+  status: 'idle' | 'downloading' | 'complete' | 'error' | 'paused';
+  downloaded: number;
+  total: number;
+  failed: number;
+  vocabDownloaded: number;
+  vocabTotal: number;
+  storyDownloaded: number;
+  storyTotal: number;
+  updatedAt: string | null;
+  error?: string | null;
+}
+
 export interface OfflineState {
+  /** Device-local offline mode: official stories + all vocab audio downloaded. */
+  offlineMode: boolean;
   autoCacheStories: boolean;
   vocabDownload: VocabDownloadProgress;
+  offlineLibrary: OfflineLibraryDownload;
 }
 
 export interface FlashMessage {
@@ -98,6 +115,7 @@ export interface PersistedState {
   schemaVersion: number;
   sessionToken: string | null;
   user: ApiUser | null;
+  serverRevision: number;
   settings: UserSettings;
   wordProgress: Record<string, WordProgress>;
   storyProgress: Record<string, StoryProgress>;
@@ -116,19 +134,35 @@ const DEFAULT_VOCAB_PROGRESS: VocabDownloadProgress = {
   error: null,
 };
 
+const DEFAULT_OFFLINE_LIBRARY: OfflineLibraryDownload = {
+  status: 'idle',
+  downloaded: 0,
+  total: 0,
+  failed: 0,
+  vocabDownloaded: 0,
+  vocabTotal: 0,
+  storyDownloaded: 0,
+  storyTotal: 0,
+  updatedAt: null,
+  error: null,
+};
+
 function defaultState(): PersistedState {
   return {
     schemaVersion: 1,
     sessionToken: null,
     user: null,
+    serverRevision: 0,
     settings: DEFAULT_SETTINGS,
     wordProgress: {},
     storyProgress: {},
     categories: [],
     listeningMisses: {},
     offline: {
+      offlineMode: false,
       autoCacheStories: true,
       vocabDownload: { ...DEFAULT_VOCAB_PROGRESS },
+      offlineLibrary: { ...DEFAULT_OFFLINE_LIBRARY },
     },
   };
 }
@@ -139,14 +173,20 @@ function loadPersisted(raw: any): PersistedState {
   return {
     ...base,
     ...raw,
+    serverRevision: typeof raw.serverRevision === 'number' ? raw.serverRevision : 0,
     settings: normalizeSettings(raw.settings || {}),
     wordProgress: raw.wordProgress || {},
     storyProgress: raw.storyProgress || {},
     categories: Array.isArray(raw.categories) ? raw.categories : [],
     listeningMisses: raw.listeningMisses || {},
     offline: {
+      offlineMode: raw.offline?.offlineMode === true,
       autoCacheStories: raw.offline?.autoCacheStories !== false,
       vocabDownload: { ...DEFAULT_VOCAB_PROGRESS, ...(raw.offline?.vocabDownload || {}) },
+      offlineLibrary: {
+        ...DEFAULT_OFFLINE_LIBRARY,
+        ...(raw.offline?.offlineLibrary || {}),
+      },
     },
   };
 }
@@ -275,6 +315,8 @@ export interface AppContextValue {
   markStoryListened: (storyId: number) => void;
   startVocabDownload: (opts?: { keys?: string[] }) => Promise<void>;
   cancelVocabDownload: () => void;
+  startOfflineDownload: () => Promise<void>;
+  setOfflineMode: (enabled: boolean) => Promise<void>;
   clearOfflineDownloads: () => Promise<void>;
   setAutoCacheStories: (value: boolean) => void;
   resolveKey: (key: string) => ReturnType<typeof resolveMedia>;
@@ -302,6 +344,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const catalogRef = useRef<CatalogIndex | null>(null);
   const dictionaryRef = useRef<DictionaryIndex | null>(null);
   const vocabAbortRef = useRef<AbortController | null>(null);
+  const resumeOfflineRef = useRef(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashSeq = useRef(0);
   const bootedRef = useRef(false);
@@ -365,15 +408,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDictionary(dictIdx);
         let loaded = loadPersisted(saved);
         // A previous download interrupted by app exit becomes paused.
-        if (loaded.offline.vocabDownload.status === 'downloading') {
+        const interruptedOfflineLibrary =
+          loaded.offline.offlineLibrary.status === 'downloading';
+        if (
+          loaded.offline.vocabDownload.status === 'downloading' ||
+          interruptedOfflineLibrary
+        ) {
           loaded = {
             ...loaded,
             offline: {
               ...loaded.offline,
-              vocabDownload: { ...loaded.offline.vocabDownload, status: 'paused' },
+              vocabDownload: {
+                ...loaded.offline.vocabDownload,
+                status:
+                  loaded.offline.vocabDownload.status === 'downloading'
+                    ? 'paused'
+                    : loaded.offline.vocabDownload.status,
+              },
+              offlineLibrary: {
+                ...loaded.offline.offlineLibrary,
+                status: interruptedOfflineLibrary
+                  ? 'paused'
+                  : loaded.offline.offlineLibrary.status,
+              },
             },
           };
         }
+        resumeOfflineRef.current =
+          loaded.offline.offlineMode &&
+          (interruptedOfflineLibrary ||
+            loaded.offline.offlineLibrary.status === 'paused');
         stateRef.current = loaded;
         setState(loaded);
         applyTheme(loaded.settings.theme);
@@ -403,7 +467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
         // Optional background session validation + sync + screenshot auto-login.
         void (async () => {
-          if (loaded.sessionToken) {
+          if (loaded.sessionToken && !loaded.offline.offlineMode) {
             try {
               await refreshUserInternal();
               await hydrateFromServer();
@@ -496,6 +560,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           next.settings = normalizeSettings(me.settings as any);
         }
         if (sync) {
+          next.serverRevision =
+            typeof sync.revision === 'number' ? sync.revision : next.serverRevision;
           const remoteWords = serverWordProgressToLocal(sync.wordProgress);
           next.wordProgress = { ...remoteWords, ...next.wordProgress };
           const remoteStories = serverStoryProgressToLocal(sync.storyProgress);
@@ -531,7 +597,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const buildSyncPayload = (s: PersistedState) => ({
-    baseRevision: 0,
+    baseRevision: s.serverRevision ?? 0,
     settings: s.settings,
     wordProgress: Object.values(s.wordProgress).map((p) => ({
       dictionaryEntryId: p.dictionaryEntryId,
@@ -566,16 +632,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       syncTimerRef.current = null;
       const s = stateRef.current;
       if (!s.sessionToken || !s.user) return;
+      if (s.offline.offlineMode) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      void api.postSync(buildSyncPayload(s)).catch(() => undefined);
+      void api
+        .postSync(buildSyncPayload(s))
+        .then((res) => {
+          if (typeof res?.revision === 'number') {
+            mutate((current) => ({
+              ...current,
+              serverRevision: Math.max(current.serverRevision || 0, res.revision),
+            }));
+          }
+        })
+        .catch(() => undefined);
     }, 600);
-  }, []);
+  }, [mutate]);
 
   const syncNow = useCallback(async () => {
     const s = stateRef.current;
     if (!s.sessionToken || !s.user) return;
-    await api.postSync(buildSyncPayload(s));
-  }, []);
+    const res = await api.postSync(buildSyncPayload(s));
+    if (typeof res?.revision === 'number') {
+      mutate((current) => ({
+        ...current,
+        serverRevision: Math.max(current.serverRevision || 0, res.revision),
+      }));
+    }
+  }, [mutate]);
 
   // -------------------------------------------------------------------------
   // Auth
@@ -1083,10 +1166,197 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
 
+  const startOfflineDownload = useCallback(async () => {
+    const dict = dictionaryRef.current;
+    const cat = catalogRef.current;
+    if (!dict || !cat) return;
+    if (vocabAbortRef.current) return;
+    const vocabKeys = dict.entries.map((e) => e.audioKey).filter((k): k is string => !!k);
+    // Official stories only — community/custom stories require the network.
+    const officialStories = cat.officialStories.filter((story) => story.source !== 'community');
+    const controller = new AbortController();
+    vocabAbortRef.current = controller;
+    const started = new Date().toISOString();
+    mutate((s) => ({
+      ...s,
+      offline: {
+        ...s.offline,
+        vocabDownload: {
+          status: 'downloading',
+          downloaded: s.offline.vocabDownload.downloaded,
+          total: vocabKeys.length,
+          failed: 0,
+          updatedAt: started,
+          error: null,
+        },
+        offlineLibrary: {
+          ...s.offline.offlineLibrary,
+          status: 'downloading',
+          downloaded: 0,
+          total: 0,
+          failed: 0,
+          updatedAt: started,
+          error: null,
+        },
+      },
+    }));
+    try {
+      const result = await downloadOfflineLibrary(vocabKeys, officialStories, {
+        signal: controller.signal,
+        onProgress: (p) => {
+          setMediaVersion((v) => v + 1);
+          const now = new Date().toISOString();
+          mutate((s) => ({
+            ...s,
+            offline: {
+              ...s.offline,
+              vocabDownload: {
+                ...s.offline.vocabDownload,
+                status: s.offline.vocabDownload.status === 'downloading' ? 'downloading' : s.offline.vocabDownload.status,
+                downloaded: p.vocabDownloaded,
+                total: p.vocabTotal,
+                failed: p.vocabFailed,
+                updatedAt: now,
+              },
+              offlineLibrary: {
+                ...s.offline.offlineLibrary,
+                status: s.offline.offlineLibrary.status === 'downloading' ? 'downloading' : s.offline.offlineLibrary.status,
+                downloaded: p.downloaded,
+                total: p.total,
+                failed: p.failed,
+                vocabDownloaded: p.vocabDownloaded,
+                vocabTotal: p.vocabTotal,
+                storyDownloaded: p.storyDownloaded,
+                storyTotal: p.storyTotal,
+                updatedAt: now,
+                error: null,
+              },
+            },
+          }));
+        },
+      });
+      vocabAbortRef.current = null;
+      setMediaVersion((v) => v + 1);
+      const now = new Date().toISOString();
+      const partialFailure = result.failed > 0 && result.downloaded < result.total;
+      const libraryStatus = result.aborted
+        ? 'paused'
+        : partialFailure
+          ? 'error'
+          : 'complete';
+      const vocabComplete = result.vocabFailed === 0 && result.vocabDownloaded >= result.vocabTotal;
+      mutate((s) => ({
+        ...s,
+        offline: {
+          ...s.offline,
+          vocabDownload: {
+            ...s.offline.vocabDownload,
+            status: result.aborted
+              ? 'paused'
+              : vocabComplete
+                ? 'complete'
+                : result.vocabFailed > 0 && result.vocabDownloaded === 0
+                  ? 'error'
+                  : 'complete',
+            downloaded: result.vocabDownloaded,
+            failed: result.vocabFailed,
+            total: result.vocabTotal,
+            updatedAt: now,
+            error:
+              result.vocabFailed > 0 && result.vocabDownloaded === 0
+                ? 'Download failed'
+                : null,
+          },
+          offlineLibrary: {
+            ...s.offline.offlineLibrary,
+            status: libraryStatus,
+            downloaded: result.downloaded,
+            total: result.total,
+            failed: result.failed,
+            vocabDownloaded: result.vocabDownloaded,
+            vocabTotal: result.vocabTotal,
+            storyDownloaded: result.storyDownloaded,
+            storyTotal: result.storyTotal,
+            updatedAt: now,
+            error:
+              !result.aborted && partialFailure
+                ? `${result.failed} ${result.failed === 1 ? 'file' : 'files'} failed to download. Please try again.`
+                : null,
+          },
+        },
+      }));
+    } catch (err: any) {
+      vocabAbortRef.current = null;
+      const now = new Date().toISOString();
+      mutate((s) => ({
+        ...s,
+        offline: {
+          ...s.offline,
+          vocabDownload: {
+            ...s.offline.vocabDownload,
+            status: 'error',
+            error: err?.message || 'Download failed',
+            updatedAt: now,
+          },
+          offlineLibrary: {
+            ...s.offline.offlineLibrary,
+            status: 'error',
+            error: err?.message || 'Download failed',
+            updatedAt: now,
+          },
+        },
+      }));
+    }
+  }, [mutate]);
+
+  const setOfflineMode = useCallback(
+    async (enabled: boolean) => {
+      mutate((s) => ({
+        ...s,
+        offline: {
+          ...s.offline,
+          offlineMode: enabled,
+          offlineLibrary: enabled
+            ? s.offline.offlineLibrary
+            : {
+                ...s.offline.offlineLibrary,
+                status:
+                  s.offline.offlineLibrary.status === 'downloading'
+                    ? 'paused'
+                    : s.offline.offlineLibrary.status,
+              },
+          vocabDownload: enabled
+            ? s.offline.vocabDownload
+            : {
+                ...s.offline.vocabDownload,
+                status:
+                  s.offline.vocabDownload.status === 'downloading'
+                    ? 'paused'
+                    : s.offline.vocabDownload.status,
+              },
+        },
+      }));
+      if (enabled) {
+        await startOfflineDownload();
+      } else {
+        vocabAbortRef.current?.abort();
+        vocabAbortRef.current = null;
+      }
+    },
+    [mutate, startOfflineDownload],
+  );
+
   const cancelVocabDownload = useCallback(() => {
     vocabAbortRef.current?.abort();
     vocabAbortRef.current = null;
   }, []);
+
+  useEffect(() => {
+    if (!booted || !resumeOfflineRef.current) return;
+    if (!online) return;
+    resumeOfflineRef.current = false;
+    void startOfflineDownload();
+  }, [booted, online, startOfflineDownload]);
 
   const clearOfflineDownloads = useCallback(async () => {
     vocabAbortRef.current?.abort();
@@ -1097,7 +1367,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...s,
       offline: {
         ...s.offline,
+        offlineMode: false,
         vocabDownload: { ...DEFAULT_VOCAB_PROGRESS },
+        offlineLibrary: { ...DEFAULT_OFFLINE_LIBRARY },
       },
     }));
   }, [mutate]);
@@ -1180,6 +1452,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markStoryListened,
       startVocabDownload,
       cancelVocabDownload,
+      startOfflineDownload,
+      setOfflineMode,
       clearOfflineDownloads,
       setAutoCacheStories,
       resolveKey,
@@ -1225,6 +1499,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     markStoryListened,
     startVocabDownload,
     cancelVocabDownload,
+    startOfflineDownload,
+    setOfflineMode,
     clearOfflineDownloads,
     setAutoCacheStories,
     resolveKey,

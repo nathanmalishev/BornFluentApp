@@ -10,6 +10,7 @@ import {
   availableCounts,
   availableListeningCounts,
   defaultLimit,
+  gradeListening,
   listListeningFocusSentenceIds,
   listListeningRounds,
   listRounds,
@@ -469,5 +470,29 @@ describe("bundled catalog sanity", () => {
     });
     expect(focused[0].sentence.id).toBe(focusId);
     expect(new Set(focused.map((round) => round.sentence.id)).size).toBe(10);
+  });
+});
+
+describe("offline listening grader", () => {
+  const sentence = {
+    zhText: "我喜欢学习。",
+    pinyin: "wǒ xǐhuan xuéxí.",
+    enText: "I like to study.",
+  };
+
+  it("scores exact Chinese 100, pinyin 85, and English 82", () => {
+    expect(gradeListening(sentence, "我喜欢学习。")).toEqual({ score: 100, passed: true });
+    expect(gradeListening(sentence, "我喜欢学习")).toEqual({ score: 100, passed: true });
+    expect(gradeListening(sentence, "wo xihuan xuexi")).toEqual({ score: 85, passed: true });
+    expect(gradeListening(sentence, "I like to study.")).toEqual({ score: 82, passed: true });
+    expect(gradeListening(sentence, "I like study")).toEqual({ score: 82, passed: true });
+  });
+
+  it("scores partial answers below passing and handles unrelated answers", () => {
+    const partial = gradeListening(sentence, "我喜欢");
+    expect(partial.score).toBeGreaterThan(0);
+    expect(partial.score).toBeLessThan(PASSING_SCORE);
+    expect(partial.passed).toBe(false);
+    expect(gradeListening(sentence, "完全不对")).toEqual({ score: 0, passed: false });
   });
 });

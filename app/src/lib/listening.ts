@@ -124,6 +124,162 @@ export const POOL_LIMIT = 200;
 export const PASSING_SCORE = 80;
 export const HSK_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
+// ---------------------------------------------------------------------------
+// Offline listening grader (port of api-mock/src/grading.mjs)
+// ---------------------------------------------------------------------------
+
+const MAX_SCORE_WITHOUT_EXACT = 79;
+
+const ENGLISH_STOPWORDS = new Set([
+  'a', 'an', 'the', 'is', 'are', 'am', 'was', 'were', 'be', 'been', 'being',
+  'to', 'of', 'in', 'on', 'at', 'for', 'with', 'and', 'or', 'but', 'i',
+  'you', 'he', 'she', 'it', 'we', 'they', 'my', 'your', 'his', 'her', 'its',
+  'our', 'their', 'this', 'that', 'these', 'those', 'do', 'does', 'did',
+  'have', 'has', 'had', 'will', 'would', 'can', 'could', 'should', 'may',
+  'might', 'not', 'no', 'yes', 'me', 'him', 'them', 'us', 'as', 'by', 'from',
+  'there', 'here', 'so', 'if', 'then', 'than', 'too', 'very',
+]);
+
+function stripChinesePunctuation(value: string): string {
+  return value.replace(/[\p{P}\p{S}\s]/gu, '');
+}
+
+function normalizePinyin(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[0-9]/g, '')
+    .replace(/[^a-z]/g, '');
+}
+
+function normalizeEnglishText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function englishWords(value: string): string[] {
+  return value.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) || [];
+}
+
+function hanCharacters(value: string): string[] {
+  return value.match(/\p{Script=Han}/gu) || [];
+}
+
+function tokenMultiset(tokens: string[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const token of tokens) {
+    map.set(token, (map.get(token) || 0) + 1);
+  }
+  return map;
+}
+
+function similarityScore(referenceTokens: string[], answerTokens: string[]): number {
+  if (referenceTokens.length === 0 || answerTokens.length === 0) return 0;
+  const reference = tokenMultiset(referenceTokens);
+  const answer = tokenMultiset(answerTokens);
+  let overlap = 0;
+  for (const [token, count] of answer) {
+    const referenceCount = reference.get(token) || 0;
+    if (referenceCount > 0) overlap += Math.min(count, referenceCount);
+  }
+  if (overlap === 0) return 0;
+  const denominator = Math.max(referenceTokens.length, answerTokens.length);
+  const similarity = overlap / denominator;
+  return Math.max(
+    0,
+    Math.min(MAX_SCORE_WITHOUT_EXACT, Math.round(MAX_SCORE_WITHOUT_EXACT * similarity)),
+  );
+}
+
+export interface GradableSentence {
+  zhText: string;
+  pinyin: string;
+  enText: string;
+}
+
+/**
+ * Grades a listening answer locally, mirroring `POST /api/v1/listening/grade`
+ * (exact Chinese 100, pinyin 85, exact English 82, otherwise token overlap
+ * capped at 79). Used when offline mode is enabled so the listening game
+ * works without a network connection.
+ */
+export function gradeListening(
+  sentence: GradableSentence,
+  rawAnswer: string,
+): { score: number; passed: boolean } {
+  const answer = rawAnswer.replace(/[\p{Cc}]+/gu, ' ').trim();
+  const zhText = typeof sentence.zhText === 'string' ? sentence.zhText : '';
+  const pinyinText = typeof sentence.pinyin === 'string' ? sentence.pinyin : '';
+  const enText = typeof sentence.enText === 'string' ? sentence.enText : '';
+
+  const normalizedChineseAnswer = stripChinesePunctuation(answer);
+  const normalizedChineseReference = stripChinesePunctuation(zhText);
+  if (
+    normalizedChineseAnswer.length > 0 &&
+    normalizedChineseReference.length > 0 &&
+    normalizedChineseAnswer === normalizedChineseReference
+  ) {
+    return { score: 100, passed: true };
+  }
+
+  const normalizedPinyinAnswer = normalizePinyin(answer);
+  const normalizedPinyinReference = normalizePinyin(pinyinText);
+  if (
+    normalizedPinyinAnswer.length > 0 &&
+    normalizedPinyinReference.length > 0 &&
+    normalizedPinyinAnswer === normalizedPinyinReference
+  ) {
+    return { score: 85, passed: true };
+  }
+
+  const normalizedEnglishAnswer = normalizeEnglishText(answer);
+  const normalizedEnglishReference = normalizeEnglishText(enText);
+  if (
+    normalizedEnglishAnswer.length > 0 &&
+    normalizedEnglishReference.length > 0 &&
+    normalizedEnglishAnswer === normalizedEnglishReference
+  ) {
+    return { score: 82, passed: true };
+  }
+
+  const referenceEnglishWords = englishWords(enText);
+  const significantReferenceWords = [
+    ...new Set(referenceEnglishWords.filter((word) => !ENGLISH_STOPWORDS.has(word))),
+  ];
+  const answerEnglishWords = new Set(englishWords(answer));
+  if (
+    significantReferenceWords.length > 0 &&
+    significantReferenceWords.every((word) => answerEnglishWords.has(word))
+  ) {
+    return { score: 82, passed: true };
+  }
+
+  const referenceTokens = [
+    ...hanCharacters(zhText),
+    ...pinyinText
+      .split(/[\s\p{P}\p{S}]+/u)
+      .map((part) => normalizePinyin(part))
+      .filter(Boolean),
+    ...referenceEnglishWords,
+  ];
+  const answerTokens = [
+    ...hanCharacters(answer),
+    ...englishWords(answer),
+    ...(normalizePinyin(answer) &&
+    hanCharacters(answer).length === 0 &&
+    englishWords(answer).length === 0
+      ? [normalizePinyin(answer)]
+      : []),
+  ];
+
+  const score = similarityScore(referenceTokens, answerTokens);
+  return { score, passed: score >= PASSING_SCORE };
+}
+
 export interface ListeningRound {
   questionKey: string;
   sentence: Sentence;

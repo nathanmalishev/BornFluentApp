@@ -787,12 +787,22 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     private func currentSnapshot() -> QueueSnapshot {
         let duration = currentDurationMs()
         let position = currentPositionMs()
+        var gapRemaining = 0.0
+        if gapActive {
+            if playIntent, let started = gapStartTime {
+                let elapsedMs = max(0, Date().timeIntervalSince(started) * 1000.0)
+                gapRemaining = max(0, gapRemainingMs - elapsedMs)
+            } else {
+                gapRemaining = max(0, gapRemainingMs)
+            }
+        }
         return QueueSnapshot(
             playing: playIntent && !ended,
             buffering: buffering,
             index: index,
             positionMs: position,
             durationMs: duration,
+            gapRemainingMs: gapRemaining,
             rate: rate,
             queueLength: entries.count,
             ended: ended

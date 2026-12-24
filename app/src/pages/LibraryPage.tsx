@@ -56,6 +56,7 @@ export function LibraryPage() {
     storyProgress,
     wordProgress,
     pushFlash,
+    offline,
   } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -66,6 +67,12 @@ export function LibraryPage() {
   // Best-effort community data; offline/failures fall back to local content.
   useEffect(() => {
     let cancelled = false;
+    if (offline.offlineMode) {
+      // Community stories are never downloaded in offline mode.
+      setCommunityEntries([]);
+      setCommunityLevels([]);
+      return;
+    }
     (async () => {
       try {
         const res = await api.communityStories();
@@ -98,12 +105,13 @@ export function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [pushFlash]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pushFlash, offline.offlineMode]);
 
   // Published custom requests authored by the signed-in user (best effort).
   useEffect(() => {
     let cancelled = false;
-    if (!signedIn) {
+    if (!signedIn || offline.offlineMode) {
       setMyPublishedStoryIds(new Set());
       return;
     }
@@ -126,7 +134,7 @@ export function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, user?.id]);
+  }, [signedIn, user?.id, offline.offlineMode]);
 
   // ---- URL state ---------------------------------------------------------
   const q = normalizeQuery(searchParams.get('q'));

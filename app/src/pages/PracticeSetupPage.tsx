@@ -39,7 +39,7 @@ function levelButtonClass(active: boolean): string {
 }
 
 export function PracticeSetupPage() {
-  const { catalog, dictionary, settings } = useApp();
+  const { catalog, dictionary, settings, offline, online } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const mode = parseMode(searchParams.get('mode'));
@@ -114,6 +114,16 @@ export function PracticeSetupPage() {
             Practice
           </Link>
         </header>
+
+        {(offline.offlineMode || !online) && (
+          <div
+            id="practice-setup-offline-notice"
+            className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+          >
+            Speaking practice needs an internet connection. In offline mode you can still browse
+            words and sentences and play the model audio.
+          </div>
+        )}
 
         <PracticeMicSetup />
 

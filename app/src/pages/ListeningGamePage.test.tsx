@@ -282,6 +282,52 @@ describe('ListeningGamePage', () => {
     expect(calls).toBe(2);
   });
 
+  it('grades answers locally in offline mode without calling the API', async () => {
+    const catalog = makeListeningCatalog();
+    let gradeCalls = 0;
+    await renderListening({
+      route: '/vocab/listen?level=1&seed=42&q=0',
+      signedIn: true,
+      catalog,
+      state: {
+        offline: {
+          offlineMode: true,
+          autoCacheStories: true,
+          vocabDownload: {
+            status: 'complete',
+            downloaded: 24,
+            total: 24,
+            failed: 0,
+            updatedAt: null,
+          },
+        },
+      },
+      api: listeningApi({
+        grade: () => {
+          gradeCalls += 1;
+          return { score: 10, passed: false };
+        },
+      }),
+    });
+    await waitFor(() => {
+      expect(document.getElementById('listening-question')).toBeInTheDocument();
+    });
+    const zhText = document
+      .getElementById('listening-question')!
+      .getAttribute('data-audio-text')!;
+    fireEvent.change(document.getElementById('listen-answer-input')!, {
+      target: { value: zhText },
+    });
+    fireEvent.submit(document.getElementById('listen-answer-form')!);
+
+    await waitFor(() => {
+      expect(document.getElementById('listen-result')).toBeInTheDocument();
+    });
+    expect(document.getElementById('listen-result')).toHaveAttribute('data-passed', 'true');
+    expect(document.getElementById('listen-score')).toHaveTextContent('100 / 100');
+    expect(gradeCalls).toBe(0);
+  });
+
   it('shows the URL-restorable summary and restarts a game', async () => {
     const catalog = makeListeningCatalog();
     await renderListening({

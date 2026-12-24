@@ -974,6 +974,15 @@ public class AudioPlaybackService extends Service {
         snap.index = state.getIndex();
         snap.durationMs = duration;
         snap.positionMs = currentRelativePositionMs(entry, duration);
+        if (gapActive) {
+            if (playingIntent && gapEndUptimeMs > 0) {
+                snap.gapRemainingMs = Math.max(0, gapEndUptimeMs - SystemClock.uptimeMillis());
+            } else {
+                snap.gapRemainingMs = Math.max(0, gapRemainingMs);
+            }
+        } else {
+            snap.gapRemainingMs = 0;
+        }
         snap.rate = state.getRate();
         snap.queueLength = state.size();
         snap.ended = state.isEnded();

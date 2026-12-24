@@ -218,6 +218,8 @@ export function CarModePage() {
   );
   const [seekRequest, setSeekRequest] = useState(0);
   const [urlReady, setUrlReady] = useState<boolean>(initial.step !== 'play');
+  const [gapDeadline, setGapDeadline] = useState<number | null>(null);
+  const [gapTick, setGapTick] = useState<number>(() => Date.now());
 
   // Refs for playback orchestration.
   const hydratedRef = useRef(false);
@@ -526,6 +528,25 @@ export function CarModePage() {
       setPlaying(snapshot.playing);
     }
   }, [step, finished, entries, snapshot.playing, snapshot.ended]);
+
+  // Shadow / English / repeat pause countdown (mirrors #car-shadow-status).
+  const gapRemainingSnapshot = snapshot.gapRemainingMs ?? 0;
+  const gapActive = step === 'play' && !finished && snapshot.playing && gapRemainingSnapshot > 0;
+
+  useEffect(() => {
+    if (!gapActive) {
+      setGapDeadline(null);
+      return;
+    }
+    setGapDeadline(Date.now() + gapRemainingSnapshot);
+    setGapTick(Date.now());
+  }, [gapActive, snapshot.index, gapRemainingSnapshot]);
+
+  useEffect(() => {
+    if (!gapActive) return;
+    const id = window.setInterval(() => setGapTick(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [gapActive]);
 
   // Persist checkpoint + progress position periodically.
   useEffect(() => {
@@ -861,7 +882,14 @@ export function CarModePage() {
   const title =
     step === 'select' ? 'Select stories' : step === 'options' ? 'Set up playback' : 'Now playing';
 
-  const shadowStatus = currentMeta?.kind === 'en' ? 'English' : null;
+  const gapRemainingUi =
+    gapActive && gapDeadline != null ? Math.max(0, gapDeadline - gapTick) : 0;
+  const shadowStatus =
+    gapActive && gapRemainingUi > 0
+      ? `Pause · ${Math.max(1, Math.ceil(gapRemainingUi / 1000))}s`
+      : playing && currentMeta?.kind === 'en'
+        ? 'English'
+        : null;
   const mediaTitle = currentStory ? currentStory.titleEn || currentStory.titleZh || 'Car mode' : 'Car mode';
   const mediaArtist = chapterAlbumTitle(currentChapter, chapterIndex, Math.max(chapterCount, 1));
 

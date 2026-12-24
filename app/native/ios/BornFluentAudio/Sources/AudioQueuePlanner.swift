@@ -44,6 +44,7 @@ public struct QueueSnapshot: Equatable {
     public let index: Int
     public let positionMs: Double
     public let durationMs: Double
+    public let gapRemainingMs: Double
     public let rate: Double
     public let queueLength: Int
     public let ended: Bool
@@ -54,6 +55,7 @@ public struct QueueSnapshot: Equatable {
         index: Int,
         positionMs: Double,
         durationMs: Double,
+        gapRemainingMs: Double = 0,
         rate: Double,
         queueLength: Int,
         ended: Bool
@@ -63,6 +65,7 @@ public struct QueueSnapshot: Equatable {
         self.index = index
         self.positionMs = positionMs
         self.durationMs = durationMs
+        self.gapRemainingMs = gapRemainingMs
         self.rate = rate
         self.queueLength = queueLength
         self.ended = ended
@@ -75,6 +78,7 @@ public struct QueueSnapshot: Equatable {
             "index": index,
             "positionMs": positionMs,
             "durationMs": durationMs,
+            "gapRemainingMs": gapRemainingMs,
             "rate": rate,
             "queueLength": queueLength,
             "ended": ended

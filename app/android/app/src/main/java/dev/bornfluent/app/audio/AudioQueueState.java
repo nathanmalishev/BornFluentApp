@@ -55,6 +55,7 @@ public class AudioQueueState {
         public int index;
         public long positionMs;
         public long durationMs;
+        public long gapRemainingMs;
         public double rate;
         public int queueLength;
         public boolean ended;

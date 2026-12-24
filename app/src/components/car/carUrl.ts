@@ -26,7 +26,7 @@ export interface CarOptionsState {
   /** English mode (reference `shadow_enabled`). */
   shadowEnabled: boolean;
   shadowMode: boolean;
-  /** Pause after the English narration in English mode. */
+  /** Pause after the Chinese sentence before English playback (English mode). */
   englishPauseSeconds: number;
   englishPauseCustom: boolean;
   /** Pause after each sentence in Shadow mode. */

@@ -28,7 +28,7 @@ function filterPillClass(active: boolean): string {
 }
 
 export function CommunityPage() {
-  const { signedIn, pushFlash } = useApp();
+  const { signedIn, pushFlash, offline } = useApp();
   const [stories, setStories] = useState<CommunityStory[]>([]);
   const [liked, setLiked] = useState<CommunityStory[]>([]);
   const [levels, setLevels] = useState<number[]>([]);
@@ -38,6 +38,16 @@ export function CommunityPage() {
   const pendingUpvotes = useRef<Set<number>>(new Set());
 
   const load = useCallback(async () => {
+    if (offline.offlineMode) {
+      setStories([]);
+      setLiked([]);
+      setLevels([]);
+      setError(
+        'Community stories need an internet connection and are not downloaded in offline mode.',
+      );
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -70,7 +80,7 @@ export function CommunityPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [offline.offlineMode]);
 
   useEffect(() => {
     void load();

@@ -106,7 +106,7 @@ describe('car queue builder', () => {
     expect(buildCarQueue([story], baseOptions)).toHaveLength(0);
   });
 
-  it('English mode inserts the English clip with an English pause then Chinese replay', () => {
+  it('English mode pauses after Chinese before the English clip, then replays Chinese', () => {
     const story = testStories[0];
     const drafts = buildCarQueue([story], {
       ...baseOptions,
@@ -115,15 +115,16 @@ describe('car queue builder', () => {
       shadowPauseSeconds: 8,
     });
 
-    // 3 sentences, each: zh, en(+gap), zh replay.
+    // 3 sentences, each: zh(+gap), en, zh replay.
     expect(drafts).toHaveLength(9);
     const firstSentence = drafts.slice(0, 3);
     const sentence = story.chapters[0].sentences[0];
 
     expect(firstSentence.map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh']);
     expect(firstSentence[0].mediaKey).toBe(sentence.audioKey);
+    expect(firstSentence[0].gapAfterMs).toBe(5000);
     expect(firstSentence[1].mediaKey).toBe(sentence.englishAudioKey);
-    expect(firstSentence[1].gapAfterMs).toBe(5000);
+    expect(firstSentence[1].gapAfterMs).toBeUndefined();
     expect(firstSentence[2].meta.repeatIndex).toBe(1);
     expect(firstSentence[2].gapAfterMs).toBeUndefined();
     expect(new Set(firstSentence.map((d) => d.id)).size).toBe(3);
@@ -137,10 +138,13 @@ describe('car queue builder', () => {
       ...baseOptions,
       shadowEnabled: true,
     });
-    // Sentence 1: zh, zh replay (no EN). Sentence 2: zh, en, zh.
+    // Sentence 1: zh(+gap), zh replay (no EN). Sentence 2: zh(+gap), en, zh.
     expect(drafts).toHaveLength(5);
     expect(drafts.slice(0, 2).map((d) => d.meta.kind)).toEqual(['zh', 'zh']);
+    expect(drafts[0].gapAfterMs).toBe(3000);
+    expect(drafts[1].gapAfterMs).toBeUndefined();
     expect(drafts.slice(2).map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh']);
+    expect(drafts[2].gapAfterMs).toBe(3000);
   });
 
   it('Shadow mode adds a shadow pause after each sentence', () => {
@@ -178,7 +182,7 @@ describe('car queue builder', () => {
     expect(shadowDrafts[1].gapAfterMs).toBe(6500);
   });
 
-  it('English mode + Shadow mode pauses around the English segment', () => {
+  it('English mode + Shadow mode pauses before English and after the Chinese replay', () => {
     const drafts = buildCarQueue([testStories[1]], {
       ...baseOptions,
       shadowEnabled: true,
@@ -190,10 +194,28 @@ describe('car queue builder', () => {
     expect(drafts).toHaveLength(6);
     const first = drafts.slice(0, 3);
     expect(first.map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh']);
-    expect(first[0].gapAfterMs).toBeUndefined();
     // English pause and shadow pause are independent values.
-    expect(first[1].gapAfterMs).toBe(2000);
+    expect(first[0].gapAfterMs).toBe(2000);
+    expect(first[1].gapAfterMs).toBeUndefined();
     expect(first[2].gapAfterMs).toBe(5000);
+  });
+
+  it('English mode + Repeat sentence without Shadow mode repeats immediately after the replay', () => {
+    const drafts = buildCarQueue([testStories[1]], {
+      ...baseOptions,
+      shadowEnabled: true,
+      shadowMode: false,
+      englishPauseSeconds: 2,
+      repeatSentence: true,
+      repeatPauseSeconds: 7,
+    });
+    const first = drafts.slice(0, 4);
+    expect(first.map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh', 'zh']);
+    expect(first.map((d) => d.meta.repeatIndex)).toEqual([0, 0, 1, 2]);
+    expect(first[0].gapAfterMs).toBe(2000);
+    expect(first[1].gapAfterMs).toBeUndefined();
+    expect(first[2].gapAfterMs).toBeUndefined();
+    expect(first[3].gapAfterMs).toBe(7000);
   });
 
   it('English mode + Shadow mode + Repeat sentence sequences all entries', () => {
@@ -211,7 +233,8 @@ describe('car queue builder', () => {
     const first = drafts.slice(0, 4);
     expect(first.map((d) => d.meta.kind)).toEqual(['zh', 'en', 'zh', 'zh']);
     expect(first.map((d) => d.meta.repeatIndex)).toEqual([0, 0, 1, 2]);
-    expect(first[1].gapAfterMs).toBe(2000);
+    expect(first[0].gapAfterMs).toBe(2000);
+    expect(first[1].gapAfterMs).toBeUndefined();
     expect(first[2].gapAfterMs).toBe(5000);
     expect(first[3].gapAfterMs).toBe(7000);
     expect(new Set(first.map((d) => d.id)).size).toBe(4);

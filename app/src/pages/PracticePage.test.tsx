@@ -484,6 +484,39 @@ describe('PracticePage', () => {
     expect(document.getElementById('practice-result')).not.toBeInTheDocument();
   });
 
+  it('explains that speaking practice is unavailable in offline mode', async () => {
+    await renderApp({
+      route: '/practice?mode=words&level=1&id=1',
+      signedIn: true,
+      state: {
+        offline: {
+          offlineMode: true,
+          autoCacheStories: true,
+          vocabDownload: {
+            status: 'complete',
+            downloaded: 24,
+            total: 24,
+            failed: 0,
+            updatedAt: null,
+          },
+        },
+      },
+      api: makeApi({ enabled: true }),
+    });
+
+    expect(document.getElementById('practice-offline-notice')).toHaveTextContent(
+      'Speaking practice needs an internet connection',
+    );
+    expect(document.getElementById('practice-disabled-notice')).not.toBeInTheDocument();
+    expect(document.getElementById('practice-page')).toHaveAttribute(
+      'data-assessment-enabled',
+      'false',
+    );
+    expect(document.getElementById('practice-word-hanzi')).toHaveTextContent('你');
+    expect(document.getElementById('practice-listen-button')).toBeInTheDocument();
+    expect(document.getElementById('practice-record-button')).toBeDisabled();
+  });
+
   it('canonicalizes invalid URL params to the first HSK 1 word', async () => {
     await renderApp({
       route: '/practice?mode=bogus&level=99&id=999&attempt=999&details=true',

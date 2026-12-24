@@ -62,8 +62,9 @@ function attemptMatchesItem(
 }
 
 export function PracticePage() {
-  const { catalog, dictionary, settings } = useApp();
+  const { catalog, dictionary, settings, offline, online } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
+  const offlineSpeakingUnavailable = offline.offlineMode || !online;
 
   const [assessmentEnabled, setAssessmentEnabled] = useState(false);
   const [attemptState, setAttemptState] = useState<{
@@ -115,8 +116,13 @@ export function PracticePage() {
     (attemptParam !== null && !invalidMatches ? attemptParam : null);
   const urlDetails = detailsParam && urlAttempt !== null;
 
-  // Practice runtime config (assessment enabled).
+  // Practice runtime config (assessment enabled). Speaking assessment needs
+  // the server, so offline mode keeps model audio working but disables it.
   useEffect(() => {
+    if (offlineSpeakingUnavailable) {
+      setAssessmentEnabled(false);
+      return;
+    }
     let cancelled = false;
     api
       .practiceConfig()
@@ -129,7 +135,7 @@ export function PracticePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [offlineSpeakingUnavailable]);
 
   // Restore attempt result from the URL (`attempt` param).
   useEffect(() => {
@@ -353,14 +359,23 @@ export function PracticePage() {
           </Link>
         </header>
 
-        {!assessmentEnabled && (
-          <div
-            id="practice-disabled-notice"
-            className="shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200"
-          >
-            Practice is not configured right now. You can browse items, but recording is disabled.
-          </div>
-        )}
+        {!assessmentEnabled &&
+          (offlineSpeakingUnavailable ? (
+            <div
+              id="practice-offline-notice"
+              className="shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+            >
+              Speaking practice needs an internet connection and is unavailable offline. You can
+              still browse items and listen to model audio.
+            </div>
+          ) : (
+            <div
+              id="practice-disabled-notice"
+              className="shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+            >
+              Practice is not configured right now. You can browse items, but recording is disabled.
+            </div>
+          ))}
 
         {currentItem ? (
           <>
