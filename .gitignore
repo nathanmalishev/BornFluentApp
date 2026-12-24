@@ -8,7 +8,37 @@ api-mock/data/
 app/test-results/
 app/playwright-report/
 app/blob-report/
+test-results/
+playwright-report/
+blob-report/
+.vite/
+coverage/
+.vitest/
+
+# Generated app packages (share via GitHub Releases / CI artifacts, not git)
+builds/
+*.apk
+*.aab
+*.ipa
+
+# Local databases and dev data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/
 
 # Native build artifacts
 app/android/.gradle/
@@ -21,7 +51,3 @@ app/ios/App/build/
 app/ios/DerivedData/
 *.xcuserstate
 xcuserdata/
-
-# Test/coverage output
-coverage/
-.vitest/
