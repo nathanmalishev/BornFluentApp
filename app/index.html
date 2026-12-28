@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#1c1a17" />
+    <meta name="theme-color" content="#fff8fb" />
     <meta
       name="description"
       content="BornFluent is a Mandarin graded reader: HSK 1–9 stories with synchronized audio, tap-to-look-up words, and spaced-repetition vocabulary review."
@@ -19,13 +19,12 @@
     <title>BornFluent</title>
     <script>
       // Pre-paint theme script — same contract as the reference web app:
-      // localStorage["phx:theme"] (dark default) with system/user source tracking.
+      // localStorage["phx:theme"] (soft white default) with system/user source tracking.
       (() => {
         const THEMES = ["dark", "light", "warm"];
         const root = document.documentElement;
 
-        const systemTheme = () =>
-          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        const systemTheme = () => "light";
 
         const resolveTheme = (theme) =>
           theme === "system" || !THEMES.includes(theme) ? systemTheme() : theme;
@@ -46,11 +45,11 @@
         };
 
         if (!root.hasAttribute("data-theme")) {
-          setTheme(localStorage.getItem("phx:theme") || "dark");
+          setTheme(localStorage.getItem("phx:theme") || "light");
         }
 
         window.addEventListener("storage", (e) => {
-          if (e.key === "phx:theme") setTheme(e.newValue || "dark");
+          if (e.key === "phx:theme") setTheme(e.newValue || "light");
         });
 
         window.addEventListener("phx:set-theme", (e) => {

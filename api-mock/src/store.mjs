@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   pinyinMode: 'smart',
   showEnglish: false,
   toneColors: true,
-  theme: 'dark',
+  theme: 'light',
   fontSize: 'medium',
   playbackSpeed: 1.0,
   autoScroll: true,

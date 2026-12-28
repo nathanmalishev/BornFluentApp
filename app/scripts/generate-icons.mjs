@@ -35,7 +35,7 @@ const logoAdaptive = fullBleedSvg(0.92);
 const tmpDir = path.join(appDir, 'build/icons');
 fs.mkdirSync(tmpDir, { recursive: true });
 
-const BG = '#1c1a17';
+const BG = '#fff8fb';
 
 function html({ width, height, logoSize, bg, transparent = false, svg = logoSvg, radius = 0 }) {
   return `<!doctype html><html><head><style>

@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from './Icon';
 import { FlashGroup } from './FlashGroup';
+import { GlobalMediaBar } from './GlobalMediaBar';
 import { useApp } from '../lib/store';
+import { usePlayer } from '../lib/audio/PlayerProvider';
 
 export type NavKey = 'library' | 'vocab' | 'practice' | 'settings' | 'account';
 
@@ -21,17 +23,21 @@ export function AppShell({
   mainClass?: string;
 }) {
   const { signedIn } = useApp();
+  const { entries, snapshot } = usePlayer();
   const accountPath = signedIn ? '/account' : '/users/log-in';
   const accountActive = activeNav === 'account' && signedIn;
+  const showMediaBar = !hideNav && entries.length > 0 && !snapshot.ended;
 
   const mainDefault = [
     'mx-auto w-full max-w-2xl flex-1',
-    'px-4 pt-5 sm:px-6',
+    'px-4 sm:px-6',
+    showMediaBar ? 'pt-[5.25rem]' : 'pt-5',
     hideNav ? 'pb-10' : 'pb-32',
   ].join(' ');
 
   return (
     <div className="app-top-safe min-h-dvh bg-base-100 text-base-content">
+      <GlobalMediaBar hidden={hideNav} />
       <div className="flex min-h-dvh flex-col bg-base-100 text-base-content">
         <main id="main-content" className={mainClass || mainDefault}>
           {children}

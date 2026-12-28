@@ -119,15 +119,19 @@ a snapshot. Conflict rule: last-write-wins per record using client `updatedAt` (
 | Method | Path | Auth | Request | Response |
 |---|---|---|---|---|
 | GET | `/api/v1/sync` | Bearer | — | `{revision, settings, wordProgress: [...], categories: [...], storyProgress: [...], listeningMisses: [...], votes: [...]}` |
-| POST | `/api/v1/sync` | Bearer | `{baseRevision, settings?, wordProgress?: [...], categories?: [...], deleteCategories?: [id], storyProgress?: [...], listeningMisses?: [...]}` | `{revision, applied: n, serverState: same as GET}` |
+| POST | `/api/v1/sync` | Bearer | `{baseRevision, settings?, wordProgress?: [...], categories?: [...], deleteCategories?: [id], storyProgress?: [...], listeningMisses?: [...], deleteListeningMisses?: [sentenceId]}` | `{revision, applied: n, serverState: same as GET}` |
 
 - Upserts are keyed like the DB unique indexes: word progress by `dictionaryEntryId`; story
   progress by `storyId`; category by `id`/name; listening miss by `sentenceId`.
+  `deleteListeningMisses` removes cleared misses (sent when a listening answer passes).
 - Recompute/augment word progress fields client-side with the same SRS algorithm
   (`Vocabulary.Srs`); server accepts final `status, due_at, interval_days, ease_factor, reps,
   lapses, known_streak, last_reviewed_at`.
-- Not implemented by the mobile app in v1 except as a queued best-effort (the plan records it
-  so the backend API can be ready).
+- The mobile app keeps a persisted outbox of local mutations and flushes them to `POST /sync`
+  asynchronously in the background (batched/coalesced per record, retried when offline and
+  flushed on reconnect). Entering progress-backed screens (Vocab, Flashcards, Library, Reader,
+  Account) triggers a background `GET /sync` + `/me` pull, merged last-write-wins by `updatedAt`
+  with pending local edits always winning.
 
 ---
 

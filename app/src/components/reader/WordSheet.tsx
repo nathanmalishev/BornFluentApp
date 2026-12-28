@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
+import { PlecoLink } from '../PlecoLink';
 import type { WordStatus } from '../../lib/store';
 
 export interface WordSheetData {
@@ -75,7 +76,14 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 id="word-sheet-surface" className="font-cjk text-3xl font-semibold leading-tight">
-                {wordSheet.surface}
+                <PlecoLink
+                  id="word-sheet-pleco"
+                  word={wordSheet.surface}
+                  pinyin={wordSheet.pinyin}
+                  className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  {wordSheet.surface}
+                </PlecoLink>
               </h2>
               <span id="word-sheet-pinyin" className="text-base text-base-content/65">
                 {wordSheet.pinyin}

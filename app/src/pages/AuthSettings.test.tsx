@@ -131,6 +131,25 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
   });
 
+  it('defaults to the soft white theme and allows switching between themes', async () => {
+    await renderApp({ route: '/settings', signedIn: true });
+    expect(screen.getByRole('button', { name: /White/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+    fireEvent.click(screen.getByRole('button', { name: /Warm/ }));
+    expect(screen.getByRole('button', { name: /Warm/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('warm');
+
+    fireEvent.click(screen.getByRole('button', { name: /Dark/ }));
+    expect(screen.getByRole('button', { name: /Dark/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: /White/ }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+  });
+
   it('renders the offline section and toggles auto-cache', async () => {
     await renderApp({ route: '/settings', signedIn: true });
     expect(screen.getByText('Offline & downloads')).toBeInTheDocument();

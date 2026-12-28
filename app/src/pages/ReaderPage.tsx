@@ -213,7 +213,14 @@ function ReaderScreen({ story }: { story: Story }) {
     getStoryProgress,
     markStoryListened,
     pushFlash,
+    refreshFromServer,
   } = useApp();
+
+  // Background refresh while reading: vocabulary marks and reading progress
+  // may have changed on another device.
+  useEffect(() => {
+    void refreshFromServer();
+  }, [refreshFromServer]);
   const {
     snapshot,
     entries,
@@ -364,12 +371,14 @@ function ReaderScreen({ story }: { story: Story }) {
       if (typeof chapterItem.audioKey !== 'string' || chapterItem.audioKey.trim() === '') continue;
       const resolved = resolvedMedia[chapterItem.id];
       if (!resolved) continue;
+      const chapterTitle = chapterItem.titleEn || chapterItem.titleZh || '';
       result.push({
         id: `chapter-${chapterItem.id}`,
         url: resolved.webUrl,
         nativeUrl: resolved.nativeUrl,
         meta: {
           title,
+          artist: chapterTitle || 'BornFluent',
           album: 'BornFluent',
           storyId: story.id,
           chapterId: chapterItem.id,

@@ -918,6 +918,15 @@ test('sync GET/POST last-write-wins and revision', async () => {
   assert.equal(fetched.status, 200);
   assert.equal(fetched.json.revision, secondPost.json.revision);
   assert.equal(fetched.json.settings.pinyinMode, 'off');
+  assert.equal(fetched.json.listeningMisses.length, 1);
+
+  const thirdPost = await request('/api/v1/sync', {
+    method: 'POST',
+    token: learnerToken,
+    body: { baseRevision: fetched.json.revision, deleteListeningMisses: [101002] },
+  });
+  assert.equal(thirdPost.status, 200);
+  assert.equal(thirdPost.json.serverState.listeningMisses.length, 0);
 });
 
 test('persistent store with DATA_FILE and idempotent seed', async () => {

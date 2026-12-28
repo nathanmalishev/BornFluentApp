@@ -326,10 +326,16 @@ export function FlashcardsPage() {
     settings,
     updateSettings,
     reviewWord,
+    refreshFromServer,
   } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showSettings, setShowSettings] = useState(false);
   const [mobileCategoryOpen, setMobileCategoryOpen] = useState(false);
+
+  // Background refresh: keep due cards/scheduling in sync with the API.
+  useEffect(() => {
+    void refreshFromServer();
+  }, [refreshFromServer]);
 
   const flashCategories = useMemo(
     () =>
@@ -873,16 +879,16 @@ export function FlashcardsPage() {
                 {reference && (
                   <div
                     id="flashcard-sentence"
-                    className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-base-300/60 bg-base-100/40 px-3 py-2.5"
+                    className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-base-300/60 bg-base-100/40 px-3 py-2.5"
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
                       <p className="text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-base-content/50">
                         From the story
                       </p>
                       {session.revealed && (
                         <p
                           id="flashcard-sentence-text"
-                          className="truncate font-cjk text-sm text-base-content/80"
+                          className="whitespace-normal break-words font-cjk text-sm leading-relaxed text-base-content/80"
                         >
                           {reference.sentence.zhText}
                         </p>

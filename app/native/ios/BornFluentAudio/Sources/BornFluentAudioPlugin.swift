@@ -22,7 +22,10 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "seek", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRate", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "next", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "previous", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getScreenshotUrl", returnType: CAPPluginReturnPromise)
     ]
 
@@ -89,6 +92,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         installPlayerObservers()
         installSessionObservers()
         installRemoteCommands()
+        UIApplication.shared.beginReceivingRemoteControlEvents()
     }
 
     deinit {
@@ -125,6 +129,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         silencePlayer?.stop()
         silencePlayer = nil
         player.pause()
+        UIApplication.shared.endReceivingRemoteControlEvents()
     }
 
     // MARK: - Plugin methods
@@ -188,6 +193,45 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             self.handleSetRate(requestedRate)
             call.resolve(["snapshot": self.snapshotDict()])
+        }
+    }
+
+    @objc public func next(_ call: CAPPluginCall) {
+        onMain { [weak self] in
+            guard let self = self else {
+                call.reject("Plugin deallocated")
+                return
+            }
+            self.handleNext()
+            call.resolve(["snapshot": self.snapshotDict()])
+        }
+    }
+
+    @objc public func previous(_ call: CAPPluginCall) {
+        onMain { [weak self] in
+            guard let self = self else {
+                call.reject("Plugin deallocated")
+                return
+            }
+            self.handlePrevious()
+            call.resolve(["snapshot": self.snapshotDict()])
+        }
+    }
+
+    @objc public func openUrl(_ call: CAPPluginCall) {
+        let raw = call.getString("url") ?? ""
+        guard let url = URL(string: raw), !raw.isEmpty else {
+            call.resolve(["opened": false])
+            return
+        }
+        onMain {
+            if UIApplication.shared.canOpenURL(url) {
+                UIApplication.shared.open(url, options: [:]) { success in
+                    call.resolve(["opened": success])
+                }
+            } else {
+                call.resolve(["opened": false])
+            }
         }
     }
 
@@ -354,6 +398,29 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
                 self.updateNowPlaying()
                 self.emitProgress()
             }
+        }
+    }
+
+    private func handleNext() {
+        guard !entries.isEmpty else { return }
+        cancelGapTimer()
+        gapActive = false
+        gapRemainingMs = 0
+        stopSilence()
+        advanceToNext(autoPlay: playIntent)
+    }
+
+    private func handlePrevious() {
+        guard !entries.isEmpty else { return }
+        cancelGapTimer()
+        gapActive = false
+        gapRemainingMs = 0
+        stopSilence()
+        if let previous = AudioQueuePlanner.previousIndex(before: index, count: entries.count) {
+            index = previous
+            loadCurrent(autoPlay: playIntent, seekToRelativeMs: 0, notifyEntryChange: true)
+        } else {
+            handleSeek(positionMs: 0)
         }
     }
 
@@ -1046,20 +1113,41 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             return .success
         }
 
+        addRemoteTarget(center.togglePlayPauseCommand) { [weak self] _ in
+            guard let self = self else { return .commandFailed }
+            var handled = false
+            self.onMainSync {
+                guard !self.entries.isEmpty else { return }
+                handled = true
+                self.wasPlayingBeforeInterruption = false
+                if self.playIntent {
+                    self.handlePause()
+                } else {
+                    self.handlePlay()
+                }
+            }
+            return handled ? .success : .noActionableNowPlayingItem
+        }
+
+        addRemoteTarget(center.stopCommand) { [weak self] _ in
+            guard let self = self else { return .commandFailed }
+            var handled = false
+            self.onMainSync {
+                guard !self.entries.isEmpty else { return }
+                handled = true
+                self.wasPlayingBeforeInterruption = false
+                self.handlePause()
+            }
+            return handled ? .success : .noActionableNowPlayingItem
+        }
+
         addRemoteTarget(center.nextTrackCommand) { [weak self] _ in
             guard let self = self else { return .commandFailed }
             var handled = false
             self.onMainSync {
                 guard !self.entries.isEmpty else { return }
                 handled = true
-                let autoPlay = self.playIntent
-                if self.gapActive {
-                    self.cancelGapTimer()
-                    self.gapActive = false
-                    self.gapRemainingMs = 0
-                    self.stopSilence()
-                }
-                self.advanceToNext(autoPlay: autoPlay)
+                self.handleNext()
             }
             return handled ? .success : .noActionableNowPlayingItem
         }
@@ -1070,19 +1158,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             self.onMainSync {
                 guard !self.entries.isEmpty else { return }
                 handled = true
-                if self.gapActive {
-                    self.cancelGapTimer()
-                    self.gapActive = false
-                    self.gapRemainingMs = 0
-                    self.stopSilence()
-                }
-                if let previous = AudioQueuePlanner.previousIndex(before: self.index, count: self.entries.count) {
-                    let autoPlay = self.playIntent
-                    self.index = previous
-                    self.loadCurrent(autoPlay: autoPlay, seekToRelativeMs: 0, notifyEntryChange: true)
-                } else {
-                    self.handleSeek(positionMs: 0)
-                }
+                self.handlePrevious()
             }
             return handled ? .success : .noActionableNowPlayingItem
         }
@@ -1135,6 +1211,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position / 1000.0,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? rate : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: rate,
+            MPNowPlayingInfoPropertyIsLiveStream: false,
             MPNowPlayingInfoPropertyMediaType: NSNumber(value: MPNowPlayingInfoMediaType.audio.rawValue)
         ]
         if let artwork = artworkCache[entry.artworkUrl] {

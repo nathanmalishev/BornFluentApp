@@ -1028,7 +1028,7 @@ public class AudioPlaybackService extends Service {
 
                 @Override
                 public void onSkipToNext() {
-                    skipNext(true);
+                    skipNext(playingIntent);
                 }
 
                 @Override
@@ -1042,6 +1042,13 @@ public class AudioPlaybackService extends Service {
                 }
             }
         );
+        try {
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            mediaSession.setSessionActivity(createContentIntent(flags));
+        } catch (Exception ignored) {}
     }
 
     private void updateMediaSessionActive() {
@@ -1210,6 +1217,7 @@ public class AudioPlaybackService extends Service {
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(contentIntent)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)

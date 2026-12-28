@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   appId: 'dev.bornfluent.app',
   appName: 'BornFluent',
   webDir: 'dist',
-  backgroundColor: '#1c1a17',
+  backgroundColor: '#fff8fb',
   loggingBehavior: 'debug',
   server: {
     // Production API is HTTPS (https://bornfluent.fly.dev). Keep the app origin on
@@ -16,17 +16,17 @@ const config: CapacitorConfig = {
     contentInset: 'never',
     allowsLinkPreview: false,
     scrollEnabled: true,
-    backgroundColor: '#1c1a17',
+    backgroundColor: '#fff8fb',
   },
   android: {
     allowMixedContent: true,
-    backgroundColor: '#1c1a17',
+    backgroundColor: '#fff8fb',
   },
   plugins: {
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 0,
-      backgroundColor: '#1c1a17',
+      backgroundColor: '#fff8fb',
       showSpinner: false,
     },
   },

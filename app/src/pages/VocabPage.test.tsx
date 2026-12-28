@@ -75,6 +75,7 @@ describe('VocabPage', () => {
 
     expect(byId('tone-guess-link')?.getAttribute('href')).toBe('/vocab/tone-guess');
     expect(byId('listening-game-link')?.getAttribute('href')).toBe('/vocab/listen');
+    expect(byId('vocab-manage-categories-link')?.getAttribute('href')).toBe('/vocab/categories');
 
     const dueCard = byId('vocab-word-14');
     expect(dueCard).not.toBeNull();
@@ -93,6 +94,11 @@ describe('VocabPage', () => {
     expect(knownCard?.textContent).toContain('学习');
     expect(knownCard?.textContent).toContain('Known');
     expect(byId('vocab-empty')).toBeNull();
+
+    const pleco = byId('vocab-pleco-14');
+    expect(pleco?.tagName).toBe('A');
+    expect(pleco?.getAttribute('href')).toContain('plecoapi://x-callback-url/df?hw=%E8%8B%B9%E6%9E%9C');
+    expect(pleco?.getAttribute('href')).toContain('sec=dict');
   });
 
   it('filters by status pill and searches hanzi, pinyin, and English', async () => {
@@ -252,7 +258,7 @@ describe('VocabPage', () => {
     expect(screen.getAllByText('Enter at least one Chinese word separated by commas.').length).toBeGreaterThan(0);
 
     // Import two fixture words into a new category, with one invalid token.
-    fireEvent.change(byId('vocab-import-words')!, { target: { value: '猫, 狗, 火星' } });
+    fireEvent.change(byId('vocab-import-words')!, { target: { value: '猫, 狗, hello' } });
     fireEvent.change(byId('vocab-import-status')!, { target: { value: 'learning' } });
     fireEvent.change(byId('vocab-import-new-category')!, { target: { value: 'Lesson 1' } });
     fireEvent.click(byId('vocab-import-submit')!);
@@ -271,6 +277,129 @@ describe('VocabPage', () => {
 
     const select = byId('vocab-category-filter') as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.textContent)).toContain('Lesson 1');
+  });
+
+  it('creates a local dictionary entry for unknown Chinese words and only imports exact tokens', async () => {
+    await renderApp({
+      route: '/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+    });
+
+    fireEvent.click(byId('vocab-import-toggle')!);
+    // '学' is not in the fixture dictionary but is a valid Han token. Its
+    // compounds (学习/学校) must not be imported alongside it.
+    fireEvent.change(byId('vocab-import-words')!, { target: { value: '学' } });
+    fireEvent.click(byId('vocab-import-submit')!);
+
+    await waitFor(() => {
+      expect(byId('saved-count')?.textContent).toBe('1');
+    });
+    expect(document.querySelectorAll('#vocab-list article').length).toBe(1);
+    expect(byId('vocab-list')?.textContent).toContain('学');
+    expect(byId('vocab-list')?.textContent).not.toContain('学习');
+    expect(byId('vocab-list')?.textContent).not.toContain('学校');
+  });
+
+  it('fills category first by moving existing words without changing status or schedule', async () => {
+    const PAST_TIME = '2020-01-01T00:00:00.000Z';
+    await renderApp({
+      route: '/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        categories: [
+          { id: 1, name: 'Old', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 2, name: 'Target', createdAt: '2026-01-01T00:00:00Z' },
+        ],
+        wordProgress: {
+          '15': {
+            ...wordProgress(15, 'known'),
+            intervalDays: 12,
+            reps: 3,
+            categoryId: 1,
+            updatedAt: PAST_TIME,
+          },
+        },
+      },
+    });
+
+    fireEvent.click(byId('vocab-import-toggle')!);
+    expect(byId('vocab-import-fill-category')).not.toBeNull();
+    fireEvent.change(byId('vocab-import-words')!, { target: { value: '猫, 狗' } });
+    fireEvent.change(byId('vocab-import-category')!, { target: { value: '2' } });
+    fireEvent.click(byId('vocab-import-fill-category')!);
+    fireEvent.click(byId('vocab-import-submit')!);
+
+    await waitFor(() => {
+      expect(byId('vocab-import-panel')).toBeNull();
+    });
+    expect(byId('vocab-category-15')?.textContent).toContain('Target');
+    expect(byId('vocab-category-16')?.textContent).toContain('Target');
+    expect(screen.getByText(/Imported 2 words into Target/)).toBeInTheDocument();
+    const saved: any = await new Promise((resolve) => {
+      // read persisted state once the write flushes
+      setTimeout(async () => {
+        const { kvGet } = await import('../lib/db');
+        resolve(await kvGet('app-state-v1'));
+      }, 30);
+    });
+    expect(saved.wordProgress['15'].status).toBe('known');
+    expect(saved.wordProgress['15'].intervalDays).toBe(12);
+    expect(saved.wordProgress['15'].reps).toBe(3);
+    expect(saved.wordProgress['15'].categoryId).toBe(2);
+  });
+
+  it('shows a moved-only flash when fill category first moves existing words', async () => {
+    await renderApp({
+      route: '/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        categories: [
+          { id: 1, name: 'Old', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 2, name: 'Target', createdAt: '2026-01-01T00:00:00Z' },
+        ],
+        wordProgress: {
+          '15': { ...wordProgress(15, 'learning'), categoryId: 1 },
+        },
+      },
+    });
+
+    fireEvent.click(byId('vocab-import-toggle')!);
+    fireEvent.change(byId('vocab-import-words')!, { target: { value: '猫' } });
+    fireEvent.change(byId('vocab-import-category')!, { target: { value: '2' } });
+    fireEvent.click(byId('vocab-import-fill-category')!);
+    fireEvent.click(byId('vocab-import-submit')!);
+
+    await waitFor(() => {
+      expect(byId('vocab-import-panel')).toBeNull();
+    });
+    expect(screen.getByText('Moved 1 word into Target')).toBeInTheDocument();
+    expect(byId('saved-count')?.textContent).toBe('1');
+  });
+
+  it('prefers a typed new category over the selected existing category', async () => {
+    await renderApp({
+      route: '/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+      },
+    });
+
+    fireEvent.click(byId('vocab-import-toggle')!);
+    fireEvent.change(byId('vocab-import-words')!, { target: { value: '猫' } });
+    fireEvent.change(byId('vocab-import-category')!, { target: { value: '1' } });
+    fireEvent.change(byId('vocab-import-new-category')!, { target: { value: 'Animals' } });
+    fireEvent.click(byId('vocab-import-submit')!);
+
+    await waitFor(() => {
+      expect(byId('vocab-import-panel')).toBeNull();
+    });
+    expect(byId('vocab-category-15')?.textContent).toContain('Animals');
+    expect(screen.getByText('Imported 1 word into Animals')).toBeInTheDocument();
   });
 
   it('shows the empty state and disabled review CTA when no words are saved', async () => {

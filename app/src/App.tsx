@@ -12,6 +12,7 @@ import { CommunityPage } from './pages/CommunityPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { VocabPage } from './pages/VocabPage';
+import { CategoriesPage } from './pages/CategoriesPage';
 import { FlashcardsPage } from './pages/FlashcardsPage';
 import { ToneGuessPage } from './pages/ToneGuessPage';
 import { ListeningGamePage } from './pages/ListeningGamePage';
@@ -197,6 +198,14 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <VocabPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/vocab/categories"
+          element={
+            <RequireAuth>
+              <CategoriesPage />
             </RequireAuth>
           }
         />

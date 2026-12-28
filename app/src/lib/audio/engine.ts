@@ -64,6 +64,8 @@ export interface AudioEngine {
   pause(): Promise<void>;
   seek(positionMs: number): Promise<void>;
   setRate(rate: number): Promise<void>;
+  next(): Promise<void>;
+  previous(): Promise<void>;
   getSnapshot(): EngineSnapshot;
   subscribe(listener: EngineListener): () => void;
   destroy(): void;
@@ -133,11 +135,18 @@ export class WebAudioEngine implements AudioEngine {
         if (typeof d.seekTime === 'number') void this.seek(Math.max(0, d.seekTime * 1000));
       });
       ms.setActionHandler('nexttrack', () => {
-        void this.next(true);
+        void this.next();
       });
       ms.setActionHandler('previoustrack', () => {
         void this.previous();
       });
+      try {
+        (ms as any).setActionHandler('stop', () => {
+          void this.pause();
+        });
+      } catch {
+        /* ignore unsupported */
+      }
     } catch {
       /* ignore unsupported handlers */
     }
@@ -355,15 +364,15 @@ export class WebAudioEngine implements AudioEngine {
         this.gapTimer = null;
         this.gapActive = false;
         this.gapDeadline = 0;
-        if (wasPlaying) void this.next(true);
+        if (wasPlaying) void this.nextInternal(true);
       }, gap);
       return;
     }
-    if (wasPlaying) void this.next(true);
+    if (wasPlaying) void this.nextInternal(true);
     else this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
   }
 
-  private async next(autoPlay: boolean): Promise<void> {
+  private async nextInternal(autoPlay: boolean): Promise<void> {
     if (this.index + 1 >= this.entries.length) {
       this.finishQueue();
       return;
@@ -372,8 +381,17 @@ export class WebAudioEngine implements AudioEngine {
     await this.loadCurrent(autoPlay);
   }
 
-  private async previous(): Promise<void> {
-    if (this.index <= 0) return;
+  async next(): Promise<void> {
+    if (this.entries.length === 0) return;
+    await this.nextInternal(this.playIntent);
+  }
+
+  async previous(): Promise<void> {
+    if (this.entries.length === 0) return;
+    if (this.index <= 0) {
+      await this.seek(0);
+      return;
+    }
     this.index -= 1;
     const wasPlaying = this.playIntent;
     await this.loadCurrent(wasPlaying);
@@ -476,6 +494,19 @@ export class WebAudioEngine implements AudioEngine {
   }
 }
 
+function absoluteArtworkUrl(url: string): string {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url) || url.startsWith('file://')) return url;
+  try {
+    if (typeof location !== 'undefined' && location.origin) {
+      return `${location.origin}${url.startsWith('/') ? url : `/${url}`}`;
+    }
+  } catch {
+    /* ignore */
+  }
+  return url;
+}
+
 // ---------------------------------------------------------------------------
 // Native engine (Capacitor plugin: ios/App/App/BornFluentAudioPlugin.swift,
 // android/.../BornFluentAudioPlugin.kt)
@@ -486,6 +517,8 @@ interface NativePlugin {
   pause(): Promise<{ snapshot: any }>;
   seek(options: { positionMs: number }): Promise<{ snapshot: any }>;
   setRate(options: { rate: number }): Promise<{ snapshot: any }>;
+  next(): Promise<{ snapshot: any }>;
+  previous(): Promise<{ snapshot: any }>;
   getState(): Promise<{ snapshot: any }>;
   addListener(eventName: string, cb: (data: any) => void): Promise<{ remove: () => Promise<void> } | any>;
 }
@@ -582,7 +615,7 @@ export class NativeAudioEngine implements AudioEngine {
       title: e.meta?.title || '',
       artist: e.meta?.artist || 'BornFluent',
       album: e.meta?.album || 'BornFluent',
-      artworkUrl: e.meta?.artworkUrl || '',
+      artworkUrl: absoluteArtworkUrl(e.meta?.artworkUrl || ''),
     }));
     const res = await NativeAudio.loadQueue({
       entries: JSON.stringify(payload),
@@ -608,6 +641,14 @@ export class NativeAudioEngine implements AudioEngine {
   async setRate(rate: number): Promise<void> {
     this.nativeRate = rate;
     this.applySnapshot(await NativeAudio.setRate({ rate }));
+  }
+
+  async next(): Promise<void> {
+    this.applySnapshot(await NativeAudio.next());
+  }
+
+  async previous(): Promise<void> {
+    this.applySnapshot(await NativeAudio.previous());
   }
 
   destroy(): void {

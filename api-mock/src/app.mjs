@@ -878,7 +878,14 @@ export function createMockApi(options = {}) {
       const body = await readJson(req, res);
       if (!body) return;
       const fields = {};
-      for (const key of ['wordProgress', 'categories', 'deleteCategories', 'storyProgress', 'listeningMisses']) {
+      for (const key of [
+        'wordProgress',
+        'categories',
+        'deleteCategories',
+        'storyProgress',
+        'listeningMisses',
+        'deleteListeningMisses',
+      ]) {
         if (body[key] !== undefined && !Array.isArray(body[key])) fields[key] = ['must be a list'];
       }
       if (
@@ -946,6 +953,25 @@ export function createMockApi(options = {}) {
             };
           }
         }
+      }
+      if (Array.isArray(body.deleteListeningMisses)) {
+        const userMissKey = String(auth.user.id);
+        const target = store.data.listeningMisses[userMissKey] || {};
+        for (const deleteValue of body.deleteListeningMisses) {
+          const sentenceId = Number(deleteValue);
+          if (!Number.isInteger(sentenceId)) continue;
+          const sentenceKey = String(sentenceId);
+          const before = state.listeningMisses.length;
+          state.listeningMisses = state.listeningMisses.filter(
+            (item) => !item || Number(item.sentenceId) !== sentenceId,
+          );
+          if (state.listeningMisses.length !== before) applied += 1;
+          if (Object.prototype.hasOwnProperty.call(target, sentenceKey)) {
+            delete target[sentenceKey];
+            applied += 1;
+          }
+        }
+        store.data.listeningMisses[userMissKey] = target;
       }
 
       const revision = state.revision + 1;

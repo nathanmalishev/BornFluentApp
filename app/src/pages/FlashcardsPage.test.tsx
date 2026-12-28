@@ -156,6 +156,28 @@ describe('FlashcardsPage', () => {
     expect(byId('flashcard')).toBeNull();
   });
 
+  it('shows the full reference sentence without truncating it after reveal', async () => {
+    await renderApp({
+      route: '/vocab/review',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        wordProgress: {
+          '14': { ...wordProgress(14, 'needs_practice', { dueAt: PAST }), referenceSentenceId: 101001 },
+        },
+      },
+    });
+
+    fireEvent.click(byId('show-answer-button')!);
+    await waitFor(() => {
+      expect(byId('flashcard-sentence-text')?.textContent).toBe('你好，我是学生。');
+    });
+    const sentence = byId('flashcard-sentence-text')!;
+    expect(sentence.className).not.toContain('truncate');
+    expect(sentence.className).toContain('whitespace-normal');
+    expect(sentence.className).toContain('break-words');
+  });
+
   it('shows the empty state when no words are due', async () => {
     await renderApp({
       route: '/vocab/review',

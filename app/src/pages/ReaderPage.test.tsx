@@ -44,6 +44,10 @@ describe('ReaderPage', () => {
     expect(container.querySelector('#word-sheet-hsk')?.textContent).toContain('HSK 1');
     expect(container.querySelector('#word-sheet-definitions')?.textContent).toContain('you');
     expect(container.querySelector('#word-sheet-status')?.textContent).toBe('Not saved yet');
+    const pleco = container.querySelector('#word-sheet-pleco');
+    expect(pleco?.tagName).toBe('A');
+    expect(pleco?.getAttribute('href')).toContain('plecoapi://x-callback-url/df?hw=');
+    expect(pleco?.getAttribute('href')).toContain('sec=dict');
 
     const knownButton = container.querySelector<HTMLButtonElement>('#mark-known-button');
     expect(knownButton).not.toBeNull();
@@ -69,7 +73,7 @@ describe('ReaderPage', () => {
 
     expect(page).toHaveAttribute('data-pinyin-mode', 'smart');
     expect(page).toHaveAttribute('data-show-english', 'false');
-    expect(page).toHaveAttribute('data-theme', 'dark');
+    expect(page).toHaveAttribute('data-theme', 'light');
     expect(screen.queryByText('Hello, I am a student.')).toBeNull();
 
     await user.click(container.querySelector('#reader-settings-button')!);
@@ -83,9 +87,9 @@ describe('ReaderPage', () => {
     expect(page).toHaveAttribute('data-show-english', 'true');
     expect(screen.getByText('Hello, I am a student.')).toBeInTheDocument();
 
-    await user.click(container.querySelector('#theme-light')!);
-    expect(page).toHaveAttribute('data-theme', 'light');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    await user.click(container.querySelector('#theme-warm')!);
+    expect(page).toHaveAttribute('data-theme', 'warm');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('warm');
 
     await user.click(container.querySelector('#font-size-large')!);
     expect(page).toHaveAttribute('data-font-size', 'large');
@@ -122,7 +126,7 @@ describe('ReaderPage', () => {
       const state = await kvGet<any>('app-state-v1');
       expect(state.settings.pinyinMode).toBe('full');
       expect(state.settings.showEnglish).toBe(true);
-      expect(state.settings.theme).toBe('light');
+      expect(state.settings.theme).toBe('warm');
       expect(state.settings.fontSize).toBe('large');
       expect(state.settings.continuousReading).toBe(false);
       expect(state.settings.shadowReading).toBe(true);

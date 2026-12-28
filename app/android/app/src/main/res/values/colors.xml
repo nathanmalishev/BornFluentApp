@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#E85A2A</color>
-    <color name="colorPrimaryDark">#1C1A17</color>
-    <color name="colorAccent">#E85A2A</color>
-    <color name="bornfluentBackground">#1C1A17</color>
+    <color name="colorPrimary">#D75B88</color>
+    <color name="colorPrimaryDark">#FFF8FB</color>
+    <color name="colorAccent">#D75B88</color>
+    <color name="bornfluentBackground">#FFF8FB</color>
 </resources>

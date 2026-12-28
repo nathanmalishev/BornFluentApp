@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -47,8 +47,13 @@ function AccountStat({
 }
 
 export function AccountPage() {
-  const { user, wordProgress, storyProgress, logout } = useApp();
+  const { user, wordProgress, storyProgress, logout, refreshFromServer } = useApp();
   const navigate = useNavigate();
+
+  // Background refresh: account stats reflect the latest server state.
+  useEffect(() => {
+    void refreshFromServer();
+  }, [refreshFromServer]);
 
   const stats = useMemo(() => {
     const words = Object.values(wordProgress);

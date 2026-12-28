@@ -121,8 +121,8 @@ describe("constants/helpers", () => {
   it("exposes session limits and parse helpers", () => {
     expect(SESSION_LIMIT).toBe(50);
     expect(AGAIN_REQUEUE_GAP).toBe(2);
-    expect(HARD_REQUEUE_MIN_GAP).toBe(4);
-    expect(HARD_REQUEUE_MAX_GAP).toBe(10);
+    expect(HARD_REQUEUE_MIN_GAP).toBe(2);
+    expect(HARD_REQUEUE_MAX_GAP).toBe(4);
     expect(parseSeed("42")).toBe(42);
     expect(parseSeed(0)).toBeNull();
     expect(parseSeed("abc")).toBeNull();
@@ -344,8 +344,8 @@ describe("queue helpers", () => {
     expect(requeueGap("again", 42, 9)).toBe(2);
     for (let seed = 1; seed <= 50; seed += 1) {
       const gap = requeueGap("hard", seed, 9);
-      expect(gap).toBeGreaterThanOrEqual(4);
-      expect(gap).toBeLessThanOrEqual(10);
+      expect(gap).toBeGreaterThanOrEqual(2);
+      expect(gap).toBeLessThanOrEqual(4);
     }
     expect(sessionCapacity(0, [])).toBe(50);
     expect(sessionCapacity(10, [card])).toBe(40);
@@ -579,7 +579,7 @@ describe("flashcard session", () => {
     expect(restored.queue.map((row) => row.dictionaryEntryId)).toEqual(hardOrder);
   });
 
-  it("requeues hard-rated cards 4 to 10 cards away when enough cards remain", () => {
+  it("requeues hard-rated cards 2 to 4 cards away when enough cards remain", () => {
     const { rows } = makeDeck(50);
     let session = buildFlashcardSession(rows, {}, { now, randomSeed: 1 });
 
@@ -600,8 +600,8 @@ describe("flashcard session", () => {
     expect(params.requeue).toBe(String(hardEntryId));
     expect(hardOrder).toHaveLength(40);
     const hardIndex = hardOrder.indexOf(hardEntryId);
-    expect(hardIndex).toBeGreaterThanOrEqual(4);
-    expect(hardIndex).toBeLessThanOrEqual(10);
+    expect(hardIndex).toBeGreaterThanOrEqual(2);
+    expect(hardIndex).toBeLessThanOrEqual(4);
 
     const restored = buildFlashcardSession(session.progressRows, params, { now });
     expect(restored.reviewedCount).toBe(11);

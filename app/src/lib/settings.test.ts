@@ -21,7 +21,7 @@ describe("defaults", () => {
       pinyinMode: "smart",
       showEnglish: false,
       toneColors: true,
-      theme: "dark",
+      theme: "light",
       fontSize: "medium",
       playbackSpeed: 1.0,
       autoScroll: true,
@@ -64,7 +64,7 @@ describe("normalizeSettings", () => {
   });
 
   it("ignores undefined values and tolerates null", () => {
-    expect(normalizeSettings({ theme: undefined }).theme).toBe("dark");
+    expect(normalizeSettings({ theme: undefined }).theme).toBe("light");
     expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS);
   });
 

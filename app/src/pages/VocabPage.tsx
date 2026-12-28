@@ -1,7 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
+import { PlecoLink } from '../components/PlecoLink';
 import { useApp, type ImportResult, type WordProgress, type WordStatus } from '../lib/store';
 import { dueLabel, intervalLabel, type FlashcardProgress } from '../lib/flashcards';
 import type { DictionaryEntry } from '../lib/types';
@@ -32,10 +33,17 @@ interface VocabRow {
 }
 
 function importSuccessMessage(report: ImportResult): string {
-  const wordLabel = report.imported === 1 ? 'word' : 'words';
-  let message = report.category
-    ? `Imported ${report.imported} ${wordLabel} into ${report.category.name}`
-    : `Imported ${report.imported} ${wordLabel}`;
+  const moved = report.moved ?? 0;
+  const total = report.imported + moved;
+  const wordLabel = total === 1 ? 'word' : 'words';
+  let message: string;
+  if (moved > 0 && report.imported === 0 && report.category) {
+    message = `Moved ${moved} ${moved === 1 ? 'word' : 'words'} into ${report.category.name}`;
+  } else if (report.category) {
+    message = `Imported ${total} ${wordLabel} into ${report.category.name}`;
+  } else {
+    message = `Imported ${total} ${wordLabel}`;
+  }
   if (report.invalid.length > 0) {
     message += ` · skipped ${report.invalid.length} invalid`;
   }
@@ -54,7 +62,15 @@ export function VocabPage() {
     importWords,
     dueCount,
     pushFlash,
+    refreshFromServer,
   } = useApp();
+
+  // Background refresh: pull the latest vocabulary/session state when the
+  // Vocab section opens. Local state renders immediately; the merge happens
+  // asynchronously when the API responds.
+  useEffect(() => {
+    void refreshFromServer();
+  }, [refreshFromServer]);
 
   const [filter, setFilter] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
@@ -64,6 +80,7 @@ export function VocabPage() {
   const [importStatus, setImportStatus] = useState<'saved' | 'learning' | 'known'>('learning');
   const [importCategoryId, setImportCategoryId] = useState('');
   const [importNewCategory, setImportNewCategory] = useState('');
+  const [importFillCategoryFirst, setImportFillCategoryFirst] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
   const sortedCategories = useMemo(
@@ -171,10 +188,13 @@ export function VocabPage() {
         categoryId: importCategoryId ? Number(importCategoryId) : null,
         categoryName: importNewCategory.trim() || undefined,
         status: importStatus as WordStatus,
+        fillCategoryFirst: importFillCategoryFirst,
       });
     } catch (err: any) {
       let message = 'Could not import those words. Please try again.';
-      if (err?.message === 'too_many') {
+      if (err?.message === 'empty') {
+        message = 'Enter at least one Chinese word separated by commas.';
+      } else if (err?.message === 'too_many') {
         message = 'Import at most 500 words at a time.';
       } else if (err?.message === 'invalid_status') {
         message = 'Choose a valid status: Saved, Learning, or Known.';
@@ -188,7 +208,7 @@ export function VocabPage() {
 
     let message: string;
     let kind: 'info' | 'error';
-    if (report.imported > 0) {
+    if (report.imported > 0 || report.moved > 0) {
       message = importSuccessMessage(report);
       kind = 'info';
     } else if (report.duplicates.length > 0 && report.invalid.length === 0) {
@@ -215,6 +235,7 @@ export function VocabPage() {
     setImportStatus('learning');
     setImportCategoryId('');
     setImportNewCategory('');
+    setImportFillCategoryFirst(false);
     setImportError(null);
     resetFilters();
   }
@@ -230,19 +251,29 @@ export function VocabPage() {
               Words you've saved and marked while reading. Review them before they slip.
             </p>
           </div>
-          <button
-            id="vocab-import-toggle"
-            type="button"
-            onClick={() => {
-              setImportError(null);
-              setImportOpen((open) => !open);
-            }}
-            aria-expanded={importOpen}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-2 text-sm font-semibold text-primary transition-all duration-150 hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <Icon name={importOpen ? 'hero-x-mark' : 'hero-plus'} className="size-4" />
-            {importOpen ? 'Close' : 'Import'}
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Link
+              id="vocab-manage-categories-link"
+              to="/vocab/categories"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-base-300 bg-base-200/60 px-3.5 py-2 text-sm font-semibold text-base-content/80 transition-all duration-150 hover:border-primary/40 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <Icon name="hero-folder" className="size-4" />
+              Categories
+            </Link>
+            <button
+              id="vocab-import-toggle"
+              type="button"
+              onClick={() => {
+                setImportError(null);
+                setImportOpen((open) => !open);
+              }}
+              aria-expanded={importOpen}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-2 text-sm font-semibold text-primary transition-all duration-150 hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <Icon name={importOpen ? 'hero-x-mark' : 'hero-plus'} className="size-4" />
+              {importOpen ? 'Close' : 'Import'}
+            </button>
+          </div>
         </header>
 
         {importOpen && (
@@ -339,6 +370,23 @@ export function VocabPage() {
                     autoComplete="off"
                     className="w-full input bg-base-100/60"
                   />
+                </label>
+              </div>
+
+              <div className="fieldset mb-2">
+                <label
+                  htmlFor="vocab-import-fill-category"
+                  className="flex cursor-pointer items-center gap-2 text-sm font-medium text-base-content/80"
+                >
+                  <input
+                    id="vocab-import-fill-category"
+                    name="import[fill_category_first]"
+                    type="checkbox"
+                    checked={importFillCategoryFirst}
+                    onChange={(e) => setImportFillCategoryFirst(e.target.checked)}
+                    className="checkbox checkbox-sm"
+                  />
+                  <span>Fill Category First</span>
                 </label>
               </div>
 
@@ -587,7 +635,14 @@ export function VocabPage() {
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                       <h3 className="font-cjk text-2xl font-semibold leading-tight tracking-tight">
-                        {entry.simplified}
+                        <PlecoLink
+                          id={`vocab-pleco-${entry.id}`}
+                          word={entry.simplified}
+                          pinyin={entry.pinyin}
+                          className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          {entry.simplified}
+                        </PlecoLink>
                       </h3>
                       {entry.pinyin && entry.pinyin !== '' && (
                         <span className="text-sm font-medium text-primary/90">{entry.pinyin}</span>

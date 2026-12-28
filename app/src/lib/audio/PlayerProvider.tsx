@@ -27,6 +27,8 @@ export interface PlayerContextValue {
   toggle: () => Promise<void>;
   seek: (positionMs: number) => Promise<void>;
   setRate: (rate: number) => Promise<void>;
+  next: () => Promise<void>;
+  previous: () => Promise<void>;
   stop: () => Promise<void>;
   clearError: () => void;
 }
@@ -113,6 +115,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     await engineRef.current?.setRate(rate);
   }, []);
 
+  const next = useCallback(async () => {
+    await engineRef.current?.next();
+  }, []);
+
+  const previous = useCallback(async () => {
+    await engineRef.current?.previous();
+  }, []);
+
   const stop = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -137,10 +147,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       toggle,
       seek,
       setRate,
+      next,
+      previous,
       stop,
       clearError: () => setError(null),
     }),
-    [snapshot, entries, currentEntry, error, ready, playQueue, play, pause, toggle, seek, setRate, stop],
+    [snapshot, entries, currentEntry, error, ready, playQueue, play, pause, toggle, seek, setRate, next, previous, stop],
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

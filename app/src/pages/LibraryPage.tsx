@@ -57,12 +57,18 @@ export function LibraryPage() {
     wordProgress,
     pushFlash,
     offline,
+    refreshFromServer,
   } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [communityEntries, setCommunityEntries] = useState<CommunityStory[]>([]);
   const [communityLevels, setCommunityLevels] = useState<number[]>([]);
   const [myPublishedStoryIds, setMyPublishedStoryIds] = useState<Set<number>>(new Set());
+
+  // Background refresh: pull the latest reading/vocabulary progress.
+  useEffect(() => {
+    void refreshFromServer();
+  }, [refreshFromServer]);
 
   // Best-effort community data; offline/failures fall back to local content.
   useEffect(() => {

@@ -1,10 +1,13 @@
 package dev.bornfluent.app.audio;
 
+import android.Manifest;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -14,6 +17,7 @@ import android.view.View;
 import android.view.WindowInsets;
 
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -62,6 +66,7 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
     private boolean bound = false;
     private boolean listenerAttached = false;
     private boolean pluginDestroyed = false;
+    private boolean notificationPermissionRequested = false;
 
     @Override
     public void load() {
@@ -211,6 +216,33 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
         );
     }
 
+    @PluginMethod
+    public void next(final PluginCall call) {
+        runWithService(
+            new ServiceAction() {
+                @Override
+                public void run(AudioPlaybackService svc, PluginCall c) {
+                    boolean playing = svc.getState().playing;
+                    c.resolve(snapshotResult(svc.skipNext(playing)));
+                }
+            },
+            call
+        );
+    }
+
+    @PluginMethod
+    public void previous(final PluginCall call) {
+        runWithService(
+            new ServiceAction() {
+                @Override
+                public void run(AudioPlaybackService svc, PluginCall c) {
+                    c.resolve(snapshotResult(svc.skipPrevious()));
+                }
+            },
+            call
+        );
+    }
+
     /** Reports the system bar / cutout insets in CSS pixels (edge-to-edge layout). */
     @PluginMethod
     public void getSafeAreaInsets(final PluginCall call) {
@@ -249,6 +281,61 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
                         ret.put("bottom", 0);
                     }
                     call.resolve(ret);
+                }
+            }
+        );
+    }
+
+    @PluginMethod
+    public void openUrl(final PluginCall call) {
+        final String raw = call.getString("url");
+        JSObject ret = new JSObject();
+        if (raw == null || raw.trim().isEmpty()) {
+            ret.put("opened", false);
+            call.resolve(ret);
+            return;
+        }
+        ensureAppContext();
+        if (appContext == null) {
+            ret.put("opened", false);
+            call.resolve(ret);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(raw.trim()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            appContext.startActivity(intent);
+            ret.put("opened", true);
+        } catch (Exception e) {
+            ret.put("opened", false);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setSystemBarsLight(final PluginCall call) {
+        final boolean light = Boolean.TRUE.equals(call.getBoolean("light", true));
+        runOnMain(
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (getActivity() == null) {
+                        call.resolve();
+                        return;
+                    }
+                    try {
+                        WindowCompat.getInsetsController(
+                                getActivity().getWindow(),
+                                getActivity().getWindow().getDecorView()
+                            )
+                            .setAppearanceLightStatusBars(light);
+                        WindowCompat.getInsetsController(
+                                getActivity().getWindow(),
+                                getActivity().getWindow().getDecorView()
+                            )
+                            .setAppearanceLightNavigationBars(light);
+                    } catch (Exception ignored) {}
+                    call.resolve();
                 }
             }
         );
@@ -298,11 +385,36 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
     private void requestForegroundStart() {
         ensureAppContext();
         if (appContext == null) return;
+        ensureNotificationPermission();
         try {
             ContextCompat.startForegroundService(appContext, new Intent(appContext, AudioPlaybackService.class));
         } catch (Exception e) {
             Log.w(TAG, "startForegroundService failed", e);
         }
+    }
+
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33 || notificationPermissionRequested) return;
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        notificationPermissionRequested = true;
+        final android.app.Activity activity = getActivity();
+        if (activity == null) return;
+        runOnMain(
+            new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        activity.requestPermissions(
+                            new String[] {Manifest.permission.POST_NOTIFICATIONS},
+                            4107
+                        );
+                    } catch (Exception ignored) {}
+                }
+            }
+        );
     }
 
     private void runWithService(final ServiceAction action, final PluginCall call) {

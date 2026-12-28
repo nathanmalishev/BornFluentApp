@@ -117,7 +117,7 @@ docs/MOBILE_API_PLAN.md  API contract the app is written against
   `applyThemeChoice(theme)`.
 - Words: `getWordProgress(entryId)`, `markWord(entryId, status, {categoryId?, referenceSentenceId?})`,
   `reviewWord(entryId, rating, now?)` → updated progress (Rating `'again'|'hard'|'good'|'easy'`),
-  `importWords(input, {categoryId?, categoryName?, status?})` → `{imported, invalid, duplicates, category, entryIds}`,
+  `importWords(input, {categoryId?, categoryName?, status?, fillCategoryFirst?})` → `{imported, moved, createdEntries, invalid, duplicates, category, entryIds, importedEntryIds}`,
   `createCategory(name)`, `categories`, `wordProgress`.
   Due helpers: `dueWords(opts)`, `dueCount(opts)`, `dueCategoryCounts(opts)`,
   `dueLevelCounts(opts)` — opts `{category?: 'all'|'uncategorized'|id, hskLevel?, now?, limit?}`.

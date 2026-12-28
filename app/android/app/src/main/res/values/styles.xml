@@ -10,8 +10,8 @@
         <item name="android:windowBackground">@color/bornfluentBackground</item>
         <item name="android:statusBarColor">@color/bornfluentBackground</item>
         <item name="android:navigationBarColor">@color/bornfluentBackground</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
@@ -22,8 +22,8 @@
         <item name="android:windowBackground">@color/bornfluentBackground</item>
         <item name="android:statusBarColor">@color/bornfluentBackground</item>
         <item name="android:navigationBarColor">@color/bornfluentBackground</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
@@ -32,7 +32,7 @@
         <item name="android:windowBackground">@color/bornfluentBackground</item>
         <item name="android:statusBarColor">@color/bornfluentBackground</item>
         <item name="android:navigationBarColor">@color/bornfluentBackground</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

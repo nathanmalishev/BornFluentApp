@@ -16,7 +16,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, ApiError, errorMessage, setAuthToken } from './api';
+import { api, ApiError, errorMessage, setAuthToken, type SyncState } from './api';
 import {
   buildCatalogIndex,
   buildDictionaryIndex,
@@ -28,7 +28,31 @@ import {
   type DictionaryIndex,
 } from './catalog';
 import { kvGet, kvSet } from './db';
+import {
+  OUTBOX_KEY,
+  ackOutboxBatch,
+  createEmptyOutbox,
+  enqueueCategory,
+  enqueueDeletedCategory,
+  enqueueDeletedListeningMiss,
+  enqueueListeningMiss,
+  enqueueSettings,
+  enqueueStoryProgress,
+  enqueueWordProgress,
+  hasPendingOutbox,
+  mergeByUpdatedAt,
+  normalizeOutbox,
+  pendingCategoryKeys,
+  pendingDeletedCategoryNames,
+  pendingListeningKeys,
+  pendingStoryKeys,
+  pendingWordKeys,
+  prepareOutbox,
+  takeOutboxBatch,
+  type SyncOutbox,
+} from './syncQueue';
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { StatusBar, Style as StatusBarStyle } from '@capacitor/status-bar';
 import {
   cacheStory,
   clearMediaCache,
@@ -42,6 +66,13 @@ import {
 } from './mediaStore';
 import type { ApiUser, DictionaryEntry, Story } from './types';
 import { DEFAULT_SETTINGS, normalizeSettings, type UserSettings } from './settings';
+import {
+  isValidImportStatus,
+  isValidImportToken,
+  makeCustomDictionaryEntry,
+  nextCustomEntryId,
+  parseImportTokens,
+} from './vocabImport';
 
 export type WordStatus = 'new' | 'saved' | 'learning' | 'known' | 'needs_practice';
 export type Rating = 'again' | 'hard' | 'good' | 'easy';
@@ -121,6 +152,7 @@ export interface PersistedState {
   storyProgress: Record<string, StoryProgress>;
   categories: Category[];
   listeningMisses: Record<string, ListeningMiss>;
+  customDictionaryEntries: DictionaryEntry[];
   offline: OfflineState;
 }
 
@@ -158,6 +190,7 @@ function defaultState(): PersistedState {
     storyProgress: {},
     categories: [],
     listeningMisses: {},
+    customDictionaryEntries: [],
     offline: {
       offlineMode: false,
       autoCacheStories: true,
@@ -179,6 +212,9 @@ function loadPersisted(raw: any): PersistedState {
     storyProgress: raw.storyProgress || {},
     categories: Array.isArray(raw.categories) ? raw.categories : [],
     listeningMisses: raw.listeningMisses || {},
+    customDictionaryEntries: Array.isArray(raw.customDictionaryEntries)
+      ? raw.customDictionaryEntries
+      : [],
     offline: {
       offlineMode: raw.offline?.offlineMode === true,
       autoCacheStories: raw.offline?.autoCacheStories !== false,
@@ -247,14 +283,186 @@ function applyRatingToProgress(progress: WordProgress, rating: Rating, now: Date
 }
 
 // ---------------------------------------------------------------------------
+// Server sync state conversion + last-write-wins merging
+// ---------------------------------------------------------------------------
+const EPOCH_ISO = new Date(0).toISOString();
+
+function serverWordProgressToLocal(
+  rows: any[],
+  categoryIdMap: Map<number, number | null> = new Map(),
+): Record<string, WordProgress> {
+  const out: Record<string, WordProgress> = {};
+  for (const r of rows || []) {
+    const id = r.dictionaryEntryId ?? r.dictionary_entry_id;
+    if (!id) continue;
+    const rawCategoryId = r.categoryId ?? r.category_id ?? null;
+    const categoryId =
+      typeof rawCategoryId === 'number' && categoryIdMap.has(rawCategoryId)
+        ? categoryIdMap.get(rawCategoryId) ?? null
+        : rawCategoryId;
+    out[String(id)] = {
+      dictionaryEntryId: id,
+      status: r.status || 'learning',
+      dueAt: r.dueAt ?? r.due_at ?? null,
+      intervalDays: r.intervalDays ?? r.interval_days ?? 0,
+      easeFactor: r.easeFactor ?? r.ease_factor ?? 2.5,
+      reps: r.reps ?? 0,
+      lapses: r.lapses ?? 0,
+      knownStreak: r.knownStreak ?? r.known_streak ?? 0,
+      lastReviewedAt: r.lastReviewedAt ?? r.last_reviewed_at ?? null,
+      categoryId,
+      referenceSentenceId: r.referenceSentenceId ?? r.reference_sentence_id ?? null,
+      updatedAt: r.updatedAt ?? r.updated_at ?? EPOCH_ISO,
+    };
+  }
+  return out;
+}
+
+function serverStoryProgressToLocal(rows: any[]): Record<string, StoryProgress> {
+  const out: Record<string, StoryProgress> = {};
+  for (const r of rows || []) {
+    const id = r.storyId ?? r.story_id;
+    if (!id) continue;
+    out[String(id)] = {
+      storyId: id,
+      chapterId: r.chapterId ?? r.chapter_id ?? null,
+      sentenceId: r.sentenceId ?? r.sentence_id ?? null,
+      percentComplete: r.percentComplete ?? r.percent_complete ?? 0,
+      completedAt: r.completedAt ?? r.completed_at ?? null,
+      lastReadAt: r.lastReadAt ?? r.last_read_at ?? EPOCH_ISO,
+      updatedAt: r.updatedAt ?? r.updated_at ?? EPOCH_ISO,
+    };
+  }
+  return out;
+}
+
+function serverListeningMissesToLocal(rows: any[]): Record<string, ListeningMiss> {
+  const out: Record<string, ListeningMiss> = {};
+  for (const r of rows || []) {
+    const sid = r.sentenceId ?? r.sentence_id;
+    if (!sid) continue;
+    out[String(sid)] = {
+      sentenceId: sid,
+      missCount: r.missCount ?? r.miss_count ?? 1,
+      lastScore: r.lastScore ?? r.last_score ?? 0,
+      lastMissedAt: r.lastMissedAt ?? r.last_missed_at ?? EPOCH_ISO,
+    };
+  }
+  return out;
+}
+
+function serverCategoriesToLocal(rows: any[]): Category[] {
+  const out: Category[] = [];
+  for (const r of rows || []) {
+    if (!r || typeof r !== 'object') continue;
+    if (typeof r.id !== 'number' || typeof r.name !== 'string') continue;
+    out.push({
+      id: r.id,
+      name: r.name,
+      createdAt: r.createdAt ?? r.created_at ?? EPOCH_ISO,
+    });
+  }
+  return out;
+}
+
+interface MergeServerOptions {
+  adoptSettings?: boolean;
+  me?: { user?: ApiUser; settings?: Record<string, unknown> | null } | null;
+}
+
+function applyServerSyncToState(
+  current: PersistedState,
+  sync: SyncState | null | undefined,
+  outbox: SyncOutbox,
+  opts: MergeServerOptions = {},
+): PersistedState {
+  let next: PersistedState = { ...current };
+  if (opts.me?.user) next.user = opts.me.user;
+
+  const remoteSettings = sync?.settings ?? opts.me?.settings ?? null;
+  if (remoteSettings && (opts.adoptSettings || !outbox.settings)) {
+    next.settings = normalizeSettings(remoteSettings as any);
+  }
+
+  if (sync) {
+    if (typeof sync.revision === 'number') {
+      next.serverRevision = Math.max(current.serverRevision || 0, sync.revision);
+    }
+    const remoteCategories = serverCategoriesToLocal(sync.categories || []);
+    const categoryIdMap = new Map<number, number | null>();
+    if (remoteCategories.length > 0) {
+      const pendingCats = pendingCategoryKeys(outbox);
+      const pendingDeletedNames = pendingDeletedCategoryNames(outbox);
+      const byId = new Map<string, Category>();
+      const byName = new Map<string, Category>();
+      for (const category of current.categories) {
+        byId.set(String(category.id), category);
+        const nameKey = category.name.trim().toLowerCase();
+        if (!byName.has(nameKey)) byName.set(nameKey, category);
+      }
+      for (const remote of remoteCategories) {
+        const key = String(remote.id);
+        const nameKey = remote.name.trim().toLowerCase();
+        if (pendingDeletedNames.has(nameKey)) {
+          categoryIdMap.set(remote.id, null);
+          continue;
+        }
+        const existingById = byId.get(key);
+        if (existingById) {
+          categoryIdMap.set(remote.id, existingById.id);
+          if (
+            !pendingCats.has(key) &&
+            (existingById.name !== remote.name || existingById.createdAt !== remote.createdAt)
+          ) {
+            const merged = { ...existingById, ...remote, id: existingById.id };
+            byId.set(key, merged);
+            byName.set(merged.name.trim().toLowerCase(), merged);
+          }
+          continue;
+        }
+        const existingByName = byName.get(nameKey);
+        if (existingByName) {
+          // Server canonical category id differs from the local id; keep local.
+          categoryIdMap.set(remote.id, existingByName.id);
+          continue;
+        }
+        if (pendingCats.has(key)) continue;
+        byId.set(key, remote);
+        byName.set(nameKey, remote);
+        categoryIdMap.set(remote.id, remote.id);
+      }
+      next.categories = Array.from(byId.values());
+    }
+    const remoteWords = serverWordProgressToLocal(sync.wordProgress || [], categoryIdMap);
+    next.wordProgress = mergeByUpdatedAt(current.wordProgress, remoteWords, {
+      pendingKeys: pendingWordKeys(outbox),
+    });
+    const remoteStories = serverStoryProgressToLocal(sync.storyProgress || []);
+    next.storyProgress = mergeByUpdatedAt(current.storyProgress, remoteStories, {
+      pendingKeys: pendingStoryKeys(outbox),
+    });
+    const remoteMisses = serverListeningMissesToLocal(sync.listeningMisses || []);
+    next.listeningMisses = mergeByUpdatedAt(current.listeningMisses, remoteMisses, {
+      pendingKeys: pendingListeningKeys(outbox),
+      getUpdatedAt: (miss) => miss.lastMissedAt,
+    });
+  }
+
+  return next;
+}
+
+// ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
 export interface ImportResult {
   imported: number;
+  moved: number;
+  createdEntries: number;
   invalid: string[];
   duplicates: string[];
   category: Category | null;
   entryIds: number[];
+  importedEntryIds: number[];
 }
 
 export interface DueWordRow extends WordProgress {
@@ -294,9 +502,17 @@ export interface AppContextValue {
   reviewWord: (entryId: number, rating: Rating, now?: Date) => WordProgress;
   importWords: (
     input: string,
-    opts?: { categoryId?: number | null; categoryName?: string; status?: WordStatus },
+    opts?: {
+      categoryId?: number | null;
+      categoryName?: string;
+      status?: WordStatus;
+      fillCategoryFirst?: boolean;
+    },
   ) => ImportResult;
   createCategory: (name: string) => Category;
+  createCategoryStrict: (name: string) => Category;
+  updateCategory: (categoryId: number, name: string) => Category;
+  deleteCategory: (categoryId: number) => Category;
   dueWords: (opts?: { category?: 'all' | 'uncategorized' | number; hskLevel?: number | null; limit?: number; now?: Date }) => DueWordRow[];
   dueCount: (opts?: { category?: 'all' | 'uncategorized' | number; hskLevel?: number | null; now?: Date }) => number;
   dueCategoryCounts: (opts?: { hskLevel?: number | null; now?: Date }) => { all: number; uncategorized: number; categories: Record<number, number> };
@@ -322,6 +538,7 @@ export interface AppContextValue {
   resolveKey: (key: string) => ReturnType<typeof resolveMedia>;
   setCredits: (credits: number) => void;
   refreshUser: () => Promise<void>;
+  refreshFromServer: () => Promise<void>;
   syncNow: () => Promise<void>;
 }
 
@@ -345,9 +562,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dictionaryRef = useRef<DictionaryIndex | null>(null);
   const vocabAbortRef = useRef<AbortController | null>(null);
   const resumeOfflineRef = useRef(false);
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashSeq = useRef(0);
   const bootedRef = useRef(false);
+
+  // Background sync queue (persisted outbox, coalesced per record).
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+  const outboxRef = useRef<SyncOutbox>(createEmptyOutbox());
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushInFlightRef = useRef(false);
+  const flushOutboxRef = useRef<() => Promise<void>>(async () => {});
+  const retryDelayRef = useRef(1000);
+  const pullInFlightRef = useRef<Promise<void> | null>(null);
+  const unmountedRef = useRef(false);
 
   const pushFlash = useCallback((kind: 'info' | 'error', message: string) => {
     const id = ++flashSeq.current;
@@ -377,12 +604,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const applyTheme = useCallback((theme: string) => {
+    const resolved = theme === 'system' ? 'light' : theme;
     try {
       const fn = (window as any).__setTheme;
       if (typeof fn === 'function') fn(theme);
-      else document.documentElement.setAttribute('data-theme', theme === 'system' ? 'dark' : theme);
+      else document.documentElement.setAttribute('data-theme', resolved);
     } catch {
       /* ignore */
+    }
+    if (Capacitor.isNativePlatform()) {
+      const isDark = resolved === 'dark';
+      void StatusBar.setStyle({
+        style: isDark ? StatusBarStyle.Dark : StatusBarStyle.Light,
+      }).catch(() => undefined);
+      if (Capacitor.getPlatform() === 'android') {
+        try {
+          const plugin = registerPlugin<{ setSystemBarsLight?: (opts: { light: boolean }) => Promise<void> }>(
+            'BornFluentAudio',
+          );
+          void plugin.setSystemBarsLight?.({ light: !isDark }).catch(() => undefined);
+        } catch {
+          /* ignore */
+        }
+      }
     }
   }, []);
 
@@ -393,20 +637,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [catalogJson, dictEntries, saved] = await Promise.all([
+        const [catalogJson, dictEntries, saved, savedOutbox] = await Promise.all([
           loadCatalogJson(),
           loadDictionaryJson(),
           kvGet<PersistedState>(STATE_KEY),
+          kvGet<SyncOutbox>(OUTBOX_KEY),
           initMediaStore(),
         ]);
         if (cancelled) return;
+        let loaded = loadPersisted(saved);
         const catIdx = buildCatalogIndex(catalogJson);
-        const dictIdx = buildDictionaryIndex(dictEntries);
+        const customDictEntries = loaded.customDictionaryEntries || [];
+        const knownDictIds = new Set(dictEntries.map((entry) => entry.id));
+        const allDictEntries = [
+          ...dictEntries,
+          ...customDictEntries.filter((entry) => !knownDictIds.has(entry.id)),
+        ];
+        const dictIdx = buildDictionaryIndex(allDictEntries);
         catalogRef.current = catIdx;
         dictionaryRef.current = dictIdx;
         setCatalog(catIdx);
         setDictionary(dictIdx);
-        let loaded = loadPersisted(saved);
         // A previous download interrupted by app exit becomes paused.
         const interruptedOfflineLibrary =
           loaded.offline.offlineLibrary.status === 'downloading';
@@ -440,6 +691,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
             loaded.offline.offlineLibrary.status === 'paused');
         stateRef.current = loaded;
         setState(loaded);
+        const restoredOutbox = normalizeOutbox(savedOutbox);
+        outboxRef.current =
+          loaded.user && typeof loaded.user.id === 'number'
+            ? prepareOutbox(restoredOutbox, loaded.user.id)
+            : restoredOutbox;
         applyTheme(loaded.settings.theme);
         // Android edge-to-edge: report system-bar insets as CSS variables.
         if (Capacitor.getPlatform() === 'android') {
@@ -465,7 +721,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         bootedRef.current = true;
         setMediaVersion((v) => v + 1);
 
-        // Optional background session validation + sync + screenshot auto-login.
+        // Optional background session validation + sync + queued push flush.
         void (async () => {
           if (loaded.sessionToken && !loaded.offline.offlineMode) {
             try {
@@ -478,6 +734,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 mutate((s) => ({ ...s, user: null, sessionToken: null }));
               }
               // Network errors: stay local-first, keep the cached session.
+            }
+            if (hasPendingOutbox(outboxRef.current)) {
+              scheduleFlush(0);
             }
           }
         })();
@@ -493,8 +752,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Online/offline listeners + media refresh when coming online
   useEffect(() => {
-    const onOnline = () => setOnline(true);
-    const onOffline = () => setOnline(false);
+    const onOnline = () => {
+      onlineRef.current = true;
+      setOnline(true);
+    };
+    const onOffline = () => {
+      onlineRef.current = false;
+      setOnline(false);
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
@@ -503,162 +768,201 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // -------------------------------------------------------------------------
-  // Sync helpers
-  // -------------------------------------------------------------------------
-  const serverWordProgressToLocal = (rows: any[]): Record<string, WordProgress> => {
-    const out: Record<string, WordProgress> = {};
-    for (const r of rows || []) {
-      const id = r.dictionaryEntryId ?? r.dictionary_entry_id;
-      if (!id) continue;
-      out[String(id)] = {
-        dictionaryEntryId: id,
-        status: r.status || 'learning',
-        dueAt: r.dueAt ?? r.due_at ?? null,
-        intervalDays: r.intervalDays ?? r.interval_days ?? 0,
-        easeFactor: r.easeFactor ?? r.ease_factor ?? 2.5,
-        reps: r.reps ?? 0,
-        lapses: r.lapses ?? 0,
-        knownStreak: r.knownStreak ?? r.known_streak ?? 0,
-        lastReviewedAt: r.lastReviewedAt ?? r.last_reviewed_at ?? null,
-        categoryId: r.categoryId ?? r.category_id ?? null,
-        referenceSentenceId: r.referenceSentenceId ?? r.reference_sentence_id ?? null,
-        updatedAt: r.updatedAt ?? r.updated_at ?? new Date().toISOString(),
-      };
-    }
-    return out;
-  };
+  // Clear background-sync timers when the provider unmounts.
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    };
+  }, []);
 
-  const serverStoryProgressToLocal = (rows: any[]): Record<string, StoryProgress> => {
-    const out: Record<string, StoryProgress> = {};
-    for (const r of rows || []) {
-      const id = r.storyId ?? r.story_id;
-      if (!id) continue;
-      out[String(id)] = {
-        storyId: id,
-        chapterId: r.chapterId ?? r.chapter_id ?? null,
-        sentenceId: r.sentenceId ?? r.sentence_id ?? null,
-        percentComplete: r.percentComplete ?? r.percent_complete ?? 0,
-        completedAt: r.completedAt ?? r.completed_at ?? null,
-        lastReadAt: r.lastReadAt ?? r.last_read_at ?? new Date().toISOString(),
-        updatedAt: r.updatedAt ?? r.updated_at ?? new Date().toISOString(),
-      };
+  // -------------------------------------------------------------------------
+  // Background sync helpers
+  // -------------------------------------------------------------------------
+  const persistOutbox = useCallback((next: SyncOutbox) => {
+    outboxRef.current = next;
+    void kvSet(OUTBOX_KEY, next).catch((err) => console.warn('outbox persist failed', err));
+  }, []);
+
+  const scheduleFlush = useCallback((delay = 0) => {
+    if (unmountedRef.current) return;
+    if (flushTimerRef.current) {
+      if (delay > 0) return;
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
     }
-    return out;
-  };
+    flushTimerRef.current = setTimeout(() => {
+      flushTimerRef.current = null;
+      void flushOutboxRef.current();
+    }, delay);
+  }, []);
+
+  const flushOutbox = useCallback(async () => {
+    if (flushInFlightRef.current) return;
+    if (unmountedRef.current) return;
+    const outbox = outboxRef.current;
+    const batch = takeOutboxBatch(outbox);
+    if (!batch) return;
+    const s = stateRef.current;
+    if (!s.sessionToken || !s.user) return;
+    if (s.offline.offlineMode) return;
+    if (!onlineRef.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    flushInFlightRef.current = true;
+    try {
+      const res = await api.postSync({
+        baseRevision: s.serverRevision ?? 0,
+        ...batch.payload,
+      });
+      if (unmountedRef.current) return;
+      if (stateRef.current.sessionToken !== s.sessionToken || stateRef.current.user?.id !== s.user?.id) {
+        // Signed out / switched account while the push was in flight.
+        return;
+      }
+      const acked = ackOutboxBatch(outboxRef.current, batch);
+      persistOutbox(acked);
+      retryDelayRef.current = 1000;
+
+      const revision = typeof res?.revision === 'number' ? res.revision : null;
+      const serverState = res?.serverState;
+      if (revision != null || serverState) {
+        let nextState: PersistedState | null = null;
+        mutate((current) => {
+          let next = serverState
+            ? applyServerSyncToState(
+                current,
+                {
+                  ...serverState,
+                  revision: revision ?? current.serverRevision ?? 0,
+                } as SyncState,
+                outboxRef.current,
+              )
+            : current;
+          if (revision != null) {
+            next = {
+              ...next,
+              serverRevision: Math.max(next.serverRevision || 0, revision),
+            };
+          }
+          nextState = next;
+          return next;
+        });
+        if (nextState && serverState) applyTheme((nextState as PersistedState).settings.theme);
+      }
+
+      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(50);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        // Let the auth layer handle an expired session; do not spin on it.
+        return;
+      }
+      const delay = retryDelayRef.current;
+      retryDelayRef.current = Math.min(delay * 2, 30_000);
+      scheduleFlush(delay);
+    } finally {
+      flushInFlightRef.current = false;
+    }
+  }, [applyTheme, mutate, persistOutbox, scheduleFlush]);
+
+  flushOutboxRef.current = flushOutbox;
+
+  const enqueueSync = useCallback(
+    (queue: (outbox: SyncOutbox, userId: number | null) => SyncOutbox) => {
+      const s = stateRef.current;
+      if (!s.sessionToken || !s.user) return;
+      const next = queue(outboxRef.current, s.user.id ?? null);
+      persistOutbox(next);
+      scheduleFlush(0);
+    },
+    [persistOutbox, scheduleFlush],
+  );
 
   const hydrateFromServer = useCallback(
     async (opts: { adoptSettings?: boolean } = {}) => {
-    try {
-      const [me, sync] = await Promise.all([api.me(), api.getSync().catch(() => null)]);
-      const nextState = mutate((s) => {
-        let next: PersistedState = { ...s, user: me.user };
-        // Local-first: only adopt server settings on a fresh login (or a
-        // different user); background refresh keeps the local settings.
-        const sameUser = s.user && s.user.id === me.user.id;
-        if (me.settings && (opts.adoptSettings || !sameUser)) {
-          next.settings = normalizeSettings(me.settings as any);
-        }
-        if (sync) {
-          next.serverRevision =
-            typeof sync.revision === 'number' ? sync.revision : next.serverRevision;
-          const remoteWords = serverWordProgressToLocal(sync.wordProgress);
-          next.wordProgress = { ...remoteWords, ...next.wordProgress };
-          const remoteStories = serverStoryProgressToLocal(sync.storyProgress);
-          next.storyProgress = { ...remoteStories, ...next.storyProgress };
-          if (Array.isArray(sync.categories) && next.categories.length === 0) {
-            next.categories = sync.categories.map((c: any) => ({
-              id: c.id,
-              name: c.name,
-              createdAt: c.createdAt || new Date().toISOString(),
-            }));
-          }
-          for (const m of sync.listeningMisses || []) {
-            const sid = m.sentenceId ?? m.sentence_id;
-            if (sid && !next.listeningMisses[String(sid)]) {
-              next.listeningMisses[String(sid)] = {
-                sentenceId: sid,
-                missCount: m.missCount ?? m.miss_count ?? 1,
-                lastScore: m.lastScore ?? m.last_score ?? 0,
-                lastMissedAt: m.lastMissedAt ?? m.last_missed_at ?? new Date().toISOString(),
-              };
-            }
-          }
-        }
-        return next;
-      });
-      applyTheme(nextState.settings.theme);
-    } catch {
-      /* offline — ignore */
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      try {
+        const [me, sync] = await Promise.all([
+          api.me().catch(() => null),
+          api.getSync().catch(() => null),
+        ]);
+        if (!me && !sync) return;
+        const nextState = mutate((s) => {
+          const sameUser = s.user && me?.user && s.user.id === me.user.id;
+          return applyServerSyncToState(s, sync, outboxRef.current, {
+            adoptSettings: opts.adoptSettings || !sameUser,
+            me,
+          });
+        });
+        applyTheme(nextState.settings.theme);
+      } catch {
+        /* offline — ignore */
+      }
     },
     [applyTheme, mutate],
   );
 
-  const buildSyncPayload = (s: PersistedState) => ({
-    baseRevision: s.serverRevision ?? 0,
-    settings: s.settings,
-    wordProgress: Object.values(s.wordProgress).map((p) => ({
-      dictionaryEntryId: p.dictionaryEntryId,
-      status: p.status,
-      dueAt: p.dueAt,
-      intervalDays: p.intervalDays,
-      easeFactor: p.easeFactor,
-      reps: p.reps,
-      lapses: p.lapses,
-      knownStreak: p.knownStreak,
-      lastReviewedAt: p.lastReviewedAt,
-      categoryId: p.categoryId,
-      referenceSentenceId: p.referenceSentenceId,
-      updatedAt: p.updatedAt,
-    })),
-    categories: s.categories,
-    storyProgress: Object.values(s.storyProgress).map((p) => ({
-      storyId: p.storyId,
-      chapterId: p.chapterId,
-      sentenceId: p.sentenceId,
-      percentComplete: p.percentComplete,
-      completedAt: p.completedAt,
-      lastReadAt: p.lastReadAt,
-      updatedAt: p.updatedAt,
-    })),
-    listeningMisses: Object.values(s.listeningMisses),
-  });
-
-  const scheduleSyncPush = useCallback(() => {
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(() => {
-      syncTimerRef.current = null;
-      const s = stateRef.current;
-      if (!s.sessionToken || !s.user) return;
-      if (s.offline.offlineMode) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      void api
-        .postSync(buildSyncPayload(s))
-        .then((res) => {
-          if (typeof res?.revision === 'number') {
-            mutate((current) => ({
-              ...current,
-              serverRevision: Math.max(current.serverRevision || 0, res.revision),
-            }));
-          }
-        })
-        .catch(() => undefined);
-    }, 600);
-  }, [mutate]);
-
-  const syncNow = useCallback(async () => {
+  /** Background pull: fetch the latest server state and merge it locally. */
+  const refreshFromServer = useCallback(async () => {
     const s = stateRef.current;
     if (!s.sessionToken || !s.user) return;
-    const res = await api.postSync(buildSyncPayload(s));
-    if (typeof res?.revision === 'number') {
-      mutate((current) => ({
-        ...current,
-        serverRevision: Math.max(current.serverRevision || 0, res.revision),
-      }));
+    if (s.offline.offlineMode) return;
+    if (!onlineRef.current) return;
+    if (pullInFlightRef.current) return pullInFlightRef.current;
+    const run = (async () => {
+      try {
+        const [me, sync] = await Promise.all([
+          api.me().catch(() => null),
+          api.getSync().catch(() => null),
+        ]);
+        if (!me && !sync) return;
+        if (unmountedRef.current) return;
+        const nextState = mutate((current) =>
+          applyServerSyncToState(current, sync, outboxRef.current, { me }),
+        );
+        applyTheme(nextState.settings.theme);
+      } catch {
+        /* offline — keep local state */
+      }
+    })();
+    pullInFlightRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (pullInFlightRef.current === run) pullInFlightRef.current = null;
     }
-  }, [mutate]);
+  }, [applyTheme, mutate]);
+
+  const syncNow = useCallback(async () => {
+    await flushOutbox();
+    await refreshFromServer();
+  }, [flushOutbox, refreshFromServer]);
+
+  // Flush queued edits / pull updates whenever we become online, sign in,
+  // or leave offline mode. All of this runs in the background.
+  useEffect(() => {
+    if (!booted) return;
+    if (!state.sessionToken || !state.user) return;
+    if (state.offline.offlineMode) return;
+    if (!online) return;
+    if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booted, online, state.sessionToken, state.user?.id, state.offline.offlineMode, scheduleFlush]);
+
+  // Refresh in the background when the app returns to the foreground.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+      void refreshFromServer();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [refreshFromServer, scheduleFlush]);
 
   // -------------------------------------------------------------------------
   // Auth
@@ -673,10 +977,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string) => {
       const res = await api.login({ username, password });
       setAuthToken(res.token);
+      persistOutbox(prepareOutbox(outboxRef.current, res.user.id ?? null));
       mutate((s) => ({ ...s, sessionToken: res.token, user: res.user }));
       await hydrateFromServer({ adoptSettings: true });
     },
-    [hydrateFromServer, mutate],
+    [hydrateFromServer, mutate, persistOutbox],
   );
 
   const login = useCallback(
@@ -694,10 +999,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         password_confirmation: passwordConfirmation,
       });
       setAuthToken(res.token);
+      persistOutbox(prepareOutbox(outboxRef.current, res.user.id ?? null));
       mutate((s) => ({ ...s, sessionToken: res.token, user: res.user }));
       await hydrateFromServer({ adoptSettings: true });
     },
-    [hydrateFromServer, mutate],
+    [hydrateFromServer, mutate, persistOutbox],
   );
 
   const logout = useCallback(async () => {
@@ -707,11 +1013,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     setAuthToken(null);
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    persistOutbox(createEmptyOutbox());
     const fresh = defaultState();
     fresh.offline = stateRef.current.offline;
+    fresh.customDictionaryEntries = stateRef.current.customDictionaryEntries;
     persist(fresh);
     applyTheme(fresh.settings.theme);
-  }, [applyTheme, persist]);
+  }, [applyTheme, persist, persistOutbox]);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -735,9 +1047,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (patch: Partial<UserSettings>, opts: { persist?: boolean } = {}) => {
       const next = mutate((s) => ({ ...s, settings: normalizeSettings({ ...s.settings, ...patch }) }));
       if (patch.theme) applyTheme(next.settings.theme);
-      if (opts.persist !== false) scheduleSyncPush();
+      if (opts.persist !== false) {
+        enqueueSync((outbox, userId) =>
+          enqueueSettings(outbox, userId, next.settings as unknown as Record<string, unknown>),
+        );
+      }
     },
-    [applyTheme, mutate, scheduleSyncPush],
+    [applyTheme, enqueueSync, mutate],
   );
 
   const applyThemeChoice = useCallback(
@@ -762,6 +1078,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       opts: { categoryId?: number | null; referenceSentenceId?: number | null } = {},
     ) => {
       const now = new Date();
+      let updated: WordProgress | null = null;
       mutate((s) => {
         const existing = s.wordProgress[String(entryId)];
         const base = existing
@@ -782,11 +1099,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (opts.referenceSentenceId !== undefined) base.referenceSentenceId = opts.referenceSentenceId;
           base.updatedAt = now.toISOString();
         }
+        updated = base;
         return { ...s, wordProgress: { ...s.wordProgress, [String(entryId)]: base } };
       });
-      scheduleSyncPush();
+      if (updated) {
+        const changed = updated as WordProgress;
+        enqueueSync((outbox, userId) => enqueueWordProgress(outbox, userId, changed));
+      }
     },
-    [mutate, scheduleSyncPush],
+    [enqueueSync, mutate],
   );
 
   const reviewWord = useCallback(
@@ -798,17 +1119,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updated = next;
         return { ...s, wordProgress: { ...s.wordProgress, [String(entryId)]: next } };
       });
-      scheduleSyncPush();
+      if (updated) {
+        const changed = updated as unknown as WordProgress;
+        enqueueSync((outbox, userId) => enqueueWordProgress(outbox, userId, changed));
+      }
       return updated as unknown as WordProgress;
     },
-    [mutate, scheduleSyncPush],
+    [enqueueSync, mutate],
   );
 
   const createCategory = useCallback(
     (name: string) => {
+      const trimmedName = name.trim();
+      if (trimmedName.length < 1 || trimmedName.length > 40) {
+        throw new Error('invalid_category');
+      }
       let created: Category | null = null;
+      let isNew = false;
       mutate((s) => {
-        const trimmed = name.trim();
+        const trimmed = trimmedName;
         const existing = s.categories.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
         if (existing) {
           created = existing;
@@ -816,79 +1145,258 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         const nextId = s.categories.reduce((m, c) => Math.max(m, c.id), 0) + 1;
         created = { id: nextId, name: trimmed, createdAt: new Date().toISOString() };
+        isNew = true;
         return { ...s, categories: [...s.categories, created] };
       });
-      scheduleSyncPush();
+      if (isNew && created) {
+        const changed = created as Category;
+        enqueueSync((outbox, userId) => enqueueCategory(outbox, userId, changed));
+      }
       return created as unknown as Category;
     },
-    [mutate, scheduleSyncPush],
+    [enqueueSync, mutate],
+  );
+
+  const createCategoryStrict = useCallback(
+    (name: string): Category => {
+      const trimmed = name.trim();
+      if (trimmed.length < 1) throw new Error('blank');
+      if (trimmed.length > 40) throw new Error('too_long');
+      const duplicate = stateRef.current.categories.some(
+        (category) => category.name.trim().toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (duplicate) throw new Error('duplicate');
+      return createCategory(trimmed);
+    },
+    [createCategory],
+  );
+
+  const updateCategory = useCallback(
+    (categoryId: number, name: string): Category => {
+      const trimmed = name.trim();
+      if (trimmed.length < 1) throw new Error('blank');
+      if (trimmed.length > 40) throw new Error('too_long');
+      let updated: Category | null = null;
+      mutate((s) => {
+        const target = s.categories.find((category) => category.id === categoryId);
+        if (!target) return s;
+        const duplicate = s.categories.some(
+          (category) =>
+            category.id !== categoryId &&
+            category.name.trim().toLowerCase() === trimmed.toLowerCase(),
+        );
+        if (duplicate) throw new Error('duplicate');
+        updated = { ...target, name: trimmed };
+        return {
+          ...s,
+          categories: s.categories.map((category) =>
+            category.id === categoryId ? (updated as Category) : category,
+          ),
+        };
+      });
+      if (!updated) throw new Error('not_found');
+      const changed = updated as Category;
+      enqueueSync((outbox, userId) => enqueueCategory(outbox, userId, changed));
+      return changed;
+    },
+    [enqueueSync, mutate],
+  );
+
+  const deleteCategory = useCallback(
+    (categoryId: number): Category => {
+      let removed: Category | null = null;
+      const changedProgress: WordProgress[] = [];
+      const nowIso = new Date().toISOString();
+      mutate((s) => {
+        const target = s.categories.find((category) => category.id === categoryId);
+        if (!target) return s;
+        removed = target;
+        const wp = { ...s.wordProgress };
+        for (const [key, progress] of Object.entries(wp)) {
+          if (progress.categoryId === categoryId) {
+            const next = { ...progress, categoryId: null, updatedAt: nowIso };
+            wp[key] = next;
+            changedProgress.push(next);
+          }
+        }
+        return {
+          ...s,
+          categories: s.categories.filter((category) => category.id !== categoryId),
+          wordProgress: wp,
+        };
+      });
+      if (!removed) throw new Error('not_found');
+      const deleted = removed as Category;
+      enqueueSync((outbox, userId) => enqueueDeletedCategory(outbox, userId, deleted));
+      for (const changed of changedProgress) {
+        enqueueSync((outbox, userId) => enqueueWordProgress(outbox, userId, changed));
+      }
+      return deleted;
+    },
+    [enqueueSync, mutate],
   );
 
   const importWords = useCallback(
     (
       input: string,
-      opts: { categoryId?: number | null; categoryName?: string; status?: WordStatus } = {},
+      opts: {
+        categoryId?: number | null;
+        categoryName?: string;
+        status?: WordStatus;
+        fillCategoryFirst?: boolean;
+      } = {},
     ): ImportResult => {
-      const dict = dictionaryRef.current;
       const status = opts.status || 'learning';
-      const tokens = Array.from(
-        new Set(
-          input
-            .split(/[,，、\r\n]+/u)
-            .map((t) => t.trim())
-            .filter(Boolean),
-        ),
-      );
+      if (!isValidImportStatus(status)) {
+        throw new Error('invalid_status');
+      }
+      const fillCategoryFirst = opts.fillCategoryFirst === true;
+      const tokens = parseImportTokens(input);
+      if (tokens.length === 0) {
+        throw new Error('empty');
+      }
       if (tokens.length > 500) {
         throw new Error('too_many');
       }
+
+      // Category precedence matches the reference: a trimmed new-category name
+      // wins over an existing category selection.
       let category: Category | null = null;
-      if (opts.categoryId) {
-        category = stateRef.current.categories.find((c) => c.id === opts.categoryId) || null;
-      } else if (opts.categoryName && opts.categoryName.trim()) {
-        category = createCategory(opts.categoryName.trim());
+      const categoryName = (opts.categoryName || '').trim();
+      if (categoryName !== '') {
+        category = createCategory(categoryName);
+      } else if (opts.categoryId !== null && opts.categoryId !== undefined) {
+        const categoryId = Number(opts.categoryId);
+        category =
+          Number.isInteger(categoryId)
+            ? stateRef.current.categories.find((item) => item.id === categoryId) || null
+            : null;
+        if (!category) throw new Error('invalid_category');
       }
+
       const invalid: string[] = [];
       const duplicates: string[] = [];
       const entryIds: number[] = [];
+      const importedEntryIds: number[] = [];
+      const changedProgress: WordProgress[] = [];
+      let addedEntries: DictionaryEntry[] = [];
+      let imported = 0;
+      let moved = 0;
+      let createdEntries = 0;
       const now = new Date();
+      const nowIso = now.toISOString();
+
       mutate((s) => {
+        const dict = dictionaryRef.current;
         const wp = { ...s.wordProgress };
+        const customEntries = [...(s.customDictionaryEntries || [])];
+        let nextId = nextCustomEntryId(customEntries, Object.keys(wp));
+
         for (const token of tokens) {
-          if (!token || token.length > 16 || !dict) {
+          if (!isValidImportToken(token)) {
             invalid.push(token);
             continue;
           }
-          const entry = dict.bySimplified.get(token)?.[0] || dict.byKey.get(`${token.split(/\s+/)[0]}\u0000`) || null;
+          // Match exact simplified form only (never compounds/substrings).
+          let entry: DictionaryEntry | null =
+            dict?.bySimplified.get(token)?.[0] ||
+            customEntries.find((item) => item.simplified === token) ||
+            null;
           if (!entry) {
-            invalid.push(token);
-            continue;
+            entry = makeCustomDictionaryEntry(token, nextId);
+            nextId += 1;
+            customEntries.push(entry);
+            addedEntries.push(entry);
+            createdEntries += 1;
           }
+
           const existing = wp[String(entry.id)];
           if (existing && existing.status !== 'new') {
-            duplicates.push(token);
+            if (
+              fillCategoryFirst &&
+              category !== null &&
+              existing.categoryId !== category.id
+            ) {
+              const movedProgress: WordProgress = {
+                ...existing,
+                categoryId: category.id,
+                updatedAt: nowIso,
+              };
+              wp[String(entry.id)] = movedProgress;
+              entryIds.push(entry.id);
+              changedProgress.push(movedProgress);
+              moved += 1;
+            } else {
+              duplicates.push(token);
+            }
             continue;
           }
-          const base = existing
-            ? {
-                ...existing,
-                status,
-                dueAt: status === 'learning' || status === 'needs_practice' ? now.toISOString() : null,
-                categoryId: category ? category.id : existing.categoryId,
-                updatedAt: now.toISOString(),
-              }
-            : {
-                ...makeWordProgress(entry.id, status, { now, categoryId: category ? category.id : null }),
-              };
-          wp[String(entry.id)] = base;
+
+          let progress: WordProgress;
+          if (existing) {
+            // Promote an existing "new" row the same way mark_word/3 does.
+            progress = { ...existing, status, knownStreak: 0 };
+            if (
+              (status === 'learning' || status === 'needs_practice') &&
+              (!progress.dueAt || new Date(progress.dueAt).getTime() > now.getTime())
+            ) {
+              progress.dueAt = nowIso;
+            }
+            if (status === 'new' || status === 'saved') progress.dueAt = null;
+            if (category) progress.categoryId = category.id;
+            progress.updatedAt = nowIso;
+          } else {
+            progress = makeWordProgress(entry.id, status, {
+              now,
+              categoryId: category ? category.id : null,
+            });
+          }
+          wp[String(entry.id)] = progress;
           entryIds.push(entry.id);
+          importedEntryIds.push(entry.id);
+          changedProgress.push(progress);
+          imported += 1;
         }
-        return { ...s, wordProgress: wp };
+        return {
+          ...s,
+          wordProgress: wp,
+          customDictionaryEntries:
+            addedEntries.length > 0 ? customEntries : s.customDictionaryEntries || [],
+        };
       });
-      scheduleSyncPush();
-      return { imported: entryIds.length, invalid, duplicates, category, entryIds };
+
+      if (addedEntries.length > 0) {
+        const knownIds = new Set(addedEntries.map((entry) => entry.id));
+        const currentEntries = dictionaryRef.current?.entries || [];
+        const nextEntries = [
+          ...currentEntries.filter((entry) => !knownIds.has(entry.id)),
+          ...addedEntries,
+        ];
+        const nextIndex = buildDictionaryIndex(nextEntries);
+        dictionaryRef.current = nextIndex;
+        setDictionary(nextIndex);
+      }
+
+      if (category && changedProgress.length > 0) {
+        const syncCategory = category;
+        enqueueSync((outbox, userId) => enqueueCategory(outbox, userId, syncCategory));
+      }
+      for (const changed of changedProgress) {
+        enqueueSync((outbox, userId) => enqueueWordProgress(outbox, userId, changed));
+      }
+
+      return {
+        imported,
+        moved,
+        createdEntries,
+        invalid,
+        duplicates,
+        category,
+        entryIds,
+        importedEntryIds,
+      };
     },
-    [createCategory, mutate, scheduleSyncPush],
+    [createCategory, enqueueSync, mutate],
   );
 
   const dueWords = useCallback(
@@ -980,10 +1488,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         result = next;
         return { ...s, storyProgress: { ...s.storyProgress, [String(storyId)]: next } };
       });
-      scheduleSyncPush();
+      if (result) {
+        const changed = result as unknown as StoryProgress;
+        enqueueSync((outbox, userId) => enqueueStoryProgress(outbox, userId, changed));
+      }
       return result as unknown as StoryProgress;
     },
-    [mutate, scheduleSyncPush],
+    [enqueueSync, mutate],
   );
 
   const storyStats = useCallback((storyId: number) => {
@@ -1006,25 +1517,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // -------------------------------------------------------------------------
   const recordListeningResult = useCallback(
     (sentenceId: number, score: number, passingScore = 80) => {
+      let cleared = false;
+      let updatedMiss: ListeningMiss | null = null;
       mutate((s) => {
         const misses = { ...s.listeningMisses };
         const key = String(sentenceId);
         if (score >= passingScore) {
+          if (misses[key]) cleared = true;
           delete misses[key];
         } else {
           const existing = misses[key];
-          misses[key] = {
+          updatedMiss = {
             sentenceId,
             missCount: (existing?.missCount || 0) + 1,
             lastScore: score,
             lastMissedAt: new Date().toISOString(),
           };
+          misses[key] = updatedMiss;
         }
         return { ...s, listeningMisses: misses };
       });
-      scheduleSyncPush();
+      if (cleared) {
+        enqueueSync((outbox, userId) =>
+          enqueueDeletedListeningMiss(outbox, userId, sentenceId),
+        );
+      } else if (updatedMiss) {
+        const changed = updatedMiss as ListeningMiss;
+        enqueueSync((outbox, userId) => enqueueListeningMiss(outbox, userId, changed));
+      }
     },
-    [mutate, scheduleSyncPush],
+    [enqueueSync, mutate],
   );
 
   const setListeningMissesFromServer = useCallback(
@@ -1442,6 +1964,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       reviewWord,
       importWords,
       createCategory,
+      createCategoryStrict,
+      updateCategory,
+      deleteCategory,
       dueWords,
       dueCount,
       dueCategoryCounts,
@@ -1464,6 +1989,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resolveKey,
       setCredits,
       refreshUser,
+      refreshFromServer,
       syncNow,
     };
   }, [
@@ -1489,6 +2015,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     reviewWord,
     importWords,
     createCategory,
+    createCategoryStrict,
+    updateCategory,
+    deleteCategory,
     dueWords,
     dueCount,
     dueCategoryCounts,
@@ -1511,6 +2040,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     resolveKey,
     setCredits,
     refreshUser,
+    refreshFromServer,
     syncNow,
   ]);
 

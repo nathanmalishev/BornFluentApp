@@ -7,7 +7,7 @@
  * Shuffle ordering in the Elixir reference sorts by `:erlang.phash2({seed,
  * entry_id})`. This port uses a stable 32-bit FNV-1a hash of the same pair
  * (`stableHash32(seed, entryId)`) so ordering is deterministic across reloads
- * and JS runtimes. The same hash drives the hard-card 4..10 requeue spread;
+ * and JS runtimes. The same hash drives the hard-card 2..4 requeue spread;
  * ordering may differ from the Elixir server, but all session invariants match.
  */
 
@@ -48,8 +48,8 @@ export const RATING_KEYS: readonly Rating[] = ["again", "hard", "good", "easy"];
 export const COMPLETED_RATING_KEYS: readonly Rating[] = ["good", "easy"];
 export const REQUEUE_RATING_KEYS: readonly Rating[] = ["again", "hard"];
 export const AGAIN_REQUEUE_GAP = 2;
-export const HARD_REQUEUE_MIN_GAP = 4;
-export const HARD_REQUEUE_MAX_GAP = 10;
+export const HARD_REQUEUE_MIN_GAP = 2;
+export const HARD_REQUEUE_MAX_GAP = 4;
 export const MODES: readonly FlashcardMode[] = ["read", "listen", "both"];
 export const URL_PARAM_KEYS = [
   "mode",

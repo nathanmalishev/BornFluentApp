@@ -79,13 +79,13 @@ function fontSizeLabel(size: string): string {
 function themeLabel(theme: string): string {
   switch (theme) {
     case 'light':
-      return 'Light';
+      return 'White';
     case 'warm':
       return 'Warm';
     case 'dark':
       return 'Dark';
     default:
-      return 'Dark';
+      return 'White';
   }
 }
 
@@ -347,7 +347,7 @@ export function SettingsSheet({
                   aria-pressed={settings.theme === theme ? 'true' : 'false'}
                   className={segmentClass(settings.theme === theme)}
                 >
-                  {theme === 'light' ? 'Light' : theme === 'warm' ? 'Warm' : 'Dark'}
+                  {theme === 'light' ? 'White' : theme === 'warm' ? 'Warm' : 'Dark'}
                 </button>
               ))}
             </div>

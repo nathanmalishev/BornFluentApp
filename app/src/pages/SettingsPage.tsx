@@ -13,9 +13,9 @@ const PINYIN_OPTIONS = [
 ] as const;
 
 const THEME_OPTIONS = [
-  { value: 'dark', label: 'Dark', subtitle: 'Low light', swatch: 'bg-neutral-800' },
+  { value: 'light', label: 'White', subtitle: 'Blush', swatch: 'bg-rose-100' },
   { value: 'warm', label: 'Warm', subtitle: 'Paper', swatch: 'bg-amber-200' },
-  { value: 'light', label: 'Light', subtitle: 'Daylight', swatch: 'bg-stone-100' },
+  { value: 'dark', label: 'Dark', subtitle: 'Low light', swatch: 'bg-neutral-800' },
 ] as const;
 
 const FONT_SIZE_OPTIONS = [
@@ -392,7 +392,7 @@ export function SettingsPage() {
                   Theme
                 </p>
                 <div role="group" aria-labelledby="theme-label">
-                  <SegmentedGroup>
+                  <SegmentedGroup className="grid grid-cols-3">
                     {THEME_OPTIONS.map((option) => (
                       <OptionChip
                         key={option.value}
