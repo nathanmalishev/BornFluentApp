@@ -20,8 +20,11 @@ import { api, ApiError, errorMessage, setAuthToken, type SyncState } from './api
 import {
   buildCatalogIndex,
   buildDictionaryIndex,
+  loadCachedServerDictionaryEntries,
   loadCatalogJson,
   loadDictionaryJson,
+  loadServerDictionaryEntries,
+  mergeDictionaryEntries,
   storyKnownWordStats,
   storyWordCount as countStoryWords,
   type CatalogIndex,
@@ -637,9 +640,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [catalogJson, dictEntries, saved, savedOutbox] = await Promise.all([
+        const [catalogJson, dictEntries, cachedServerEntries, saved, savedOutbox] = await Promise.all([
           loadCatalogJson(),
           loadDictionaryJson(),
+          loadCachedServerDictionaryEntries(),
           kvGet<PersistedState>(STATE_KEY),
           kvGet<SyncOutbox>(OUTBOX_KEY),
           initMediaStore(),
@@ -648,9 +652,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let loaded = loadPersisted(saved);
         const catIdx = buildCatalogIndex(catalogJson);
         const customDictEntries = loaded.customDictionaryEntries || [];
-        const knownDictIds = new Set(dictEntries.map((entry) => entry.id));
+        const bundledWithServer = mergeDictionaryEntries(dictEntries, cachedServerEntries);
+        const knownDictIds = new Set(bundledWithServer.map((entry) => entry.id));
         const allDictEntries = [
-          ...dictEntries,
+          ...bundledWithServer,
           ...customDictEntries.filter((entry) => !knownDictIds.has(entry.id)),
         ];
         const dictIdx = buildDictionaryIndex(allDictEntries);
@@ -720,6 +725,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setBooted(true);
         bootedRef.current = true;
         setMediaVersion((v) => v + 1);
+
+        // Optional background dictionary refresh: the bundled dictionary is
+        // already loaded and rendered; merge DB-only entries when they arrive.
+        void (async () => {
+          const serverEntries = await loadServerDictionaryEntries();
+          if (cancelled || !serverEntries || serverEntries.length === 0) return;
+          const current = dictionaryRef.current;
+          if (!current) return;
+          const merged = mergeDictionaryEntries(current.entries, serverEntries);
+          if (merged === current.entries) return;
+          const nextIndex = buildDictionaryIndex(merged);
+          dictionaryRef.current = nextIndex;
+          setDictionary(nextIndex);
+        })();
 
         // Optional background session validation + sync + queued push flush.
         void (async () => {
@@ -2055,7 +2074,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }
   if (!value) {
-    return <div className="min-h-dvh bg-base-100" data-boot-splash="true" />;
+    return (
+      <div className="bf-boot" data-boot-splash="true" role="status" aria-label="Loading BornFluent">
+        <img src="/images/logo-mark.svg" alt="" width={56} height={56} />
+        <span>BornFluent</span>
+      </div>
+    );
   }
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

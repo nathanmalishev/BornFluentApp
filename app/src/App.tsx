@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
@@ -6,25 +6,96 @@ import { AppProvider, useApp } from './lib/store';
 import { PlayerProvider } from './lib/audio/PlayerProvider';
 import { RequireAuth } from './components/AuthGuard';
 import { LibraryPage } from './pages/LibraryPage';
-import { ReaderPage } from './pages/ReaderPage';
-import { CarModePage } from './pages/CarModePage';
 import { CommunityPage } from './pages/CommunityPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
-import { VocabPage } from './pages/VocabPage';
-import { CategoriesPage } from './pages/CategoriesPage';
-import { FlashcardsPage } from './pages/FlashcardsPage';
-import { ToneGuessPage } from './pages/ToneGuessPage';
-import { ListeningGamePage } from './pages/ListeningGamePage';
-import { PracticePage } from './pages/PracticePage';
-import { PracticeSetupPage } from './pages/PracticeSetupPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { AccountPage } from './pages/AccountPage';
-import { CustomNewPage } from './pages/CustomNewPage';
-import { CustomDetailsPage } from './pages/CustomDetailsPage';
-import { CustomStoriesPage } from './pages/CustomStoriesPage';
-import { LegalPage } from './pages/LegalPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+
+// Route-level code splitting keeps the initial native/web bundle focused on the
+// library screen; heavy screens (reader, practice, tone guess, listening) load
+// on demand.
+const routeLoaders = {
+  reader: () => import('./pages/ReaderPage').then((m) => ({ default: m.ReaderPage })),
+  carMode: () => import('./pages/CarModePage').then((m) => ({ default: m.CarModePage })),
+  vocab: () => import('./pages/VocabPage').then((m) => ({ default: m.VocabPage })),
+  categories: () => import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
+  flashcards: () => import('./pages/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage })),
+  toneGuess: () => import('./pages/ToneGuessPage').then((m) => ({ default: m.ToneGuessPage })),
+  listening: () =>
+    import('./pages/ListeningGamePage').then((m) => ({ default: m.ListeningGamePage })),
+  numberListen: () =>
+    import('./pages/NumberListeningPage').then((m) => ({ default: m.NumberListeningPage })),
+  numberSpot: () =>
+    import('./pages/NumberSpotPage').then((m) => ({ default: m.NumberSpotPage })),
+  practice: () => import('./pages/PracticePage').then((m) => ({ default: m.PracticePage })),
+  practiceSetup: () =>
+    import('./pages/PracticeSetupPage').then((m) => ({ default: m.PracticeSetupPage })),
+  settings: () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  account: () => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })),
+  customNew: () => import('./pages/CustomNewPage').then((m) => ({ default: m.CustomNewPage })),
+  customDetails: () =>
+    import('./pages/CustomDetailsPage').then((m) => ({ default: m.CustomDetailsPage })),
+  customStories: () =>
+    import('./pages/CustomStoriesPage').then((m) => ({ default: m.CustomStoriesPage })),
+  legal: () => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })),
+} as const;
+
+type RouteLoaderKey = keyof typeof routeLoaders;
+
+function routeLoaderForPath(path: string): RouteLoaderKey | null {
+  const pathname = path.split(/[?#]/)[0] || '/';
+  if (pathname === '/') return null;
+  if (pathname.startsWith('/stories/')) return 'reader';
+  if (pathname === '/car-mode') return 'carMode';
+  if (pathname === '/vocab') return 'vocab';
+  if (pathname === '/vocab/categories') return 'categories';
+  if (pathname === '/vocab/review') return 'flashcards';
+  if (pathname === '/vocab/tone-guess') return 'toneGuess';
+  if (pathname === '/vocab/listen') return 'listening';
+  if (pathname === '/vocab/listen/numbers') return 'numberListen';
+  if (pathname === '/vocab/listen/numbers/spot') return 'numberSpot';
+  if (pathname === '/practice') return 'practice';
+  if (pathname === '/practice/setup') return 'practiceSetup';
+  if (pathname === '/settings') return 'settings';
+  if (pathname === '/account') return 'account';
+  if (pathname === '/custom') return 'customNew';
+  if (pathname.startsWith('/custom/new/')) return 'customDetails';
+  if (pathname === '/custom/stories') return 'customStories';
+  if (pathname === '/privacy' || pathname === '/terms') return 'legal';
+  return null;
+}
+
+const preloadedLoaders = new Set<RouteLoaderKey>();
+function preloadLoader(key: RouteLoaderKey): void {
+  if (preloadedLoaders.has(key)) return;
+  preloadedLoaders.add(key);
+  void routeLoaders[key]().catch(() => {
+    preloadedLoaders.delete(key);
+  });
+}
+
+export function preloadRoute(path: string): void {
+  const key = routeLoaderForPath(path);
+  if (key) preloadLoader(key);
+}
+
+const ReaderPage = lazy(routeLoaders.reader);
+const CarModePage = lazy(routeLoaders.carMode);
+const VocabPage = lazy(routeLoaders.vocab);
+const CategoriesPage = lazy(routeLoaders.categories);
+const FlashcardsPage = lazy(routeLoaders.flashcards);
+const ToneGuessPage = lazy(routeLoaders.toneGuess);
+const ListeningGamePage = lazy(routeLoaders.listening);
+const NumberListeningPage = lazy(routeLoaders.numberListen);
+const NumberSpotPage = lazy(routeLoaders.numberSpot);
+const PracticePage = lazy(routeLoaders.practice);
+const PracticeSetupPage = lazy(routeLoaders.practiceSetup);
+const SettingsPage = lazy(routeLoaders.settings);
+const AccountPage = lazy(routeLoaders.account);
+const CustomNewPage = lazy(routeLoaders.customNew);
+const CustomDetailsPage = lazy(routeLoaders.customDetails);
+const CustomStoriesPage = lazy(routeLoaders.customStories);
+const LegalPage = lazy(routeLoaders.legal);
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -178,13 +249,88 @@ function ScreenshotBridge() {
   return null;
 }
 
+function RouteFallback() {
+  return (
+    <div
+      data-route-loading="true"
+      role="status"
+      aria-label="Loading page"
+      className="app-top-safe min-h-dvh bg-base-100"
+    >
+      <div className="mx-auto w-full max-w-2xl px-4 pt-5 sm:px-6">
+        <div className="animate-pulse space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="h-8 w-40 rounded-xl bg-base-200" />
+            <div className="h-11 w-24 rounded-full bg-base-200" />
+          </div>
+          <div className="h-4 w-2/3 rounded-lg bg-base-200" />
+          <div className="flex gap-2">
+            <div className="h-10 w-16 rounded-full bg-base-200" />
+            <div className="h-10 w-20 rounded-full bg-base-200" />
+            <div className="h-10 w-20 rounded-full bg-base-200" />
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div key={index} className="space-y-2">
+                <div className="aspect-[16/10] rounded-2xl bg-base-200" />
+                <div className="h-3.5 w-4/5 rounded bg-base-200" />
+                <div className="h-3 w-1/2 rounded bg-base-200" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function useRoutePrefetching(): void {
+  useEffect(() => {
+    if ((import.meta as any).env?.MODE === 'test') return;
+    let idleId: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const preloadAll = () => {
+      for (const key of Object.keys(routeLoaders) as RouteLoaderKey[]) preloadLoader(key);
+    };
+    const idle = (globalThis as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    if (typeof idle === 'function') {
+      idleId = idle(preloadAll, { timeout: 4000 });
+    } else {
+      timer = setTimeout(preloadAll, 2500);
+    }
+
+    const onIntent = (event: Event) => {
+      const target = event.target as Element | null;
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+      const href = anchor?.getAttribute('href');
+      if (!href || !href.startsWith('/')) return;
+      preloadRoute(href);
+    };
+    document.addEventListener('pointerover', onIntent, { passive: true });
+    document.addEventListener('touchstart', onIntent, { passive: true });
+    document.addEventListener('focusin', onIntent);
+
+    return () => {
+      if (idleId !== undefined) (globalThis as any).cancelIdleCallback?.(idleId);
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener('pointerover', onIntent);
+      document.removeEventListener('touchstart', onIntent);
+      document.removeEventListener('focusin', onIntent);
+    };
+  }, []);
+}
+
 export function AppRoutes() {
+  useRoutePrefetching();
   return (
     <>
       <ScrollToTop />
       <DeepLinkHandler />
       <ScreenshotBridge />
-      <Routes>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
         <Route path="/" element={<LibraryPage />} />
         <Route path="/stories/:id" element={<ReaderPage />} />
         <Route path="/car-mode" element={<CarModePage />} />
@@ -230,6 +376,22 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <ListeningGamePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/vocab/listen/numbers"
+          element={
+            <RequireAuth>
+              <NumberListeningPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/vocab/listen/numbers/spot"
+          element={
+            <RequireAuth>
+              <NumberSpotPage />
             </RequireAuth>
           }
         />
@@ -289,9 +451,10 @@ export function AppRoutes() {
             </RequireAuth>
           }
         />
-        <Route path="/users/log-out" element={<Navigate to="/" replace />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+          <Route path="/users/log-out" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
     </>
   );
 }

@@ -113,6 +113,15 @@ describe('ListeningGamePage', () => {
     });
     expect(document.getElementById('listening-empty')).toBeInTheDocument();
     expect(screen.getByText('Not enough sentences yet')).toBeInTheDocument();
+    expect(document.getElementById('listening-numbers-hub')).toBeInTheDocument();
+    expect(document.getElementById('listening-numbers-practice-link')).toHaveAttribute(
+      'href',
+      '/vocab/listen/numbers',
+    );
+    expect(document.getElementById('listening-numbers-spot-link')).toHaveAttribute(
+      'href',
+      '/vocab/listen/numbers/spot',
+    );
   });
 
   it('shows the unavailable state for a session URL with too few sentences', async () => {

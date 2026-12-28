@@ -8,9 +8,15 @@ export async function resetApi(request: APIRequestContext): Promise<void> {
 }
 
 export async function waitForBoot(page: Page): Promise<void> {
-  await page.waitForFunction(() => !document.querySelector('[data-boot-splash="true"]'), null, {
-    timeout: 20000,
-  });
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('[data-boot-splash="true"]') &&
+      !document.querySelector('[data-route-loading="true"]'),
+    null,
+    {
+      timeout: 20000,
+    },
+  );
 }
 
 export async function login(page: Page, username = 'demo', password = 'password1234'): Promise<void> {

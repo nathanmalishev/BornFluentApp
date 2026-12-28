@@ -85,6 +85,19 @@ export async function putMediaIndex(record: MediaIndexRecord): Promise<void> {
   await db.put('media', record);
 }
 
+/** Persists many media index rows in a single IndexedDB transaction. */
+export async function putMediaIndexMany(records: MediaIndexRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  const db = await getDB();
+  if (!db) {
+    for (const record of records) memoryMedia.set(record.key, record);
+    return;
+  }
+  const tx = db.transaction('media', 'readwrite');
+  for (const record of records) tx.store.put(record);
+  await tx.done;
+}
+
 export async function deleteMediaIndex(key: string): Promise<void> {
   const db = await getDB();
   if (!db) {

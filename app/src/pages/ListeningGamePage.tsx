@@ -728,6 +728,48 @@ export function ListeningGamePage() {
               </div>
             </section>
 
+            <section id="listening-numbers-hub" className="space-y-2">
+              <h2 className="px-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/55">
+                Numbers only
+              </h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Link
+                  id="listening-numbers-practice-link"
+                  to="/vocab/listen/numbers"
+                  className="flex items-center gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/10"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                    <Icon name="hero-hashtag" className="size-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold tracking-tight">
+                      Number listening
+                    </span>
+                    <span className="block text-xs text-base-content/60">
+                      Hear a number and write it
+                    </span>
+                  </span>
+                </Link>
+                <Link
+                  id="listening-numbers-spot-link"
+                  to="/vocab/listen/numbers/spot"
+                  className="flex items-center gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/10"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                    <Icon name="hero-bell-alert" className="size-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold tracking-tight">
+                      Spot Your Number
+                    </span>
+                    <span className="block text-xs text-base-content/60">
+                      Tap only when you hear yours
+                    </span>
+                  </span>
+                </Link>
+              </div>
+            </section>
+
             {!anyPlayable ? (
               <div
                 id="listening-empty"

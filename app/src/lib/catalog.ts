@@ -1,5 +1,6 @@
 /** Loads the bundled catalog + dictionary and builds lookup indexes. */
 import { apiUrl } from './api';
+import { kvGet, kvSet } from './db';
 import type { Catalog, Chapter, DictionaryEntry, DictionaryData, Sentence, Story, Token } from './types';
 
 export interface CatalogIndex {
@@ -40,29 +41,119 @@ async function loadBundledDictionary(): Promise<DictionaryEntry[]> {
   return d.entries;
 }
 
-async function loadServerDictionary(): Promise<DictionaryEntry[]> {
+const DICTIONARY_ETAG_KEY = 'bf:server-dictionary-etag';
+const SERVER_DICTIONARY_CACHE_KEY = 'bf:server-dictionary-entries-v1';
+
+export async function loadCachedServerDictionaryEntries(): Promise<DictionaryEntry[]> {
   try {
-    const res = await fetch(apiUrl('/api/v1/dictionary'));
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data && Array.isArray(data.entries) ? (data.entries as DictionaryEntry[]) : [];
+    const cached = await kvGet<DictionaryEntry[]>(SERVER_DICTIONARY_CACHE_KEY);
+    return Array.isArray(cached) ? cached : [];
   } catch {
     return [];
   }
 }
 
+/**
+ * Fetches DB-only dictionary entries from the mobile API. Runs after boot so
+ * the bundled dictionary is never blocked on a multi-megabyte network response.
+ * Returns `null` when the server reports the cached version is unchanged.
+ */
+export async function loadServerDictionaryEntries(): Promise<DictionaryEntry[] | null> {
+  try {
+    let etag: string | null = null;
+    try {
+      etag = localStorage.getItem(DICTIONARY_ETAG_KEY);
+    } catch {
+      /* ignore storage errors */
+    }
+    const res = await fetch(apiUrl('/api/v1/dictionary'), {
+      headers: etag ? { 'If-None-Match': etag } : undefined,
+    });
+    if (res.status === 304) return null;
+    if (!res.ok) return [];
+    const nextEtag = res.headers.get('etag');
+    if (nextEtag) {
+      try {
+        localStorage.setItem(DICTIONARY_ETAG_KEY, nextEtag);
+      } catch {
+        /* ignore storage errors */
+      }
+    }
+    const data = await res.json();
+    const entries = data && Array.isArray(data.entries) ? (data.entries as DictionaryEntry[]) : [];
+    const bundled = await loadDictionaryJson();
+    const bundledById = new Map<number, DictionaryEntry>();
+    for (const entry of bundled) bundledById.set(entry.id, entry);
+    const delta = entries.filter((entry) => {
+      if (!entry || typeof entry.id !== 'number') return false;
+      const existing = bundledById.get(entry.id);
+      return !existing || !sameDictionaryEntry(existing, entry);
+    });
+    try {
+      await kvSet(SERVER_DICTIONARY_CACHE_KEY, delta);
+    } catch {
+      /* cache is best-effort */
+    }
+    return delta;
+  } catch {
+    return [];
+  }
+}
+
+function sameDictionaryEntry(a: DictionaryEntry, b: DictionaryEntry): boolean {
+  if (
+    a.id !== b.id ||
+    a.simplified !== b.simplified ||
+    a.traditional !== b.traditional ||
+    a.pinyin !== b.pinyin ||
+    a.hskLevel !== b.hskLevel ||
+    a.pos !== b.pos ||
+    a.frequencyRank !== b.frequencyRank ||
+    a.audioKey !== b.audioKey
+  ) {
+    return false;
+  }
+  const ad = a.definitions;
+  const bd = b.definitions;
+  if (ad === bd) return true;
+  if (!Array.isArray(ad) || !Array.isArray(bd) || ad.length !== bd.length) return false;
+  for (let i = 0; i < ad.length; i += 1) {
+    if (ad[i] !== bd[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Merges server dictionary entries into the bundled set. Entries that are
+ * byte-for-byte equivalent are left untouched (the API returns the bundled
+ * rows plus DB-only additions), so unchanged data keeps the same array.
+ */
+export function mergeDictionaryEntries(
+  bundled: DictionaryEntry[],
+  server: DictionaryEntry[],
+): DictionaryEntry[] {
+  if (server.length === 0) return bundled;
+  const byId = new Map<number, DictionaryEntry>();
+  for (const entry of bundled) byId.set(entry.id, entry);
+  let changed = false;
+  for (const entry of server) {
+    if (!entry || typeof entry.id !== 'number') continue;
+    const existing = byId.get(entry.id);
+    if (existing && sameDictionaryEntry(existing, entry)) continue;
+    byId.set(entry.id, entry);
+    changed = true;
+  }
+  return changed ? Array.from(byId.values()) : bundled;
+}
+
+/**
+ * Loads the bundled dictionary only. This is the boot-critical path and is
+ * fully local; DB-only entries are merged in the background after boot via
+ * `loadServerDictionaryEntries` + `mergeDictionaryEntries`.
+ */
 export function loadDictionaryJson(): Promise<DictionaryEntry[]> {
   if (!dictionaryPromise) {
-    dictionaryPromise = (async () => {
-      const [bundled, server] = await Promise.all([loadBundledDictionary(), loadServerDictionary()]);
-      if (server.length === 0) return bundled;
-      const byId = new Map<number, DictionaryEntry>();
-      for (const entry of bundled) byId.set(entry.id, entry);
-      for (const entry of server) {
-        if (entry && typeof entry.id === 'number') byId.set(entry.id, entry);
-      }
-      return Array.from(byId.values());
-    })();
+    dictionaryPromise = loadBundledDictionary();
   }
   return dictionaryPromise;
 }
@@ -138,48 +229,55 @@ export interface StoryKnownStats {
  * Mirrors LanguageApp.Library.story_known_word_stats/2: unique dictionary
  * entries referenced by the story's tokens; known = status "known".
  */
+const storyEntryIdsCache = new WeakMap<Story, number[]>();
+const storyWordCountCache = new WeakMap<Story, number>();
+
+function storyEntryIds(story: Story): number[] {
+  const cached = storyEntryIdsCache.get(story);
+  if (cached) return cached;
+  const seen = new Set<number>();
+  for (const chapter of story.chapters) {
+    for (const sentence of chapter.sentences) {
+      for (const token of sentence.tokens) {
+        if (token.dictionaryEntryId) seen.add(token.dictionaryEntryId);
+      }
+    }
+  }
+  const ids = Array.from(seen);
+  storyEntryIdsCache.set(story, ids);
+  return ids;
+}
+
 export function storyKnownWordStats(
   story: Story,
   statusForEntry: (entryId: number | null) => string | null | undefined,
 ): StoryKnownStats {
-  const seen = new Set<number>();
   let known = 0;
-  for (const chapter of story.chapters) {
-    for (const sentence of chapter.sentences) {
-      for (const token of sentence.tokens) {
-        const id = token.dictionaryEntryId;
-        if (!id || seen.has(id)) continue;
-        seen.add(id);
-        if (statusForEntry(id) === 'known') known += 1;
-      }
-    }
+  const ids = storyEntryIds(story);
+  for (const id of ids) {
+    if (statusForEntry(id) === 'known') known += 1;
   }
-  const total = seen.size;
+  const total = ids.length;
   const percent = total === 0 ? 0 : Math.round((known / total) * 100);
   return { known, total, percent };
 }
 
 export function storyWordCount(story: Story): number {
+  const cached = storyWordCountCache.get(story);
+  if (cached !== undefined) return cached;
   let n = 0;
   for (const chapter of story.chapters) {
     for (const sentence of chapter.sentences) {
       n += sentence.tokens.length;
     }
   }
+  storyWordCountCache.set(story, n);
   return n;
 }
 
 /** All distinct dictionary entry ids referenced by a story (for vocab linking). */
 export function storyDictionaryEntryIds(story: Story): Set<number> {
-  const ids = new Set<number>();
-  for (const chapter of story.chapters) {
-    for (const sentence of chapter.sentences) {
-      for (const token of sentence.tokens) {
-        if (token.dictionaryEntryId) ids.add(token.dictionaryEntryId);
-      }
-    }
-  }
-  return ids;
+  return new Set(storyEntryIds(story));
 }
 
 export function tokenForChar(tokens: Token[], charIndex: number): Token | null {

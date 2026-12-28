@@ -79,10 +79,12 @@ scripts/
 ## Screens
 
 All reference routes are implemented: Library `/`, Reader `/stories/:id`, Vocab `/vocab`, Flashcards
-`/vocab/review`, Tone guess `/vocab/tone-guess`, Listening game `/vocab/listen`, Speaking practice
-`/practice` + `/practice/setup`, Car mode `/car-mode`, Community `/community`, Custom story wizard
-`/custom`, `/custom/new/:kind`, `/custom/stories`, Settings `/settings`, Account `/account`,
-Login/Register `/users/log-in`, `/users/register`, legal `/privacy`, `/terms`.
+`/vocab/review`, Tone guess `/vocab/tone-guess`, Listening game `/vocab/listen`, Number listening
+`/vocab/listen/numbers`, Spot Your Number `/vocab/listen/numbers/spot`, Speaking practice `/practice`
++ `/practice/setup`, Car mode `/car-mode`, Community `/community`, Custom story wizard `/custom`,
+`/custom/new/:kind`, `/custom/stories`, Settings `/settings`, Account `/account`, Login/Register
+`/users/log-in`, `/users/register`, legal `/privacy`, `/terms`. Future feature ideas beyond parity are
+tracked in [`docs/MISSING_FEATURES.md`](docs/MISSING_FEATURES.md).
 
 ## Getting started
 

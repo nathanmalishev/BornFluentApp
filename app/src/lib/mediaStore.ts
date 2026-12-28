@@ -21,6 +21,7 @@ import {
   getBlob,
   putBlob,
   putMediaIndex,
+  putMediaIndexMany,
   type MediaIndexRecord,
 } from './db';
 import type { Story } from './types';
@@ -272,7 +273,13 @@ export async function resolveMedia(key: string): Promise<ResolvedMedia> {
   return { webUrl: remote, nativeUrl: remote, cached: false, key };
 }
 
-function writeNativeMedia(key: string, base64: string, size: number, mime: string): Promise<MediaIndexRecord> {
+function writeNativeMedia(
+  key: string,
+  base64: string,
+  size: number,
+  mime: string,
+  persistIndex = true,
+): Promise<MediaIndexRecord> {
   const path = nativePath(key);
   const parentDir = path.split('/').slice(0, -1).join('/');
   const task = fsWriteChain.then(async () => {
@@ -298,20 +305,44 @@ function writeNativeMedia(key: string, base64: string, size: number, mime: strin
       cachedAt: new Date().toISOString(),
       uri,
     };
-    await putMediaIndex(rec);
+    if (persistIndex) await putMediaIndex(rec);
     index.set(key, rec);
     return rec;
   });
 }
 
-export async function fetchAndCache(key: string, opts: { signal?: AbortSignal; blob?: Blob } = {}): Promise<MediaIndexRecord> {
+function createMediaIndexBatcher(batchSize = 50) {
+  let pending: MediaIndexRecord[] = [];
+  let chain: Promise<void> = Promise.resolve();
+  const flush = (): Promise<void> => {
+    if (pending.length === 0) return chain;
+    const batch = pending;
+    pending = [];
+    chain = chain
+      .then(() => putMediaIndexMany(batch))
+      .catch(() => undefined);
+    return chain;
+  };
+  return {
+    add(rec: MediaIndexRecord): Promise<void> {
+      pending.push(rec);
+      return pending.length >= batchSize ? flush() : Promise.resolve();
+    },
+    flush,
+  };
+}
+
+export async function fetchAndCache(
+  key: string,
+  opts: { signal?: AbortSignal; blob?: Blob; persistIndex?: boolean } = {},
+): Promise<MediaIndexRecord> {
   await initMediaStore();
   const existing = index.get(key);
   if (existing) return existing;
 
   if (isNative()) {
     const { base64, size, mime } = await fetchNativeMedia(key, opts.signal);
-    return writeNativeMedia(key, base64, size, mime);
+    return writeNativeMedia(key, base64, size, mime, opts.persistIndex !== false);
   }
 
   let blob = opts.blob;
@@ -334,7 +365,7 @@ export async function fetchAndCache(key: string, opts: { signal?: AbortSignal; b
     mime,
     cachedAt: new Date().toISOString(),
   };
-  await putMediaIndex(rec);
+  if (opts.persistIndex !== false) await putMediaIndex(rec);
   index.set(key, rec);
   return rec;
 }
@@ -404,12 +435,14 @@ export async function cacheStory(
   opts.onProgress?.(done, total);
   if (pending.length === 0) return { cached: 0, failed: 0 };
   const concurrency = opts.concurrency ?? 3;
+  const batcher = createMediaIndexBatcher();
   let cursor = 0;
   async function worker() {
     while (cursor < pending.length) {
       const key = pending[cursor++];
       try {
-        await fetchAndCache(key, { signal: opts.signal });
+        const rec = await fetchAndCache(key, { signal: opts.signal, persistIndex: false });
+        await batcher.add(rec);
         cached += 1;
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
@@ -420,6 +453,7 @@ export async function cacheStory(
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
+  await batcher.flush();
   return { cached, failed };
 }
 
@@ -479,6 +513,7 @@ export async function downloadVocabAudio(
   let systemicError: string | null = null;
   opts.onProgress?.({ downloaded, failed, total });
   const concurrency = opts.concurrency ?? 6;
+  const batcher = createMediaIndexBatcher();
   async function worker() {
     while (cursor < pending.length) {
       if (opts.signal?.aborted) {
@@ -488,7 +523,8 @@ export async function downloadVocabAudio(
       if (systemicError) return;
       const key = pending[cursor++];
       try {
-        const rec = await fetchAndCache(key, { signal: opts.signal });
+        const rec = await fetchAndCache(key, { signal: opts.signal, persistIndex: false });
+        await batcher.add(rec);
         opts.onRecord?.(rec);
         downloaded += 1;
         consecutiveFailures = 0;
@@ -507,6 +543,7 @@ export async function downloadVocabAudio(
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
+  await batcher.flush();
   opts.onProgress?.({ downloaded, failed, total });
   return { downloaded, failed, total, aborted, error: systemicError || undefined };
 }
@@ -595,6 +632,7 @@ export async function downloadOfflineLibrary(
   if (pending.length === 0) return snapshot();
 
   const concurrency = opts.concurrency ?? 6;
+  const batcher = createMediaIndexBatcher();
   let cursor = 0;
   async function worker() {
     while (cursor < pending.length) {
@@ -605,7 +643,8 @@ export async function downloadOfflineLibrary(
       if (systemicError) return;
       const [key, kind] = pending[cursor++];
       try {
-        await fetchAndCache(key, { signal: opts.signal });
+        const rec = await fetchAndCache(key, { signal: opts.signal, persistIndex: false });
+        await batcher.add(rec);
         downloaded += 1;
         if (kind === 'vocab') vocabDownloaded += 1;
         else storyDownloaded += 1;
@@ -629,6 +668,7 @@ export async function downloadOfflineLibrary(
   await Promise.all(
     Array.from({ length: Math.min(concurrency, pending.length) }, worker),
   );
+  await batcher.flush();
   report(true);
   return snapshot();
 }

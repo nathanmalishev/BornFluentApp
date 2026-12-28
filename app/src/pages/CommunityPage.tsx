@@ -107,32 +107,45 @@ export function CommunityPage() {
       return;
     }
     if (pendingUpvotes.current.has(storyId)) return;
+    const current =
+      stories.find((entry) => entry.story.id === storyId) ||
+      liked.find((entry) => entry.story.id === storyId);
+    if (!current) return;
     pendingUpvotes.current.add(storyId);
-    try {
-      const res = await api.toggleUpvote(storyId);
-      const apply = (entry: CommunityStory): CommunityStory =>
-        entry.story.id === storyId
-          ? { ...entry, upvoted: res.upvoted === true, upvotes_count: res.upvotes_count }
-          : entry;
-      setStories((prev) => prev.map(apply));
+
+    const wasUpvoted = current.upvoted === true;
+    const wasCount = current.upvotes_count ?? 0;
+    const optimisticUpvoted = !wasUpvoted;
+    const optimisticCount = Math.max(0, wasCount + (optimisticUpvoted ? 1 : -1));
+
+    const applyState = (upvoted: boolean, upvotesCount: number) => {
+      setStories((prev) =>
+        prev.map((entry) =>
+          entry.story.id === storyId
+            ? { ...entry, upvoted, upvotes_count: upvotesCount }
+            : entry,
+        ),
+      );
       setLiked((prev) => {
         const existing =
-          prev.find((entry) => entry.story.id === storyId) ||
-          stories.find((entry) => entry.story.id === storyId);
-        if (res.upvoted) {
-          if (!existing) return prev;
-          const updated = {
-            ...existing,
-            upvoted: true,
-            upvotes_count: res.upvotes_count,
-          };
+          prev.find((entry) => entry.story.id === storyId) || current;
+        if (upvoted) {
+          const updated = { ...existing, upvoted: true, upvotes_count: upvotesCount };
           return prev.some((entry) => entry.story.id === storyId)
             ? prev.map((entry) => (entry.story.id === storyId ? updated : entry))
             : [updated, ...prev];
         }
         return prev.filter((entry) => entry.story.id !== storyId);
       });
+    };
+
+    // Optimistic: update count + liked list immediately, reconcile with server.
+    applyState(optimisticUpvoted, optimisticCount);
+    try {
+      const res = await api.toggleUpvote(storyId);
+      applyState(res.upvoted === true, res.upvotes_count);
     } catch {
+      applyState(wasUpvoted, wasCount);
       pushFlash('error', 'Could not update that upvote.');
     } finally {
       pendingUpvotes.current.delete(storyId);

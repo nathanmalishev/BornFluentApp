@@ -73,6 +73,64 @@ test('listening game: setup, question flow (pass + fail), summary', async ({ pag
   await expect(page.locator('#listening-question, #listening-setup, #listening-game-summary').first()).toBeVisible();
 });
 
+test('number listening + spot your number: hub, grading, lives, and results', async ({ page, request }) => {
+  await resetApi(request);
+  await login(page);
+
+  await page.goto('/vocab/listen');
+  await waitForBoot(page);
+  await expect(page.locator('#listening-numbers-practice-link')).toHaveAttribute(
+    'href',
+    '/vocab/listen/numbers',
+  );
+  await expect(page.locator('#listening-numbers-spot-link')).toHaveAttribute(
+    'href',
+    '/vocab/listen/numbers/spot',
+  );
+
+  await page.click('#listening-numbers-practice-link');
+  await expect(page).toHaveURL(/\/vocab\/listen\/numbers$/);
+  await waitForBoot(page);
+  await expect(page.locator('#numbers-setup')).toBeVisible();
+  await expect(page.locator('#numbers-level-easy')).toBeVisible();
+  await expect(page.locator('#numbers-level-medium')).toBeVisible();
+  await expect(page.locator('#numbers-level-hard')).toBeVisible();
+
+  await page.click('#numbers-level-easy');
+  await expect(page.locator('#numbers-question')).toBeVisible();
+  await expect(page.locator('#numbers-progress')).toContainText('easy · Question 1 of 10');
+  await expect(page.locator('#numbers-replay')).toBeVisible();
+
+  await page.fill('#numbers-answer-input', '999999');
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.locator('#numbers-result')).toHaveAttribute('data-correct', 'false');
+  await expect(page.locator('#numbers-correct-value')).toBeVisible();
+  await expect(page.locator('#numbers-correct-variants')).toBeVisible();
+  await page.click('#numbers-next');
+  await expect(page.locator('#numbers-progress')).toContainText('Question 2 of 10');
+  await page.click('#numbers-change');
+  await expect(page.locator('#numbers-setup')).toBeVisible();
+
+  await page.goto('/vocab/listen/numbers/spot?level=easy&seed=3&r=0&lives=3&phase=ready');
+  await waitForBoot(page);
+  await expect(page.locator('#spot-game')).toHaveAttribute('data-phase', 'ready');
+  await expect(page.locator('#spot-target')).toHaveText('56');
+  await expect(page.locator('#spot-lives')).toHaveText('❤ ❤ ❤');
+
+  const numberAudio = page.waitForRequest((req) =>
+    req.url().includes('/api/v1/media/seed/audio/numbers/'),
+  );
+  await page.click('#spot-start');
+  await numberAudio;
+  await expect(page.locator('#spot-tap')).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.click('#spot-tap');
+  await expect(page.locator('#spot-result')).toHaveAttribute('data-result', 'correct');
+  await page.click('#spot-next');
+  await expect(page.locator('#spot-game')).toHaveAttribute('data-phase', 'ready');
+  await expect(page.locator('#spot-round')).toContainText('Round 2 of 5');
+});
+
 test('practice: setup lists items, practice shows disabled assessment warning, listen plays model audio', async ({ page, request }) => {
   await resetApi(request);
   await login(page);

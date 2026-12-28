@@ -350,10 +350,17 @@ export function chapterLabel(chapter: Chapter, index: number): string {
 /** Mirrors the reference hook's `indexForTime/1` (returns 0 when timeline non-empty). */
 export function indexForTime(timeline: WordTimelineEntry[], ms: number): number {
   if (timeline.length === 0) return -1;
+  let lo = 0;
+  let hi = timeline.length - 1;
   let idx = 0;
-  for (let i = 0; i < timeline.length; i += 1) {
-    if (timeline[i].startMs <= ms) idx = i;
-    else break;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (timeline[mid].startMs <= ms) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
   return idx;
 }
@@ -361,10 +368,17 @@ export function indexForTime(timeline: WordTimelineEntry[], ms: number): number 
 /** Mirrors `currentSentenceIndex/1` in the reader audio hook. */
 export function currentSentenceIndexForTime(sentences: SentenceView[], ms: number): number {
   if (sentences.length === 0) return -1;
+  let lo = 0;
+  let hi = sentences.length - 1;
   let idx = -1;
-  for (let i = 0; i < sentences.length; i += 1) {
-    if (sentences[i].startMs <= ms) idx = i;
-    else break;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (sentences[mid].startMs <= ms) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
   return idx;
 }

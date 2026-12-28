@@ -390,6 +390,35 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+button, a, input, select, textarea, label {
+  touch-action: manipulation;
+}
+
+/* Branded boot splash (also inlined in index.html for pre-JS paint). */
+.bf-boot {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.bf-boot img {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  animation: bf-boot-pulse 1.4s ease-in-out infinite;
+}
+@keyframes bf-boot-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.94); opacity: 0.72; }
+}
+
 /* Reader typography helpers (used by the reader UI). */
 .font-cjk {
   font-family: var(--font-cjk);

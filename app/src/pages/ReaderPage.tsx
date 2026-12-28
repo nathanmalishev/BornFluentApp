@@ -320,6 +320,7 @@ function ReaderScreen({ story }: { story: Story }) {
   playerRef.current = { snapshot, entries, currentEntry };
   const updateStoryProgressRef = useRef(updateStoryProgress);
   updateStoryProgressRef.current = updateStoryProgress;
+  const upvotePendingRef = useRef(false);
   const markStoryListenedRef = useRef(markStoryListened);
   markStoryListenedRef.current = markStoryListened;
 
@@ -1360,12 +1361,24 @@ function ReaderScreen({ story }: { story: Story }) {
       pushFlash('error', 'Sign in to upvote community stories.');
       return;
     }
+    if (upvotePendingRef.current) return;
+    upvotePendingRef.current = true;
+    const wasUpvoted = upvoted;
+    const wasCount = upvotesCount;
+    const nextUpvoted = !wasUpvoted;
+    // Optimistic tap feedback; roll back if the request fails.
+    setUpvoted(nextUpvoted);
+    setUpvotesCount(Math.max(0, wasCount + (nextUpvoted ? 1 : -1)));
     try {
       const result = await api.toggleUpvote(story.id);
       setUpvoted(result.upvoted);
       setUpvotesCount(result.upvotes_count);
     } catch {
+      setUpvoted(wasUpvoted);
+      setUpvotesCount(wasCount);
       pushFlash('error', 'Could not update that upvote.');
+    } finally {
+      upvotePendingRef.current = false;
     }
   };
 
@@ -1572,6 +1585,7 @@ function ReaderScreen({ story }: { story: Story }) {
                           settings={settings}
                           statusForEntry={statusForEntry}
                           activeTokenKey={activeTokenKey}
+                          activeSentenceId={activeWord?.sentenceId ?? currentSentenceId}
                           onSentenceClick={handleSentenceClick}
                           onTokenClick={handleTokenClick}
                         />
@@ -1621,6 +1635,7 @@ function ReaderScreen({ story }: { story: Story }) {
                     settings={settings}
                     statusForEntry={statusForEntry}
                     activeTokenKey={activeTokenKey}
+                    activeSentenceId={activeWord?.sentenceId ?? currentSentenceId}
                     onSentenceClick={handleSentenceClick}
                     onTokenClick={handleTokenClick}
                   />

@@ -7,6 +7,7 @@ import { useApp } from '../lib/store';
 import { api, ApiError } from '../lib/api';
 import type { CommunityStory } from '../lib/types';
 import { StoryCard } from '../components/library/StoryCard';
+import { warmStorySearchIndex } from '../components/library/search';
 import { storeExternalStory } from '../components/community/storyStorage';
 import {
   buildCard,
@@ -142,6 +143,25 @@ export function LibraryPage() {
     };
   }, [signedIn, user?.id, offline.offlineMode]);
 
+  // Warm the search index during idle time so the first search doesn't build
+  // it on the input-latency critical path.
+  useEffect(() => {
+    const storyList = [
+      ...catalog.officialStories,
+      ...communityEntries.map((entry) => entry.story),
+    ];
+    const run = () => warmStorySearchIndex(storyList, dictionary.byId);
+    const idle = (globalThis as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    if (typeof idle === 'function') {
+      const id = idle(run, { timeout: 1500 });
+      return () => (globalThis as any).cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(run, 500);
+    return () => clearTimeout(timer);
+  }, [catalog.officialStories, communityEntries, dictionary.byId]);
+
   // ---- URL state ---------------------------------------------------------
   const q = normalizeQuery(searchParams.get('q'));
   const category = parseCategory(searchParams.get('category'), signedIn);
@@ -273,7 +293,7 @@ export function LibraryPage() {
     }
   }, [searchParams, q, level, category, page, setSearchParams, signedIn]);
 
-  // ---- Search input (250ms debounce, mirrors phx-debounce) --------------
+  // ---- Search input (short debounce keeps typing snappy) -----------------
   const [searchInput, setSearchInput] = useState(q);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -303,7 +323,7 @@ export function LibraryPage() {
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
       applySearch(value);
-    }, 250);
+    }, 100);
   };
 
   const onSearchSubmit = (event: FormEvent<HTMLFormElement>) => {

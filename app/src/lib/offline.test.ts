@@ -145,6 +145,11 @@ describe('mediaStore offline cache', () => {
     expect(first).toMatchObject({ downloaded: 3, failed: 0, total: 3, aborted: false });
     expect(updates[updates.length - 1]).toBe(3);
 
+    // Batched IndexedDB index writes are flushed by the time the download resolves.
+    __resetMediaStoreForTests();
+    await initMediaStore();
+    expect(isCached(keys[0])).toBe(true);
+
     // Resume: first 3 already cached, only remaining 3 fetched.
     const callsBefore = fetchCalls.length;
     const second = await downloadVocabAudio(keys, { concurrency: 3 });

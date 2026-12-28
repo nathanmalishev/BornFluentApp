@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   fontSizeClass,
   groupSegments,
@@ -17,6 +18,7 @@ export interface SentenceListProps {
   settings: UserSettings;
   statusForEntry: (entryId: number | null) => WordStatus | 'new';
   activeTokenKey: string | null;
+  activeSentenceId?: number | null;
   onSentenceClick: (sentence: SentenceView) => void;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
 }
@@ -29,6 +31,7 @@ export function SentenceList({
   settings,
   statusForEntry,
   activeTokenKey,
+  activeSentenceId = currentSentenceId,
   onSentenceClick,
   onTokenClick,
 }: SentenceListProps) {
@@ -41,7 +44,9 @@ export function SentenceList({
           current={sentence.id === currentSentenceId}
           settings={settings}
           statusForEntry={statusForEntry}
-          activeTokenKey={activeTokenKey}
+          activeTokenKey={
+            activeSentenceId == null || sentence.id === activeSentenceId ? activeTokenKey : null
+          }
           onSentenceClick={onSentenceClick}
           onTokenClick={onTokenClick}
         />
@@ -50,7 +55,7 @@ export function SentenceList({
   );
 }
 
-function SentenceBlock({
+const SentenceBlock = memo(function SentenceBlock({
   sentence,
   current,
   settings,
@@ -138,7 +143,7 @@ function SentenceBlock({
       )}
     </div>
   );
-}
+});
 
 function SentenceSegment({
   segment,

@@ -53,24 +53,66 @@ function countNeedle(text: string, needle: string): number {
   return text.split(needle).length - 1;
 }
 
-function countTextMatches(text: unknown, needle: string, compact: string): number {
-  if (typeof text !== 'string') return 0;
-  const normalized = normalizeSearchText(text);
-  return Math.max(
-    countNeedle(normalized, needle),
-    countNeedle(compactSearchText(normalized), compact),
-  );
+interface IndexedField {
+  norm: string;
+  compact: string;
 }
 
-function textMatches(fields: unknown[], needle: string, compact: string): boolean {
+interface TokenSearchRow {
+  sentenceId: number;
+  snippet: string | null;
+  fields: IndexedField[];
+}
+
+interface SentenceSearchRow {
+  sentenceId: number;
+  snippet: string | null;
+  fields: IndexedField[];
+}
+
+interface StorySearchIndex {
+  dictionaryById?: Map<number, DictionaryEntry>;
+  titleFields: IndexedField[];
+  tokens: TokenSearchRow[];
+  sentences: SentenceSearchRow[];
+}
+
+const storySearchIndexCache = new WeakMap<Story, StorySearchIndex>();
+
+function indexField(value: unknown): IndexedField | null {
+  if (typeof value !== 'string') return null;
+  const norm = normalizeSearchText(value);
+  return { norm, compact: compactSearchText(norm) };
+}
+
+function indexFields(values: unknown[]): IndexedField[] {
+  const fields: IndexedField[] = [];
+  for (const value of values) {
+    const field = indexField(value);
+    if (field) fields.push(field);
+  }
+  return fields;
+}
+
+function indexedTextMatches(fields: IndexedField[], needle: string, compact: string): boolean {
   if (needle === '') return false;
-  return fields.some((field) => {
-    if (typeof field !== 'string') return false;
-    const normalized = normalizeSearchText(field);
-    return (
-      normalized.includes(needle) || compactSearchText(normalized).includes(compact)
-    );
-  });
+  for (const field of fields) {
+    if (field.norm.includes(needle) || field.compact.includes(compact)) return true;
+  }
+  return false;
+}
+
+function countIndexedMatches(fields: IndexedField[], needle: string, compact: string): number {
+  let best = 0;
+  for (const field of fields) {
+    const n = countNeedle(field.norm, needle);
+    if (n > best) best = n;
+    if (compact !== '') {
+      const c = countNeedle(field.compact, compact);
+      if (c > best) best = c;
+    }
+  }
+  return best;
 }
 
 function definitionsText(value: unknown): string {
@@ -83,11 +125,69 @@ function definitionsText(value: unknown): string {
   return String(value);
 }
 
+function getStorySearchIndex(
+  story: Story,
+  dictionaryById?: Map<number, DictionaryEntry>,
+): StorySearchIndex {
+  const cached = storySearchIndexCache.get(story);
+  if (cached && cached.dictionaryById === dictionaryById) return cached;
+
+  const titleFields = indexFields([story.titleEn, story.titleZh, story.description]);
+  const tokens: TokenSearchRow[] = [];
+  const sentences: SentenceSearchRow[] = [];
+  for (const chapter of story.chapters || []) {
+    for (const sentence of chapter.sentences || []) {
+      const snippet = firstNonEmpty(sentence.zhText, sentence.enText, sentence.pinyin);
+      sentences.push({
+        sentenceId: sentence.id,
+        snippet,
+        fields: indexFields([sentence.zhText, sentence.pinyin, sentence.enText]),
+      });
+      for (const token of sentence.tokens || []) {
+        if (!token) continue;
+        const embedded = (token as EmbeddedToken).dictionaryEntry;
+        const entry =
+          embedded ??
+          (token.dictionaryEntryId != null && dictionaryById
+            ? dictionaryById.get(token.dictionaryEntryId)
+            : undefined) ??
+          null;
+        tokens.push({
+          sentenceId: sentence.id,
+          snippet,
+          fields: indexFields([
+            token.surface,
+            token.pinyin,
+            entry?.simplified,
+            entry?.traditional,
+            entry?.pinyin,
+            definitionsText(entry?.definitions),
+          ]),
+        });
+      }
+    }
+  }
+  const index: StorySearchIndex = { dictionaryById, titleFields, tokens, sentences };
+  storySearchIndexCache.set(story, index);
+  return index;
+}
+
 function firstNonEmpty(...values: Array<string | null | undefined>): string | null {
   for (const value of values) {
     if (typeof value === 'string' && value !== '') return value;
   }
   return null;
+}
+
+export function warmStorySearchIndex(
+  stories: Story[],
+  dictionaryById?: Map<number, DictionaryEntry>,
+): void {
+  for (const story of stories) {
+    if (story && story.status === 'published') {
+      getStorySearchIndex(story, dictionaryById);
+    }
+  }
 }
 
 interface InternalStats {
@@ -115,9 +215,12 @@ export function searchStoryMatches(
   );
   if (published.length === 0) return result;
 
-  // Title / description matches carry count 0 and set title_match? = true.
+  const indexes = new Map<number, StorySearchIndex>();
   for (const story of published) {
-    if (textMatches([story.titleEn, story.titleZh, story.description], needle, compact)) {
+    const index = getStorySearchIndex(story, dictionaryById);
+    indexes.set(story.id, index);
+    // Title / description matches carry count 0 and set title_match? = true.
+    if (indexedTextMatches(index.titleFields, needle, compact)) {
       result.set(story.id, { count: 0, snippet: null, titleMatch: true });
     }
   }
@@ -125,72 +228,38 @@ export function searchStoryMatches(
   // Token matches: count each matching token occurrence.
   const tokenMatches = new Map<number, InternalStats>();
   for (const story of published) {
-    for (const chapter of story.chapters || []) {
-      for (const sentence of chapter.sentences || []) {
-        for (const token of sentence.tokens || []) {
-          if (!token) continue;
-          const embedded = (token as EmbeddedToken).dictionaryEntry;
-          const entry =
-            embedded ??
-            (token.dictionaryEntryId != null && dictionaryById
-              ? dictionaryById.get(token.dictionaryEntryId)
-              : undefined) ??
-            null;
-          const matches = textMatches(
-            [
-              token.surface,
-              token.pinyin,
-              entry?.simplified,
-              entry?.traditional,
-              entry?.pinyin,
-              definitionsText(entry?.definitions),
-            ],
-            needle,
-            compact,
-          );
-          if (!matches) continue;
-          const snippet = firstNonEmpty(
-            sentence.zhText,
-            sentence.enText,
-            sentence.pinyin,
-          );
-          let stats = tokenMatches.get(story.id);
-          if (!stats) {
-            stats = { count: 0, snippet: null, sentenceCounts: new Map() };
-            tokenMatches.set(story.id, stats);
-          }
-          stats.count += 1;
-          if (!stats.snippet) stats.snippet = snippet;
-          stats.sentenceCounts.set(
-            sentence.id,
-            (stats.sentenceCounts.get(sentence.id) || 0) + 1,
-          );
-        }
+    const index = indexes.get(story.id)!;
+    for (const token of index.tokens) {
+      if (!indexedTextMatches(token.fields, needle, compact)) continue;
+      let stats = tokenMatches.get(story.id);
+      if (!stats) {
+        stats = { count: 0, snippet: null, sentenceCounts: new Map() };
+        tokenMatches.set(story.id, stats);
       }
+      stats.count += 1;
+      if (!stats.snippet) stats.snippet = token.snippet;
+      stats.sentenceCounts.set(
+        token.sentenceId,
+        (stats.sentenceCounts.get(token.sentenceId) || 0) + 1,
+      );
     }
   }
 
   // Sentence-text fallback (per sentence).
   const sentenceMatches = new Map<number, InternalStats>();
   for (const story of published) {
-    for (const chapter of story.chapters || []) {
-      for (const sentence of chapter.sentences || []) {
-        const count = Math.max(
-          countTextMatches(sentence.zhText, needle, compact),
-          countTextMatches(sentence.pinyin, needle, compact),
-          countTextMatches(sentence.enText, needle, compact),
-        );
-        if (count <= 0) continue;
-        const snippet = firstNonEmpty(sentence.zhText, sentence.enText, sentence.pinyin);
-        let stats = sentenceMatches.get(story.id);
-        if (!stats) {
-          stats = { count: 0, snippet: null, sentenceCounts: new Map() };
-          sentenceMatches.set(story.id, stats);
-        }
-        stats.count += count;
-        if (!stats.snippet) stats.snippet = snippet;
-        stats.sentenceCounts.set(sentence.id, count);
+    const index = indexes.get(story.id)!;
+    for (const sentence of index.sentences) {
+      const count = countIndexedMatches(sentence.fields, needle, compact);
+      if (count <= 0) continue;
+      let stats = sentenceMatches.get(story.id);
+      if (!stats) {
+        stats = { count: 0, snippet: null, sentenceCounts: new Map() };
+        sentenceMatches.set(story.id, stats);
       }
+      stats.count += count;
+      if (!stats.snippet) stats.snippet = sentence.snippet;
+      stats.sentenceCounts.set(sentence.sentenceId, count);
     }
   }
 

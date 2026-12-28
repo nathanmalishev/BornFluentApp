@@ -223,6 +223,43 @@ describe('CommunityPage', () => {
     expect(container.querySelector('#community-liked-empty')).toBeInTheDocument();
   });
 
+  test('upvote updates optimistically and rolls back when the request fails', async () => {
+    const entries = [makeCommunityEntry(9001, { upvotes_count: 2 })];
+    const base = communityApi({ signedIn: true, entries });
+    const failingApi = (req: Parameters<typeof base>[0]) => {
+      if (/\/api\/v1\/community\/stories\/\d+\/upvote$/.test(req.path)) {
+        return { __status: 500, body: { error: { code: 'error', message: 'nope' } } };
+      }
+      return base(req);
+    };
+    const { container } = await renderApp({
+      route: '/community',
+      signedIn: true,
+      api: failingApi,
+    });
+
+    await waitFor(() => expect(container.querySelector('#community-upvote-9001')).toBeInTheDocument());
+    fireEvent.click(container.querySelector('#community-upvote-9001')!);
+
+    // Immediate optimistic state before the request resolves.
+    expect(container.querySelector('#community-upvote-count-9001')).toHaveTextContent('3');
+    expect(container.querySelector('#community-upvote-9001')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(container.querySelector('#community-liked-story-9001')).toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(screen.getByText('Could not update that upvote.')).toBeInTheDocument(),
+    );
+    expect(container.querySelector('#community-upvote-count-9001')).toHaveTextContent('2');
+    expect(container.querySelector('#community-upvote-9001')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(container.querySelector('#community-liked-story-9001')).not.toBeInTheDocument();
+  });
+
   test('guests can see counts but upvoting flashes a sign-in error', async () => {
     const entries = [makeCommunityEntry(9001, { upvotes_count: 0 })];
     const { container } = await renderApp({

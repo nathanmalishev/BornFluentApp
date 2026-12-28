@@ -2,7 +2,7 @@
  * Shared test harness: renders the app at a route with a mocked fetch layer
  * serving the fixture catalog/dictionary and an in-memory mock API.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppProvider } from '../lib/store';
 import { PlayerProvider } from '../lib/audio/PlayerProvider';
@@ -240,9 +240,14 @@ export async function renderApp(opts: RenderAppOptions = {}) {
     () => {
       const splash = document.querySelector('[data-boot-splash="true"]');
       if (splash) throw new Error('still booting');
+      const routeLoading = document.querySelector('[data-route-loading="true"]');
+      if (routeLoading) throw new Error('route loading');
     },
     { timeout: 5000 },
   );
+  await act(async () => {
+    await Promise.resolve();
+  });
   return utils;
 }
 

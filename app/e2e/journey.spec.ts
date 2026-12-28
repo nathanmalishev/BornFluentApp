@@ -193,7 +193,7 @@ test('settings: preferences persist and save flash', async ({ page, request }) =
 
   await page.click('#pinyin-mode-full');
   await expect(page.locator('#pinyin-mode-full')).toHaveAttribute('aria-pressed', 'true');
-  await page.click('#tone-colors-input');
+  await page.locator('label', { has: page.locator('#tone-colors-input') }).click();
   await expect(page.locator('#tone-colors-input')).not.toBeChecked();
   await page.click('#theme-light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -211,7 +211,7 @@ test('settings: preferences persist and save flash', async ({ page, request }) =
   await expect(page.getByText('Offline & downloads')).toBeVisible();
   const toggle = page.locator('#auto-cache-stories-input');
   await expect(toggle).toBeChecked();
-  await toggle.click();
+  await page.locator('label', { has: toggle }).click();
   await expect(toggle).not.toBeChecked();
   await expect(page.locator('#download-vocab-button')).toBeVisible();
 });

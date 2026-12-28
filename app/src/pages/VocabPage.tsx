@@ -30,6 +30,7 @@ interface VocabRow {
   progress: WordProgress;
   entry: DictionaryEntry;
   categoryName: string | null;
+  searchHaystack: string;
 }
 
 function importSuccessMessage(report: ImportResult): string {
@@ -108,6 +109,7 @@ export function VocabPage() {
           entry,
           categoryName:
             progress.categoryId != null ? categoryById.get(progress.categoryId) ?? null : null,
+          searchHaystack: entrySearchHaystack(entry),
         };
       })
       .filter((row): row is VocabRow => row !== null)
@@ -149,7 +151,7 @@ export function VocabPage() {
       } else if (typeof categoryScope === 'number') {
         if (row.progress.categoryId !== categoryScope) return false;
       }
-      if (needle !== '' && !entrySearchHaystack(row.entry).includes(needle)) return false;
+      if (needle !== '' && !row.searchHaystack.includes(needle)) return false;
       return true;
     });
   }, [allRows, filter, categoryScope, needle]);
