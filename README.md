@@ -101,9 +101,10 @@ cd app && npm install && npm run dev
 cd app && npm run build && npx vite preview --port 4173
 ```
 
-API base URL: on web it is same-origin (`/api/...` proxied to `:8787`), on the iOS simulator
-`http://localhost:8787`, on the Android emulator `http://10.0.2.2:8787`. Override with
-`VITE_API_BASE_URL` at build time.
+API base URL: on web it is same-origin (`/api/...` proxied to `:8787` in dev/preview), and on
+native iOS/Android it defaults to the deployed API (`https://bornfluent.fly.dev`). Override with
+`VITE_API_BASE_URL` at build time (e.g. `http://localhost:8787` for the iOS simulator or
+`http://10.0.2.2:8787` for the Android emulator against the local mock).
 
 ### Native builds
 
@@ -129,13 +130,15 @@ cd ../ios/App && xcodebuild -workspace App.xcworkspace -scheme App -configuratio
 ```
 
 Notes:
-- `server.androidScheme` is `https` (app origin `https://localhost`) and production builds point
-  `VITE_API_BASE_URL` at the deployed HTTPS API (for the Fly deployment:
-  `VITE_API_BASE_URL=https://bornfluent.fly.dev npm run build && npm run sync:native`, APK in
+- `server.androidScheme` is `https` (app origin `https://localhost`). Native builds default to
+  the deployed HTTPS API (`https://bornfluent.fly.dev`) without needing `VITE_API_BASE_URL`
+  (a plain `npm run build && npm run sync:native` is production-ready; APK in
   `builds/bornfluent-fly.apk`).
-- The debug-only Android network security config still permits cleartext HTTP so the local mock
-  (`http://10.0.2.2:8787` / LAN IP) and mixed-content allowance can be used for emulator/device
-  testing with `VITE_API_BASE_URL` pointing at the mock; release builds keep the restricted config.
+- To test a native build against the local mock, set `VITE_API_BASE_URL` at build time, e.g.
+  `VITE_API_BASE_URL=http://localhost:8787 npm run build && npm run sync:native` (iOS simulator)
+  or `http://10.0.2.2:8787` / your LAN IP (Android emulator/device). The debug-only Android
+  network security config still permits cleartext HTTP and mixed content; release builds keep the
+  restricted config.
 - Android uses edge-to-edge drawing: `MainActivity` enables `setDecorFitsSystemWindows(false)`, and the
   BornFluentAudio plugin reports system-bar/cutout insets (`getSafeAreaInsets`) which the app applies
   as CSS variables (`--bf-safe-top`, `--bf-safe-bottom`). iOS uses `env(safe-area-inset-*)`.
@@ -191,8 +194,8 @@ cd app
 npm run build && npx vite preview --port 4173 &     # mock API on :8787 required
 npm run screens:web
 
-# 2. Native screenshots — build with the screenshot harness flag, sync, build & install
-VITE_SCREENSHOT_MODE=1 npm run build && npm run sync:native
+# 2. Native screenshots — build with the screenshot harness flag against the mock API
+VITE_SCREENSHOT_MODE=1 VITE_API_BASE_URL=http://localhost:8787 npm run build && npm run sync:native
 (cd android && ./gradlew assembleDebug)
 (cd ios/App && xcodebuild ... -derivedDataPath ../../build/ios build CODE_SIGNING_ALLOWED=NO)
 curl -X POST http://127.0.0.1:8787/__test__/reset   # fresh seeded state (ENABLE_TEST_RESET=1)

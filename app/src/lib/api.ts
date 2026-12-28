@@ -2,9 +2,10 @@
  * API client for the BornFluent mobile API (docs/MOBILE_API_PLAN.md).
  *
  * All server-dependent features (auth, community, custom stories, listening
- * grading, speaking assessment, optional sync) go through this module. The
- * base URL defaults to the local mock API (`api-mock/`): localhost on web/iOS
- * and 10.0.2.2 on the Android emulator. Override with VITE_API_BASE_URL.
+ * grading, speaking assessment, optional sync) go through this module. On web
+ * the base URL is same-origin (the dev/preview server proxies `/api` to the
+ * local mock); on iOS/Android it defaults to the deployed HTTPS API. Point a
+ * native build at the local mock with `VITE_API_BASE_URL` at build time.
  */
 import { Capacitor } from '@capacitor/core';
 import type { ApiUser, Catalog, CommunityStory, DictionaryData, Story } from './types';
@@ -22,20 +23,27 @@ export class ApiError extends Error {
   }
 }
 
+export const PRODUCTION_API_BASE_URL = 'https://bornfluent.fly.dev';
+
+export function resolveApiBaseUrl(input: {
+  envBaseUrl?: string | null;
+  native: boolean;
+}): string {
+  const override = typeof input.envBaseUrl === 'string' ? input.envBaseUrl.trim() : '';
+  if (override) return override.replace(/\/+$/, '');
+  // Native apps have no proxy/same-origin server: always talk to the deployed
+  // API unless a build explicitly overrides it for the local mock.
+  if (input.native) return PRODUCTION_API_BASE_URL;
+  // Web: same-origin; Vite dev/preview proxies /api to the mock API.
+  return '';
+}
+
 function defaultBaseUrl(): string {
   const env = (import.meta as any).env || {};
-  if (env.VITE_API_BASE_URL) return String(env.VITE_API_BASE_URL).replace(/\/$/, '');
-  if (Capacitor.isNativePlatform()) {
-    return Capacitor.getPlatform() === 'android' ? 'http://10.0.2.2:8787' : 'http://localhost:8787';
-  }
-  if (typeof location !== 'undefined' && location.port === '5173') {
-    // Dev server proxies /api → mock API; relative URLs also work in Playwright.
-    return '';
-  }
-  if (typeof location !== 'undefined' && location.port === '4173') {
-    return '';
-  }
-  return 'http://localhost:8787';
+  return resolveApiBaseUrl({
+    envBaseUrl: env.VITE_API_BASE_URL,
+    native: Capacitor.isNativePlatform(),
+  });
 }
 
 let apiBaseUrl = defaultBaseUrl();

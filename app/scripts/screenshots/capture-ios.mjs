@@ -6,7 +6,8 @@
  * the BornFluentAudio plugin's `getScreenshotUrl` method) so no system
  * "Open in BornFluent?" confirmation dialog interferes.
  *
- * Requires: a screenshot-mode build (VITE_SCREENSHOT_MODE=1) at
+ * Requires: a screenshot-mode build (VITE_SCREENSHOT_MODE=1 with
+ * VITE_API_BASE_URL=http://localhost:8787 so the app talks to the mock) at
  * build/ios/Build/Products/Debug-iphonesimulator/App.app, an iPhone 15 Pro
  * simulator, and the mock API reachable at http://localhost:8787.
  */
