@@ -1,9 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
 import { validateSettings, type UserSettings } from '../lib/settings';
-import { pausePreset, formatPauseSeconds, formatSpeed } from '../lib/readerHelpers';
+import { pausePreset } from '../lib/readerHelpers';
 import { cachedSizeBytes } from '../lib/mediaStore';
 
 const PINYIN_OPTIONS = [
@@ -28,11 +28,6 @@ const FONT_SIZE_OPTIONS = [
 const SPEED_PRESETS = ['0.5', '0.75', '1.0', '1.25', '1.5', '2.0'];
 const PAUSE_PRESETS = ['2.0', '3.0', '5.0', '8.0'];
 
-const CHIP_ACTIVE =
-  'border-primary/60 bg-primary/15 text-primary shadow-sm ring-1 ring-primary/25';
-const CHIP_INACTIVE =
-  'border-base-300/70 bg-base-100/40 text-base-content/70 hover:border-primary/30 hover:bg-base-200/70 hover:text-base-content';
-
 function speedActive(current: number | string, preset: string): boolean {
   const a = typeof current === 'number' ? current : parseFloat(String(current));
   const b = parseFloat(preset);
@@ -51,6 +46,105 @@ function pauseLabel(value: number | string): string {
   if (!Number.isFinite(n)) return '3s';
   const formatted = n === Math.round(n) ? String(Math.trunc(n)) : String(Number(n.toFixed(2)));
   return `${formatted}s`;
+}
+
+function SectionHeader({ title, description }: { title: string; description?: string }) {
+  return (
+    <div className="space-y-0.5 px-1">
+      <h2 className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
+        {title}
+      </h2>
+      {description && (
+        <p className="text-xs leading-relaxed text-base-content/50">{description}</p>
+      )}
+    </div>
+  );
+}
+
+function SettingsCard({ children, id }: { children: ReactNode; id?: string }) {
+  return (
+    <div
+      id={id}
+      className="overflow-hidden rounded-3xl border border-base-300/55 bg-base-200/45 shadow-[0_1px_0_0_rgb(255_255_255/0.03)_inset,0_10px_30px_-24px_rgb(0_0_0/0.7)] divide-y divide-base-300/45"
+    >
+      {children}
+    </div>
+  );
+}
+
+function IconTile({
+  name,
+  tone = 'bg-primary/15 text-primary',
+}: {
+  name: string;
+  tone?: string;
+}) {
+  return (
+    <span
+      className={`flex size-9 shrink-0 items-center justify-center rounded-[0.7rem] ${tone}`}
+      aria-hidden="true"
+    >
+      <Icon name={name} className="size-[1.15rem]" />
+    </span>
+  );
+}
+
+function SwitchRow({
+  id,
+  label,
+  description,
+  icon,
+  tone,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: string;
+  tone?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={`flex items-center gap-3 px-4 py-3.5 transition-colors ${
+        disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer hover:bg-base-100/25'
+      }`}
+    >
+      {icon && <IconTile name={icon} tone={tone} />}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[0.95rem] font-medium leading-snug">{label}</span>
+        {description && (
+          <span className="mt-0.5 block text-xs leading-relaxed text-base-content/50">
+            {description}
+          </span>
+        )}
+      </span>
+      <span className="relative inline-flex shrink-0 items-center">
+        <input
+          type="checkbox"
+          id={id}
+          aria-label={label}
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+          className="peer sr-only"
+        />
+        <span
+          aria-hidden="true"
+          className="h-[31px] w-[51px] rounded-full bg-base-300 transition-colors duration-200 peer-checked:bg-emerald-500 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-60"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-[2px] top-[2px] size-[27px] rounded-full bg-white shadow-[0_2px_5px_rgb(0_0_0/0.3)] transition-transform duration-200 peer-checked:translate-x-5"
+        />
+      </span>
+    </label>
+  );
 }
 
 function OptionChip({
@@ -83,49 +177,66 @@ function OptionChip({
       data-field={field}
       data-setting={value}
       aria-pressed={active}
-      className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl border px-3 py-2 text-sm font-medium transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[0.98] ${
-        active ? CHIP_ACTIVE : CHIP_INACTIVE
+      className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:scale-[0.97] ${
+        active
+          ? 'bg-base-100 text-base-content shadow-sm ring-1 ring-base-300/70'
+          : 'text-base-content/55 hover:text-base-content'
       }`}
     >
-      <span className="inline-flex items-center gap-1.5">
-        {swatch && <span className={`size-3 rounded-full ring-1 ring-base-content/25 ${swatch}`} aria-hidden="true" />}
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        {swatch && (
+          <span
+            className={`size-3.5 rounded-full ring-1 ring-base-content/20 ${swatch}`}
+            aria-hidden="true"
+          />
+        )}
         {icon && <Icon name={icon} className="size-4" />}
         {label}
       </span>
       {subtitle && (
-        <span className="text-[0.68rem] font-normal leading-tight text-base-content/55">{subtitle}</span>
+        <span
+          className={`text-[0.65rem] font-normal leading-tight ${
+            active ? 'text-base-content/50' : 'text-base-content/40'
+          }`}
+        >
+          {subtitle}
+        </span>
       )}
     </button>
   );
 }
 
-function ToggleInput({
-  id,
-  label,
-  checked,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-}) {
+function SegmentedGroup({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className="fieldset mb-2">
-      <label htmlFor={id}>
-        <span className="label">
-          <input
-            type="checkbox"
-            id={id}
-            checked={checked}
-            onChange={(e) => onChange(e.target.checked)}
-            className="toggle toggle-primary"
-          />
-          {label}
-        </span>
-      </label>
+    <div
+      className={`flex w-full gap-1 rounded-2xl bg-base-300/55 p-1 ${className}`}
+      role="presentation"
+    >
+      {children}
     </div>
   );
+}
+
+function FieldError({ messages }: { messages?: string[] }) {
+  if (!messages?.length) return null;
+  return (
+    <>
+      {messages.map((m, i) => (
+        <p key={i} className="mt-1.5 flex items-center gap-2 text-xs text-error">
+          <Icon name="hero-exclamation-circle" className="size-4" />
+          {m}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function pillButtonPrimary() {
+  return 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.97] disabled:opacity-50';
+}
+
+function pillButtonSoft() {
+  return 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-base-300/70 px-3.5 py-1.5 text-xs font-semibold text-base-content transition-all duration-150 hover:bg-base-300 active:scale-[0.97] disabled:opacity-50';
 }
 
 export function SettingsPage() {
@@ -183,213 +294,202 @@ export function SettingsPage() {
 
   return (
     <AppShell activeNav="settings">
-      <div id="settings-page" className="space-y-6 py-2">
-        <header className="space-y-1">
-          <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Preferences</p>
-          <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-          <p className="text-sm text-base-content/70">Tune how stories look and play while you read.</p>
+      <div id="settings-page" className="space-y-6 pb-4 pt-1">
+        <header className="space-y-1 px-1">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-primary">
+            Preferences
+          </p>
+          <h1 className="text-[2rem] font-bold leading-tight tracking-tight">Settings</h1>
+          <p className="text-sm leading-relaxed text-base-content/55">
+            Reading, audio and offline downloads.
+          </p>
         </header>
 
-        <form id="settings-form" onSubmit={onSubmit} className="space-y-5">
+        <form id="settings-form" onSubmit={onSubmit} className="space-y-6">
+          {/* Reading */}
           <section className="space-y-2.5">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-                Display
-              </h2>
-              <p className="text-xs text-base-content/55">
-                How Chinese text and translations appear in the reader.
-              </p>
-            </div>
-
-            <div className="space-y-4 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
-              <div className="space-y-2">
-                <p id="pinyin-mode-label" className="text-sm font-medium">
-                  Pinyin mode
-                </p>
-                <div role="group" aria-labelledby="pinyin-mode-label" className="flex gap-2">
-                  {PINYIN_OPTIONS.map((option) => (
-                    <OptionChip
-                      key={option.value}
-                      id={`pinyin-mode-${option.value}`}
-                      field="pinyin_mode"
-                      value={option.value}
-                      label={option.label}
-                      subtitle={option.subtitle}
-                      icon={option.icon}
-                      active={pending.pinyinMode === option.value}
-                      onClick={() => patch({ pinyinMode: option.value })}
-                    />
-                  ))}
+            <SectionHeader
+              title="Reading"
+              description="How Chinese text and translations appear in the reader."
+            />
+            <SettingsCard>
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="space-y-0.5">
+                  <p id="pinyin-mode-label" className="text-[0.95rem] font-medium leading-snug">
+                    Pinyin mode
+                  </p>
+                  <p className="text-xs leading-relaxed text-base-content/50">
+                    Show pronunciation above characters as you read.
+                  </p>
+                </div>
+                <div role="group" aria-labelledby="pinyin-mode-label">
+                  <SegmentedGroup>
+                    {PINYIN_OPTIONS.map((option) => (
+                      <OptionChip
+                        key={option.value}
+                        id={`pinyin-mode-${option.value}`}
+                        field="pinyin_mode"
+                        value={option.value}
+                        label={option.label}
+                        subtitle={option.subtitle}
+                        icon={option.icon}
+                        active={pending.pinyinMode === option.value}
+                        onClick={() => patch({ pinyinMode: option.value })}
+                      />
+                    ))}
+                  </SegmentedGroup>
                 </div>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-                  <ToggleInput
-                    id="show-english-input"
-                    label="Show English by default"
-                    checked={pending.showEnglish}
-                    onChange={(v) => patch({ showEnglish: v })}
-                  />
-                  <p className="text-xs leading-relaxed text-base-content/55">
-                    Display English translations beneath each sentence.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-                  <ToggleInput
-                    id="tone-colors-input"
-                    label="Tone colors"
-                    checked={pending.toneColors}
-                    onChange={(v) => patch({ toneColors: v })}
-                  />
-                  <p className="text-xs leading-relaxed text-base-content/55">
-                    Color pinyin syllables by tone (mā, má, mǎ, mà).
-                  </p>
-                </div>
-                <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-                  <ToggleInput
-                    id="auto-scroll-input"
-                    label="Auto-scroll while playing"
-                    checked={pending.autoScroll}
-                    onChange={(v) => patch({ autoScroll: v })}
-                  />
-                  <p className="text-xs leading-relaxed text-base-content/55">
-                    Scroll the page to follow the highlighted word.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3 sm:col-span-2">
-                  <ToggleInput
-                    id="continuous-reading-input"
-                    label="Read the whole story on one page"
-                    checked={pending.continuousReading}
-                    onChange={(v) => patch({ continuousReading: v })}
-                  />
-                  <p className="text-xs leading-relaxed text-base-content/55">
-                    Show all chapters together instead of one chapter at a time, and play the audio
-                    straight through.
-                  </p>
-                </div>
-              </div>
-            </div>
+              <SwitchRow
+                id="show-english-input"
+                label="Show English by default"
+                description="Display English translations beneath each sentence."
+                icon="hero-document-text"
+                tone="bg-sky-500/15 text-sky-500"
+                checked={pending.showEnglish}
+                onChange={(v) => patch({ showEnglish: v })}
+              />
+              <SwitchRow
+                id="tone-colors-input"
+                label="Tone colors"
+                description="Color pinyin syllables by tone (mā, má, mǎ, mà)."
+                icon="hero-swatch"
+                tone="bg-violet-500/15 text-violet-500"
+                checked={pending.toneColors}
+                onChange={(v) => patch({ toneColors: v })}
+              />
+              <SwitchRow
+                id="auto-scroll-input"
+                label="Auto-scroll while playing"
+                description="Scroll the page to follow the highlighted word."
+                icon="hero-arrow-path"
+                tone="bg-emerald-500/15 text-emerald-500"
+                checked={pending.autoScroll}
+                onChange={(v) => patch({ autoScroll: v })}
+              />
+              <SwitchRow
+                id="continuous-reading-input"
+                label="Read the whole story on one page"
+                description="Show all chapters together instead of one at a time, and play the audio straight through."
+                icon="hero-book-open"
+                tone="bg-amber-500/15 text-amber-500"
+                checked={pending.continuousReading}
+                onChange={(v) => patch({ continuousReading: v })}
+              />
+            </SettingsCard>
           </section>
 
+          {/* Appearance */}
           <section className="space-y-2.5">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-                Appearance
-              </h2>
-              <p className="text-xs text-base-content/55">
-                Choose a reading surface and text size that feels comfortable.
-              </p>
-            </div>
-
-            <div className="space-y-4 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
-              <div className="space-y-2">
-                <p id="theme-label" className="text-sm font-medium">
+            <SectionHeader
+              title="Appearance"
+              description="Choose a reading surface and text size that feels comfortable."
+            />
+            <SettingsCard>
+              <div className="space-y-3 px-4 py-3.5">
+                <p id="theme-label" className="text-[0.95rem] font-medium leading-snug">
                   Theme
                 </p>
-                <div role="group" aria-labelledby="theme-label" className="flex gap-2">
-                  {THEME_OPTIONS.map((option) => (
-                    <OptionChip
-                      key={option.value}
-                      id={`theme-${option.value}`}
-                      field="theme"
-                      value={option.value}
-                      label={option.label}
-                      subtitle={option.subtitle}
-                      swatch={option.swatch}
-                      active={pending.theme === option.value}
-                      onClick={() => patch({ theme: option.value }, { previewTheme: true })}
-                    />
-                  ))}
+                <div role="group" aria-labelledby="theme-label">
+                  <SegmentedGroup>
+                    {THEME_OPTIONS.map((option) => (
+                      <OptionChip
+                        key={option.value}
+                        id={`theme-${option.value}`}
+                        field="theme"
+                        value={option.value}
+                        label={option.label}
+                        subtitle={option.subtitle}
+                        swatch={option.swatch}
+                        active={pending.theme === option.value}
+                        onClick={() => patch({ theme: option.value }, { previewTheme: true })}
+                      />
+                    ))}
+                  </SegmentedGroup>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <p id="font-size-label" className="text-sm font-medium">
+              <div className="space-y-3 px-4 py-3.5">
+                <p id="font-size-label" className="text-[0.95rem] font-medium leading-snug">
                   Font size
                 </p>
-                <div role="group" aria-labelledby="font-size-label" className="flex gap-2">
-                  {FONT_SIZE_OPTIONS.map((option) => (
-                    <OptionChip
-                      key={option.value}
-                      id={`font-size-${option.value}`}
-                      field="font_size"
-                      value={option.value}
-                      label={option.label}
-                      subtitle={option.subtitle}
-                      active={pending.fontSize === option.value}
-                      onClick={() => patch({ fontSize: option.value })}
-                    />
-                  ))}
+                <div role="group" aria-labelledby="font-size-label">
+                  <SegmentedGroup>
+                    {FONT_SIZE_OPTIONS.map((option) => (
+                      <OptionChip
+                        key={option.value}
+                        id={`font-size-${option.value}`}
+                        field="font_size"
+                        value={option.value}
+                        label={option.label}
+                        subtitle={option.subtitle}
+                        active={pending.fontSize === option.value}
+                        onClick={() => patch({ fontSize: option.value })}
+                      />
+                    ))}
+                  </SegmentedGroup>
                 </div>
               </div>
 
-              <div
-                id="traditional-note"
-                className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-base-300/80 bg-base-100/30 p-3"
-              >
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-base-content/75">
+              <div id="traditional-note" className="flex items-center gap-3 px-4 py-3.5 opacity-75">
+                <IconTile name="hero-language" tone="bg-base-300/70 text-base-content/50" />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-[0.95rem] font-medium leading-snug">
                     Traditional Chinese
-                    <span className="inline-flex items-center rounded-full bg-base-300/60 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-base-content/60">
+                    <span className="inline-flex items-center rounded-full bg-base-300/70 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wider text-base-content/50">
                       Phase 2
                     </span>
                   </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-base-content/55">
+                  <p className="mt-0.5 text-xs leading-relaxed text-base-content/45">
                     Simplified Chinese only for now. Traditional character display is coming later.
                   </p>
                 </div>
-                <span
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-base-300/50 text-base-content/40"
-                  aria-hidden="true"
-                >
-                  <Icon name="hero-lock-closed" className="size-4" />
-                </span>
+                <Icon name="hero-lock-closed" className="size-4 shrink-0 text-base-content/35" />
               </div>
-            </div>
+            </SettingsCard>
           </section>
 
+          {/* Playback */}
           <section className="space-y-2.5">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-                Playback
-              </h2>
-              <p className="text-xs text-base-content/55">
-                Control narration speed and shadow-reading pauses in the story reader.
-              </p>
-            </div>
-
-            <div className="space-y-4 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Audio speed</p>
-                  <p className="text-xs text-base-content/55">
-                    Presets cover the most common listening speeds.
-                  </p>
+            <SectionHeader
+              title="Playback"
+              description="Control narration speed and shadow-reading pauses in the story reader."
+            />
+            <SettingsCard>
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[0.95rem] font-medium leading-snug">Audio speed</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-base-content/50">
+                      Presets cover the most common listening speeds.
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-2.5 py-1 text-sm font-semibold tabular-nums text-primary">
+                    {speedLabel(pending.playbackSpeed)}
+                  </span>
                 </div>
-                <span className="inline-flex shrink-0 items-center rounded-full bg-primary/10 px-2.5 py-1 text-sm font-semibold tabular-nums text-primary">
-                  {speedLabel(pending.playbackSpeed)}
-                </span>
-              </div>
 
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {SPEED_PRESETS.map((preset) => (
-                  <OptionChip
-                    key={preset}
-                    id={`playback-speed-preset-${preset.replace('.', '-')}`}
-                    field="playback_speed"
-                    value={preset}
-                    label={speedLabel(preset)}
-                    active={speedActive(pending.playbackSpeed, preset)}
-                    onClick={() => patch({ playbackSpeed: parseFloat(preset) })}
-                  />
-                ))}
-              </div>
+                <div role="presentation">
+                  <SegmentedGroup className="grid grid-cols-3 sm:grid-cols-6">
+                    {SPEED_PRESETS.map((preset) => (
+                      <OptionChip
+                        key={preset}
+                        id={`playback-speed-preset-${preset.replace('.', '-')}`}
+                        field="playback_speed"
+                        value={preset}
+                        label={speedLabel(preset)}
+                        active={speedActive(pending.playbackSpeed, preset)}
+                        onClick={() => patch({ playbackSpeed: parseFloat(preset) })}
+                      />
+                    ))}
+                  </SegmentedGroup>
+                </div>
 
-              <div className="fieldset mb-2">
-                <label htmlFor="playback-speed">
-                  <span className="label mb-1">Custom speed (0.5–2.0)</span>
+                <div>
+                  <label htmlFor="playback-speed" className="mb-1.5 block text-xs font-medium text-base-content/60">
+                    Custom speed (0.5–2.0)
+                  </label>
                   <input
                     type="number"
                     id="playback-speed"
@@ -402,246 +502,204 @@ export function SettingsPage() {
                       const n = parseFloat(e.target.value);
                       patch({ playbackSpeed: Number.isFinite(n) ? n : pending.playbackSpeed });
                     }}
-                    className={`w-full input bg-base-100/60 font-medium tabular-nums ${
-                      errors.playbackSpeed ? 'input-error' : ''
+                    className={`w-full rounded-xl border bg-base-100/60 px-3.5 py-2.5 text-sm font-medium tabular-nums outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/25 ${
+                      errors.playbackSpeed ? 'border-error/70' : 'border-base-300/70'
                     }`}
                   />
-                </label>
-                {errors.playbackSpeed?.map((m, i) => (
-                  <p key={i} className="mt-1.5 flex gap-2 items-center text-sm text-error">
-                    <Icon name="hero-exclamation-circle" className="size-5" />
-                    {m}
-                  </p>
-                ))}
+                  <FieldError messages={errors.playbackSpeed} />
+                </div>
               </div>
 
-              <div className="space-y-3 border-t border-base-300/60 pt-4">
-                <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-                  <ToggleInput
-                    id="shadow-reading-input"
-                    label="Shadow reading"
-                    checked={pending.shadowReading}
-                    onChange={(v) => patch({ shadowReading: v })}
-                  />
-                  <p className="text-xs leading-relaxed text-base-content/55">
-                    Pause after each sentence so you can read it aloud.
-                  </p>
-                </div>
+              <SwitchRow
+                id="shadow-reading-input"
+                label="Shadow reading"
+                description="Pause after each sentence so you can read it aloud."
+                icon="hero-speaker-wave"
+                tone="bg-primary/15 text-primary"
+                checked={pending.shadowReading}
+                onChange={(v) => patch({ shadowReading: v })}
+              />
+              <SwitchRow
+                id="repeat-sentence-input"
+                label="Repeat sentence"
+                description="Play each sentence twice before moving on."
+                icon="hero-forward"
+                tone="bg-sky-500/15 text-sky-500"
+                checked={pending.repeatSentence}
+                onChange={(v) => patch({ repeatSentence: v })}
+              />
 
-                <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-                  <ToggleInput
-                    id="repeat-sentence-input"
-                    label="Repeat sentence"
-                    checked={pending.repeatSentence}
-                    onChange={(v) => patch({ repeatSentence: v })}
-                  />
-                  <p className="text-xs leading-relaxed text-base-content/55">
-                    Play each sentence twice before moving on.
-                  </p>
-                </div>
-
-                {/* Repeat pause */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">Pause before repeating</p>
-                      <p className="text-xs text-base-content/55">
-                        How long the player waits before replaying the sentence.
-                      </p>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center rounded-full bg-primary/10 px-2.5 py-1 text-sm font-semibold tabular-nums text-primary">
-                      {pauseLabel(pending.repeatPauseSeconds)}
-                    </span>
+              {/* Repeat pause */}
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[0.95rem] font-medium leading-snug">Pause before repeating</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-base-content/50">
+                      How long the player waits before replaying the sentence.
+                    </p>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {PAUSE_PRESETS.map((preset) => (
-                      <OptionChip
-                        key={preset}
-                        id={`repeat-pause-preset-${preset.replace('.', '-')}`}
-                        field="repeat_pause_seconds"
-                        value={preset}
-                        label={pauseLabel(preset)}
-                        active={
-                          !repeatPauseCustom && speedActive(pending.repeatPauseSeconds, preset)
-                        }
-                        onClick={() => {
-                          setRepeatPauseCustom(false);
-                          patch({ repeatPauseSeconds: parseFloat(preset) });
-                        }}
-                      />
-                    ))}
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-2.5 py-1 text-sm font-semibold tabular-nums text-primary">
+                    {pauseLabel(pending.repeatPauseSeconds)}
+                  </span>
+                </div>
+                <SegmentedGroup className="grid grid-cols-3 sm:grid-cols-5">
+                  {PAUSE_PRESETS.map((preset) => (
                     <OptionChip
-                      id="repeat-pause-preset-custom"
+                      key={preset}
+                      id={`repeat-pause-preset-${preset.replace('.', '-')}`}
                       field="repeat_pause_seconds"
-                      value="custom"
-                      label="Custom"
-                      active={repeatPauseCustom}
-                      onClick={() => setRepeatPauseCustom(true)}
+                      value={preset}
+                      label={pauseLabel(preset)}
+                      active={!repeatPauseCustom && speedActive(pending.repeatPauseSeconds, preset)}
+                      onClick={() => {
+                        setRepeatPauseCustom(false);
+                        patch({ repeatPauseSeconds: parseFloat(preset) });
+                      }}
                     />
-                  </div>
-                  {repeatPauseCustom && (
-                    <div className="fieldset mb-2">
-                      <label htmlFor="repeat-pause-seconds">
-                        <span className="label mb-1">Custom pause (1–30 seconds)</span>
-                        <input
-                          type="number"
-                          id="repeat-pause-seconds"
-                          min="1"
-                          max="30"
-                          step="any"
-                          inputMode="decimal"
-                          value={String(pending.repeatPauseSeconds)}
-                          onChange={(e) => {
-                            const n = parseFloat(e.target.value);
-                            patch({
-                              repeatPauseSeconds: Number.isFinite(n) ? n : pending.repeatPauseSeconds,
-                            });
-                          }}
-                          className={`w-full input bg-base-100/60 font-medium tabular-nums ${
-                            errors.repeatPauseSeconds ? 'input-error' : ''
-                          }`}
-                        />
-                      </label>
-                      {errors.repeatPauseSeconds?.map((m, i) => (
-                        <p key={i} className="mt-1.5 flex gap-2 items-center text-sm text-error">
-                          <Icon name="hero-exclamation-circle" className="size-5" />
-                          {m}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Shadow pause */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">Pause after each sentence</p>
-                      <p className="text-xs text-base-content/55">
-                        How long the player waits before continuing.
-                      </p>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center rounded-full bg-primary/10 px-2.5 py-1 text-sm font-semibold tabular-nums text-primary">
-                      {pauseLabel(pending.shadowPauseSeconds)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {PAUSE_PRESETS.map((preset) => (
-                      <OptionChip
-                        key={preset}
-                        id={`shadow-pause-preset-${preset.replace('.', '-')}`}
-                        field="shadow_pause_seconds"
-                        value={preset}
-                        label={pauseLabel(preset)}
-                        active={
-                          !shadowPauseCustom && speedActive(pending.shadowPauseSeconds, preset)
-                        }
-                        onClick={() => {
-                          setShadowPauseCustom(false);
-                          patch({ shadowPauseSeconds: parseFloat(preset) });
-                        }}
-                      />
-                    ))}
-                    <OptionChip
-                      id="shadow-pause-preset-custom"
-                      field="shadow_pause_seconds"
-                      value="custom"
-                      label="Custom"
-                      active={shadowPauseCustom}
-                      onClick={() => setShadowPauseCustom(true)}
+                  ))}
+                  <OptionChip
+                    id="repeat-pause-preset-custom"
+                    field="repeat_pause_seconds"
+                    value="custom"
+                    label="Custom"
+                    active={repeatPauseCustom}
+                    onClick={() => setRepeatPauseCustom(true)}
+                  />
+                </SegmentedGroup>
+                {repeatPauseCustom && (
+                  <div>
+                    <label htmlFor="repeat-pause-seconds" className="mb-1.5 block text-xs font-medium text-base-content/60">
+                      Custom pause (1–30 seconds)
+                    </label>
+                    <input
+                      type="number"
+                      id="repeat-pause-seconds"
+                      min="1"
+                      max="30"
+                      step="any"
+                      inputMode="decimal"
+                      value={String(pending.repeatPauseSeconds)}
+                      onChange={(e) => {
+                        const n = parseFloat(e.target.value);
+                        patch({
+                          repeatPauseSeconds: Number.isFinite(n) ? n : pending.repeatPauseSeconds,
+                        });
+                      }}
+                      className={`w-full rounded-xl border bg-base-100/60 px-3.5 py-2.5 text-sm font-medium tabular-nums outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/25 ${
+                        errors.repeatPauseSeconds ? 'border-error/70' : 'border-base-300/70'
+                      }`}
                     />
+                    <FieldError messages={errors.repeatPauseSeconds} />
                   </div>
-                  {shadowPauseCustom && (
-                    <div className="fieldset mb-2">
-                      <label htmlFor="shadow-pause-seconds">
-                        <span className="label mb-1">Custom pause (1–30 seconds)</span>
-                        <input
-                          type="number"
-                          id="shadow-pause-seconds"
-                          min="1"
-                          max="30"
-                          step="any"
-                          inputMode="decimal"
-                          value={String(pending.shadowPauseSeconds)}
-                          onChange={(e) => {
-                            const n = parseFloat(e.target.value);
-                            patch({
-                              shadowPauseSeconds: Number.isFinite(n) ? n : pending.shadowPauseSeconds,
-                            });
-                          }}
-                          className={`w-full input bg-base-100/60 font-medium tabular-nums ${
-                            errors.shadowPauseSeconds ? 'input-error' : ''
-                          }`}
-                        />
-                      </label>
-                      {errors.shadowPauseSeconds?.map((m, i) => (
-                        <p key={i} className="mt-1.5 flex gap-2 items-center text-sm text-error">
-                          <Icon name="hero-exclamation-circle" className="size-5" />
-                          {m}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
-            </div>
+
+              {/* Shadow pause */}
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[0.95rem] font-medium leading-snug">Pause after each sentence</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-base-content/50">
+                      How long the player waits before continuing.
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-2.5 py-1 text-sm font-semibold tabular-nums text-primary">
+                    {pauseLabel(pending.shadowPauseSeconds)}
+                  </span>
+                </div>
+                <SegmentedGroup className="grid grid-cols-3 sm:grid-cols-5">
+                  {PAUSE_PRESETS.map((preset) => (
+                    <OptionChip
+                      key={preset}
+                      id={`shadow-pause-preset-${preset.replace('.', '-')}`}
+                      field="shadow_pause_seconds"
+                      value={preset}
+                      label={pauseLabel(preset)}
+                      active={!shadowPauseCustom && speedActive(pending.shadowPauseSeconds, preset)}
+                      onClick={() => {
+                        setShadowPauseCustom(false);
+                        patch({ shadowPauseSeconds: parseFloat(preset) });
+                      }}
+                    />
+                  ))}
+                  <OptionChip
+                    id="shadow-pause-preset-custom"
+                    field="shadow_pause_seconds"
+                    value="custom"
+                    label="Custom"
+                    active={shadowPauseCustom}
+                    onClick={() => setShadowPauseCustom(true)}
+                  />
+                </SegmentedGroup>
+                {shadowPauseCustom && (
+                  <div>
+                    <label htmlFor="shadow-pause-seconds" className="mb-1.5 block text-xs font-medium text-base-content/60">
+                      Custom pause (1–30 seconds)
+                    </label>
+                    <input
+                      type="number"
+                      id="shadow-pause-seconds"
+                      min="1"
+                      max="30"
+                      step="any"
+                      inputMode="decimal"
+                      value={String(pending.shadowPauseSeconds)}
+                      onChange={(e) => {
+                        const n = parseFloat(e.target.value);
+                        patch({
+                          shadowPauseSeconds: Number.isFinite(n) ? n : pending.shadowPauseSeconds,
+                        });
+                      }}
+                      className={`w-full rounded-xl border bg-base-100/60 px-3.5 py-2.5 text-sm font-medium tabular-nums outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/25 ${
+                        errors.shadowPauseSeconds ? 'border-error/70' : 'border-base-300/70'
+                      }`}
+                    />
+                    <FieldError messages={errors.shadowPauseSeconds} />
+                  </div>
+                )}
+              </div>
+            </SettingsCard>
           </section>
 
-          <div id="settings-save" className="space-y-2 pt-1">
+          <div id="settings-save" className="space-y-2 px-1 pt-0.5">
             <button
               type="submit"
               id="save-settings-button"
               disabled={saving || hasErrors}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
+              className="flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-[0.95rem] font-semibold text-primary-content shadow-lg shadow-primary/20 transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
             >
               <Icon name="hero-check" className="size-5" />
               {saving ? 'Saving...' : 'Save settings'}
             </button>
-            <p className="text-center text-xs text-base-content/50">
+            <p className="text-center text-[0.7rem] text-base-content/45">
               Saving applies your theme and reader preferences right away.
             </p>
           </div>
         </form>
 
-        {/* Offline & downloads (mobile app extension) */}
+        {/* Offline & downloads */}
         <section className="space-y-2.5" id="offline-section">
-          <div className="space-y-0.5">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-              Offline &amp; downloads
-            </h2>
-            <p className="text-xs text-base-content/55">
-              Listen without a connection. Downloaded media stays on this device.
-            </p>
-          </div>
-          <div className="space-y-4 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
-            <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
-              <div className="fieldset mb-2">
-                <label htmlFor="offline-mode-input">
-                  <span className="label">
-                    <input
-                      type="checkbox"
-                      id="offline-mode-input"
-                      checked={offline.offlineMode}
-                      disabled={!app.online && !offline.offlineMode}
-                      onChange={(e) => void setOfflineMode(e.target.checked)}
-                      className="toggle toggle-primary"
-                    />
-                    Offline mode
-                  </span>
-                </label>
-              </div>
-              <p className="text-xs leading-relaxed text-base-content/55">
-                Downloads every official story and all vocabulary words to this device, and enables
-                vocabulary mode, the tone guesser, sentence guessing, and the listening game without
-                internet. Community stories and speaking practice still need a connection.
-              </p>
+          <SectionHeader
+            title="Offline & downloads"
+            description="Listen without a connection. Downloaded media stays on this device."
+          />
+          <SettingsCard>
+            <div>
+              <SwitchRow
+                id="offline-mode-input"
+                label="Offline mode"
+                description="Downloads every official story and all vocabulary words to this device, and enables vocabulary mode, the tone guesser, sentence guessing, and the listening game without internet. Community stories and speaking practice still need a connection."
+                icon="hero-cloud-arrow-down"
+                tone="bg-sky-500/15 text-sky-500"
+                checked={offline.offlineMode}
+                disabled={!app.online && !offline.offlineMode}
+                onChange={(e) => void setOfflineMode(e)}
+              />
 
-              {(offline.offlineMode ||
-                ol.status !== 'idle' ||
-                ol.total > 0) && (
-                <div className="mt-3 space-y-2">
+              {(offline.offlineMode || ol.status !== 'idle' || ol.total > 0) && (
+                <div className="mx-4 mb-4 space-y-2.5 rounded-2xl border border-primary/25 bg-primary/[0.07] p-3.5">
                   <div className="flex items-start justify-between gap-3">
-                    <p id="offline-mode-status" className="text-xs text-base-content/65">
+                    <p id="offline-mode-status" className="text-xs leading-relaxed text-base-content/70">
                       {ol.status === 'downloading'
                         ? `Downloading ${ol.downloaded} of ${ol.total} files…${ol.failed > 0 ? ` (${ol.failed} failed)` : ''}`
                         : ol.status === 'complete'
@@ -653,7 +711,7 @@ export function SettingsPage() {
                               : 'Offline mode is on'}
                     </p>
                     {offline.offlineMode && ol.status === 'complete' ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
                         <Icon name="hero-check" className="size-3.5" />
                         Offline
                       </span>
@@ -664,7 +722,7 @@ export function SettingsPage() {
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={offlinePercent}
-                    className="h-2 w-full overflow-hidden rounded-full bg-base-300/60"
+                    className="h-2 w-full overflow-hidden rounded-full bg-base-300/70"
                   >
                     <div
                       className="h-full rounded-full bg-primary transition-all duration-200"
@@ -672,9 +730,13 @@ export function SettingsPage() {
                     />
                   </div>
                   <p id="offline-mode-details" className="text-[0.68rem] leading-relaxed text-base-content/50">
-                    {ol.vocabTotal > 0 ? `${ol.vocabDownloaded}/${ol.vocabTotal} words` : `${dl.downloaded}/${dl.total} words`}
+                    {ol.vocabTotal > 0
+                      ? `${ol.vocabDownloaded}/${ol.vocabTotal} words`
+                      : `${dl.downloaded}/${dl.total} words`}
                     {' · '}
-                    {ol.storyTotal > 0 ? `${ol.storyDownloaded}/${ol.storyTotal} story files` : 'Official stories'}
+                    {ol.storyTotal > 0
+                      ? `${ol.storyDownloaded}/${ol.storyTotal} story files`
+                      : 'Official stories'}
                     {' · '}
                     {cachedStoriesCount}/{catalog.officialStories.length} official stories cached
                   </p>
@@ -683,7 +745,7 @@ export function SettingsPage() {
                       <button
                         type="button"
                         id="pause-offline-download-button"
-                        className="btn btn-soft"
+                        className={pillButtonSoft()}
                         onClick={() => cancelVocabDownload()}
                       >
                         <Icon name="hero-pause" className="size-4" />
@@ -695,7 +757,7 @@ export function SettingsPage() {
                       <button
                         type="button"
                         id="start-offline-download-button"
-                        className="btn btn-primary"
+                        className={pillButtonPrimary()}
                         disabled={!app.online}
                         onClick={() => void startOfflineDownload()}
                       >
@@ -708,116 +770,115 @@ export function SettingsPage() {
               )}
             </div>
 
-            <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-              <div className="fieldset mb-2">
-                <label htmlFor="auto-cache-stories-input">
-                  <span className="label">
-                    <input
-                      type="checkbox"
-                      id="auto-cache-stories-input"
-                      checked={offline.autoCacheStories}
-                      onChange={(e) => setAutoCacheStories(e.target.checked)}
-                      className="toggle toggle-primary"
+            <SwitchRow
+              id="auto-cache-stories-input"
+              label="Cache stories after listening"
+              description="Once you have listened to a story, its audio is saved so you can replay it offline."
+              icon="hero-circle-stack"
+              tone="bg-amber-500/15 text-amber-500"
+              checked={offline.autoCacheStories}
+              onChange={setAutoCacheStories}
+            />
+
+            <div className="space-y-3 px-4 py-3.5">
+              <div className="flex items-start gap-3">
+                <IconTile name="hero-speaker-wave" tone="bg-violet-500/15 text-violet-500" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[0.95rem] font-medium leading-snug">Vocabulary audio</p>
+                      <p id="vocab-download-status" className="mt-0.5 text-xs leading-relaxed text-base-content/50">
+                        {dl.downloaded} of {dl.total} words downloaded
+                        {dl.status === 'downloading' ? '…' : ''}
+                        {dl.failed > 0 ? ` (${dl.failed} failed)` : ''}
+                      </p>
+                    </div>
+                    {dl.status === 'complete' && dl.downloaded >= dl.total && dl.total > 0 ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
+                        <Icon name="hero-check" className="size-3.5" />
+                        Offline
+                      </span>
+                    ) : null}
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={vocabPercent}
+                    className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-base-300/70"
+                  >
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-200"
+                      style={{ width: `${vocabPercent}%` }}
                     />
-                    Cache stories after listening
-                  </span>
-                </label>
-              </div>
-              <p className="text-xs leading-relaxed text-base-content/55">
-                Once you have listened to a story, its audio is saved so you can replay it offline.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Vocabulary audio</p>
-                  <p id="vocab-download-status" className="text-xs text-base-content/55">
-                    {dl.downloaded} of {dl.total} words downloaded
-                    {dl.status === 'downloading' ? '…' : ''}
-                    {dl.failed > 0 ? ` (${dl.failed} failed)` : ''}
-                  </p>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {dl.status === 'downloading' ? (
+                      <button
+                        type="button"
+                        id="cancel-vocab-download-button"
+                        className={pillButtonSoft()}
+                        onClick={() => cancelVocabDownload()}
+                      >
+                        <Icon name="hero-pause" className="size-4" />
+                        Pause download
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        id="download-vocab-button"
+                        className={pillButtonPrimary()}
+                        disabled={!app.online && dl.status !== 'paused'}
+                        onClick={() => void startVocabDownload()}
+                      >
+                        <Icon name="hero-arrow-down-tray" className="size-4" />
+                        {dl.status === 'complete' && dl.downloaded >= dl.total
+                          ? 'Verify all words'
+                          : dl.downloaded > 0
+                            ? 'Resume download'
+                            : 'Download all vocabulary audio'}
+                      </button>
+                    )}
+                  </div>
+                  {dl.error && (
+                    <p className="mt-2 flex items-center gap-1.5 text-xs text-error">
+                      <Icon name="hero-exclamation-circle" className="size-4 shrink-0" />
+                      {dl.error}
+                    </p>
+                  )}
                 </div>
-                {dl.status === 'complete' && dl.downloaded >= dl.total && dl.total > 0 ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                    <Icon name="hero-check" className="size-3.5" />
-                    Offline
-                  </span>
-                ) : null}
               </div>
-              <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={vocabPercent}
-                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-base-300/60"
-              >
-                <div
-                  className="h-full rounded-full bg-primary transition-all duration-200"
-                  style={{ width: `${vocabPercent}%` }}
-                />
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {dl.status === 'downloading' ? (
-                  <button
-                    type="button"
-                    id="cancel-vocab-download-button"
-                    className="btn btn-soft"
-                    onClick={() => cancelVocabDownload()}
-                  >
-                    <Icon name="hero-pause" className="size-4" />
-                    Pause download
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    id="download-vocab-button"
-                    className="btn btn-primary"
-                    disabled={!app.online && dl.status !== 'paused'}
-                    onClick={() => void startVocabDownload()}
-                  >
-                    <Icon name="hero-arrow-down-tray" className="size-4" />
-                    {dl.status === 'complete' && dl.downloaded >= dl.total ? 'Verify all words' : dl.downloaded > 0 ? 'Resume download' : 'Download all vocabulary audio'}
-                  </button>
-                )}
-              </div>
-              {dl.error && (
-                <p className="mt-2 flex items-center gap-2 text-xs text-error">
-                  <Icon name="hero-exclamation-circle" className="size-4" />
-                  {dl.error}
-                </p>
-              )}
             </div>
 
-            <div className="rounded-xl border border-base-300/60 bg-base-100/40 p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Cached stories</p>
-                  <p id="cached-stories-status" className="text-xs text-base-content/55">
+            <div className="space-y-3 px-4 py-3.5">
+              <div className="flex items-start gap-3">
+                <IconTile name="hero-circle-stack" tone="bg-emerald-500/15 text-emerald-500" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[0.95rem] font-medium leading-snug">Cached stories</p>
+                  <p id="cached-stories-status" className="mt-0.5 text-xs leading-relaxed text-base-content/50">
                     {cachedStoriesCount} {cachedStoriesCount === 1 ? 'story' : 'stories'} cached ·{' '}
                     {(cacheBytes / (1024 * 1024)).toFixed(1)} MB on device
                   </p>
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      id="clear-offline-button"
+                      className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-error/10 px-3.5 py-1.5 text-xs font-semibold text-error transition-all duration-150 hover:bg-error/15 active:scale-[0.97] disabled:opacity-50"
+                      disabled={dl.status === 'downloading' && cacheBytes === 0}
+                      onClick={() => void clearOfflineDownloads()}
+                    >
+                      <Icon name="hero-trash" className="size-4" />
+                      Clear downloaded media
+                    </button>
+                  </div>
+                  <p className="mt-2.5 text-xs leading-relaxed text-base-content/45">
+                    Vocabulary audio lets flashcards and games play every word offline. Cached stories
+                    keep their narration on device.
+                  </p>
                 </div>
-                <Icon name="hero-circle-stack" className="size-5 shrink-0 text-base-content/40" />
               </div>
-              <div className="mt-3">
-                <button
-                  type="button"
-                  id="clear-offline-button"
-                  className="btn btn-soft"
-                  disabled={dl.status === 'downloading' && cacheBytes === 0}
-                  onClick={() => void clearOfflineDownloads()}
-                >
-                  <Icon name="hero-trash" className="size-4" />
-                  Clear downloaded media
-                </button>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-base-content/55">
-                Vocabulary audio lets flashcards and games play every word offline. Cached stories
-                keep their narration on device.
-              </p>
             </div>
-          </div>
+          </SettingsCard>
         </section>
       </div>
     </AppShell>

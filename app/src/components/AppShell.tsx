@@ -27,7 +27,7 @@ export function AppShell({
   const mainDefault = [
     'mx-auto w-full max-w-2xl flex-1',
     'px-4 pt-5 sm:px-6',
-    hideNav ? 'pb-10' : 'pb-28',
+    hideNav ? 'pb-10' : 'pb-32',
   ].join(' ');
 
   return (
@@ -59,9 +59,10 @@ export function AppShell({
           <nav
             id="bottom-nav"
             aria-label="Primary navigation"
-            className="fixed inset-x-0 bottom-0 z-30 border-t border-base-300/70 bg-base-100/90 backdrop-blur-md supports-[backdrop-filter]:bg-base-100/75"
+            className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3"
+            style={{ paddingBottom: 'max(0.75rem, var(--bf-safe-bottom))' }}
           >
-            <div className="mx-auto flex w-full max-w-2xl items-stretch gap-1 px-2 pb-[max(0.5rem,var(--bf-safe-bottom))] pt-1.5">
+            <div className="pointer-events-auto flex w-full max-w-md items-stretch gap-1 rounded-[1.75rem] border border-base-300/60 bg-base-100/75 p-1.5 shadow-[0_12px_36px_-12px_rgb(0_0_0/0.55),0_1px_0_0_rgb(255_255_255/0.05)_inset] backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-base-100/60">
               <NavLink id="nav-library" href="/" icon="hero-book-open" label="Library" active={activeNav === 'library'} />
               <NavLink id="nav-vocab" href="/vocab" icon="hero-rectangle-stack" label="Vocab" active={activeNav === 'vocab'} />
               <NavLink id="nav-practice" href="/practice" icon="hero-microphone" label="Practice" active={activeNav === 'practice'} />
@@ -102,14 +103,14 @@ function NavLink({
       to={href}
       aria-current={active ? 'page' : undefined}
       className={[
-        'flex min-h-11 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[0.7rem] font-medium transition-colors duration-150',
+        'flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1 py-2 text-[0.64rem] font-semibold tracking-tight transition-all duration-200 active:scale-95',
         active
-          ? 'bg-primary/10 text-primary'
-          : 'text-base-content/60 hover:bg-base-200/70 hover:text-base-content',
+          ? 'bg-primary text-primary-content shadow-md shadow-primary/25'
+          : 'text-base-content/55 hover:bg-base-200/60 hover:text-base-content',
       ].join(' ')}
     >
-      <Icon name={icon} className={`size-6 ${!active ? 'opacity-80' : ''}`} />
-      <span>{label}</span>
+      <Icon name={icon} className={`size-[1.35rem] ${!active ? 'opacity-85' : ''}`} />
+      <span className="leading-none">{label}</span>
     </Link>
   );
 }

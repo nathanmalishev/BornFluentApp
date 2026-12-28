@@ -189,7 +189,10 @@ export function CarModePage() {
     [availableCards],
   );
 
-  const [step, setStep] = useState<CarStep>(initial.step);
+  // A `finished=1` URL (bookmark/history/restored app state) should not trap
+  // the user on a completion screen; start at the car mode selection step.
+  const initialFinished = initial.step === 'play' && initial.play.finished;
+  const [step, setStep] = useState<CarStep>(initialFinished ? 'select' : initial.step);
   const [selectedIds, setSelectedIds] = useState<number[]>(initial.selectedStoryIds);
   const [options, setOptions] = useState<CarOptionsState>(() => ({
     shadowEnabled: initial.shadowEnabled,
@@ -206,18 +209,15 @@ export function CarModePage() {
     playbackSpeed: initial.playbackSpeed,
   }));
 
-  const [finished, setFinished] = useState<boolean>(
-    initial.step === 'play' ? initial.play.finished : false,
-  );
   const [playing, setPlaying] = useState<boolean>(
-    initial.step === 'play' && !initial.play.finished ? initial.play.playing : false,
+    initial.step === 'play' && !initialFinished ? initial.play.playing : false,
   );
   const [currentMeta, setCurrentMeta] = useState<CarQueueMeta | null>(null);
   const [seekMs, setSeekMs] = useState<number>(
     initial.step === 'play' ? initial.play.seekMs ?? 0 : 0,
   );
   const [seekRequest, setSeekRequest] = useState(0);
-  const [urlReady, setUrlReady] = useState<boolean>(initial.step !== 'play');
+  const [urlReady, setUrlReady] = useState<boolean>(initial.step !== 'play' || initialFinished);
   const [gapDeadline, setGapDeadline] = useState<number | null>(null);
   const [gapTick, setGapTick] = useState<number>(() => Date.now());
 
@@ -268,8 +268,7 @@ export function CarModePage() {
     lastSeekProgressWriteRef.current = Date.now();
 
     if (drafts.length === 0) {
-      setStep('play');
-      setFinished(true);
+      setStep('select');
       setPlaying(false);
       setCurrentMeta(null);
       setSeekMs(0);
@@ -280,7 +279,6 @@ export function CarModePage() {
     const idx = Math.max(0, Math.min(startIndex, drafts.length - 1));
     const meta = drafts[idx].meta;
     setStep('play');
-    setFinished(false);
     setCurrentMeta(meta);
     setPlaying(opts.autoplay);
     setSeekMs(opts.seekMs ?? 0);
@@ -319,7 +317,7 @@ export function CarModePage() {
   // Restore play state from URL / checkpoint once, after story data is ready.
   useEffect(() => {
     if (hydratedRef.current) return;
-    if (initial.step !== 'play') {
+    if (initial.step !== 'play' || initialFinished) {
       hydratedRef.current = true;
       return;
     }
@@ -344,16 +342,6 @@ export function CarModePage() {
       setSelectedIds(validIds);
     }
 
-    if (initial.play.finished) {
-      setStep('play');
-      setFinished(true);
-      setPlaying(false);
-      setCurrentMeta(null);
-      setSeekMs(0);
-      setUrlReady(true);
-      return;
-    }
-
     const cardsInOrder = validIds
       .map((id) => cardsById.get(id))
       .filter((card): card is CarStoryCard => !!card);
@@ -361,8 +349,7 @@ export function CarModePage() {
     const drafts = buildCarQueue(stories, options);
 
     if (drafts.length === 0) {
-      setStep('play');
-      setFinished(true);
+      setStep('select');
       setPlaying(false);
       setCurrentMeta(null);
       setSeekMs(0);
@@ -486,9 +473,9 @@ export function CarModePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [communityLoaded, cardsById]);
 
-  // Keep current UI meta + finished state in sync with the player queue.
+  // Keep current UI meta in sync with the player queue.
   useEffect(() => {
-    if (step !== 'play' || finished) return;
+    if (step !== 'play') return;
     const active = activeEntriesRef.current;
     if (active.length === 0 || entries !== active) return;
     const entry = entries[snapshot.index];
@@ -508,15 +495,24 @@ export function CarModePage() {
     }
 
     if (snapshot.ended) {
-      setFinished(true);
-      setPlaying(false);
       markStoryListened(meta.storyId);
+      // No completion screen: return to the car mode start step.
+      queueTokenRef.current += 1;
+      activeEntriesRef.current = [];
+      activeDraftsRef.current = [];
+      lastActiveEntryIdRef.current = null;
+      lastMetaRef.current = null;
+      void playerStop();
+      setStep('select');
+      setPlaying(false);
+      setCurrentMeta(null);
+      setSeekMs(0);
     }
-  }, [step, finished, entries, snapshot.index, snapshot.ended, markStoryListened]);
+  }, [step, entries, snapshot.index, snapshot.ended, markStoryListened, playerStop]);
 
   // Reflect engine play/pause into the UI intent.
   useEffect(() => {
-    if (step !== 'play' || finished) return;
+    if (step !== 'play') return;
     const active = activeEntriesRef.current;
     if (active.length === 0 || entries !== active) return;
     if (snapshot.ended) {
@@ -527,11 +523,13 @@ export function CarModePage() {
       prevSnapPlayingRef.current = snapshot.playing;
       setPlaying(snapshot.playing);
     }
-  }, [step, finished, entries, snapshot.playing, snapshot.ended]);
+  }, [step, entries, snapshot.playing, snapshot.ended]);
 
   // Shadow / English / repeat pause countdown (mirrors #car-shadow-status).
+  // Don't gate on snapshot.playing: native engines can report playing=false
+  // during an inter-entry gap while gapRemainingMs is still counting down.
   const gapRemainingSnapshot = snapshot.gapRemainingMs ?? 0;
-  const gapActive = step === 'play' && !finished && snapshot.playing && gapRemainingSnapshot > 0;
+  const gapActive = step === 'play' && gapRemainingSnapshot > 0;
 
   useEffect(() => {
     if (!gapActive) {
@@ -550,7 +548,7 @@ export function CarModePage() {
 
   // Persist checkpoint + progress position periodically.
   useEffect(() => {
-    if (step !== 'play' || finished) return;
+    if (step !== 'play') return;
     const active = activeEntriesRef.current;
     if (active.length === 0 || entries !== active) return;
     const meta = currentMeta;
@@ -571,7 +569,7 @@ export function CarModePage() {
       const pos = Math.max(0, Math.round(snapshot.positionMs));
       setSeekMs((prev) => (prev === pos ? prev : pos));
     }
-  }, [step, finished, entries, snapshot.index, snapshot.positionMs, playing, currentMeta]);
+  }, [step, entries, snapshot.index, snapshot.positionMs, playing, currentMeta]);
 
   // Stop playback when the page unmounts.
   useEffect(() => {
@@ -583,18 +581,6 @@ export function CarModePage() {
 
   // Canonical URL mirror of all car state.
   const urlPlay = useMemo<CarPlayUrlState>(() => {
-    if (finished) {
-      return {
-        storyIndex: Math.max(selectedIds.length - 1, 0),
-        storyId: null,
-        storyPlay: 1,
-        chapterIndex: 0,
-        sentenceIndex: 0,
-        seekMs: 0,
-        playing: false,
-        finished: true,
-      };
-    }
     const meta = currentMeta;
     return {
       storyIndex: meta?.storyIndex ?? initialPlayRef.current.storyIndex ?? 0,
@@ -606,7 +592,7 @@ export function CarModePage() {
       playing,
       finished: false,
     };
-  }, [finished, selectedIds.length, currentMeta, seekMs, playing]);
+  }, [currentMeta, seekMs, playing]);
 
   useEffect(() => {
     if (!urlReady) return;
@@ -653,17 +639,15 @@ export function CarModePage() {
 
   const canPrevSentence =
     step === 'play' &&
-    !finished &&
     currentMeta != null &&
     sentenceTarget(storyChapters, chapterIndex, sentenceIndex, -1) != null;
   const canNextSentence =
     step === 'play' &&
-    !finished &&
     currentMeta != null &&
     sentenceTarget(storyChapters, chapterIndex, sentenceIndex, 1) != null;
-  const canPrevStory = step === 'play' && !finished && storyIndex > 0;
+  const canPrevStory = step === 'play' && storyIndex > 0;
   const canNextStory =
-    step === 'play' && !finished && storyIndex < playlistLength - 1;
+    step === 'play' && storyIndex < playlistLength - 1;
 
   const sentenceData = useMemo<CarPlaySentenceData[]>(() => {
     if (!currentChapter) return [];
@@ -762,22 +746,8 @@ export function CarModePage() {
     void playerStop();
     setStep('select');
     setPlaying(false);
-    setFinished(false);
     setCurrentMeta(null);
     setSeekMs(0);
-  }
-
-  function handleReplay() {
-    if (selectedCards.length === 0) {
-      setStep('select');
-      return;
-    }
-    const drafts = buildSelectionDrafts(selectedCards);
-    void startQueueFromDrafts(drafts, 0, {
-      autoplay: drafts.length > 0,
-      seekMs: 0,
-      rate: options.playbackSpeed,
-    });
   }
 
   function findEntryIndex(predicate: (meta: CarQueueMeta) => boolean): number {
@@ -815,7 +785,7 @@ export function CarModePage() {
   }
 
   function handlePrevSentence() {
-    if (!currentMeta || finished) return;
+    if (!currentMeta) return;
     const target = sentenceTarget(storyChapters, chapterIndex, sentenceIndex, -1);
     if (!target) return;
     const idx = findEntryIndex(
@@ -831,7 +801,7 @@ export function CarModePage() {
   }
 
   function handleNextSentence() {
-    if (!currentMeta || finished) return;
+    if (!currentMeta) return;
     const target = sentenceTarget(storyChapters, chapterIndex, sentenceIndex, 1);
     if (!target) return;
     const idx = findEntryIndex(
@@ -847,7 +817,7 @@ export function CarModePage() {
   }
 
   function handleJumpStory(delta: -1 | 1) {
-    if (!currentMeta || finished) return;
+    if (!currentMeta) return;
     const targetStoryIndex = currentMeta.storyIndex + delta;
     if (targetStoryIndex < 0 || targetStoryIndex >= playlistLength) return;
     const idx = findEntryIndex(
@@ -861,7 +831,6 @@ export function CarModePage() {
   }
 
   async function handleTogglePlay() {
-    if (finished) return;
     if (playing) {
       setPlaying(false);
       try {
@@ -882,8 +851,11 @@ export function CarModePage() {
   const title =
     step === 'select' ? 'Select stories' : step === 'options' ? 'Set up playback' : 'Now playing';
 
-  const gapRemainingUi =
-    gapActive && gapDeadline != null ? Math.max(0, gapDeadline - gapTick) : 0;
+  const gapRemainingUi = gapActive
+    ? gapDeadline != null
+      ? Math.max(0, gapDeadline - gapTick)
+      : gapRemainingSnapshot
+    : 0;
   const shadowStatus =
     gapActive && gapRemainingUi > 0
       ? `Pause · ${Math.max(1, Math.ceil(gapRemainingUi / 1000))}s`
@@ -945,9 +917,6 @@ export function CarModePage() {
 
         {step === 'play' && (
           <CarPlayStep
-            finished={finished}
-            onReplay={handleReplay}
-            onChangeStories={handleChangeStories}
             storyIndex={storyIndex}
             playlistLength={playlistLength}
             storyPlayNumber={currentMeta?.storyPlay ?? 1}

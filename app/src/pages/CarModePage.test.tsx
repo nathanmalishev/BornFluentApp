@@ -390,40 +390,16 @@ describe('CarModePage', () => {
     expect(byId('car-player')).toHaveAttribute('data-seek-ms', '1234');
   });
 
-  it('renders finished state from URL, replays, and changes stories', async () => {
+  it('ignores a finished URL state and starts at the car mode selection step', async () => {
     await renderApp({
       route: '/car-mode?step=play&stories=1&finished=1',
       signedIn: false,
     });
 
-    await waitFor(() => expect(byId('car-finished')).toBeInTheDocument());
-    expect(byId('car-mode-title')).toHaveTextContent('Now playing');
-    expect(byId('car-finished')).toHaveTextContent('Your car mode queue is finished');
-    expect(byId('car-finished')).toHaveTextContent('All selected stories have been played.');
-    expect(document.getElementById('car-player')).toBeNull();
-    expect(byId('car-replay-button')).toBeInTheDocument();
-    expect(byId('car-change-stories-button')).toBeInTheDocument();
-    expect(document.getElementById('bottom-nav')).toBeNull();
-
-    // Select stories returns to select preserving selection.
-    fireEvent.click(byId('car-change-stories-button'));
-    expect(byId('car-mode-title')).toHaveTextContent('Select stories');
-    expect(byId('car-story-option-1')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('plays again from the finished state', async () => {
-    await renderApp({
-      route: '/car-mode?step=play&stories=1&finished=1',
-      signedIn: false,
-    });
-
-    await waitFor(() => expect(byId('car-finished')).toBeInTheDocument());
-    fireEvent.click(byId('car-replay-button'));
-
-    await waitFor(() => expect(byId('car-player')).toBeInTheDocument());
+    await waitFor(() => expect(byId('car-mode-title')).toHaveTextContent('Select stories'));
     expect(document.getElementById('car-finished')).toBeNull();
-    expect(byId('car-current-story-title')).toHaveTextContent('My First Day');
-    expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。');
-    expect(byId('car-story-play-progress')).toHaveTextContent('Play 1/1');
+    expect(document.getElementById('car-player')).toBeNull();
+    expect(byId('car-story-option-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(document.getElementById('bottom-nav')).toBeInTheDocument();
   });
 });

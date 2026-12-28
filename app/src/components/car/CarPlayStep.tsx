@@ -13,10 +13,6 @@ export interface CarPlaySentenceData {
 }
 
 export interface CarPlayStepProps {
-  finished: boolean;
-  onReplay: () => void;
-  onChangeStories: () => void;
-
   storyIndex: number;
   playlistLength: number;
   storyPlayNumber: number;
@@ -66,9 +62,6 @@ export interface CarPlayStepProps {
 
 export function CarPlayStep(props: CarPlayStepProps) {
   const {
-    finished,
-    onReplay,
-    onChangeStories,
     storyIndex,
     playlistLength,
     storyPlayNumber,
@@ -112,42 +105,6 @@ export function CarPlayStep(props: CarPlayStepProps) {
     sentenceData,
     preloadUrls,
   } = props;
-
-  if (finished) {
-    return (
-      <section
-        id="car-finished"
-        className="space-y-4 rounded-3xl border border-base-300/70 bg-base-100/60 p-6 text-center"
-      >
-        <Icon name="hero-check-circle" className="mx-auto size-10 text-primary" />
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">Your car mode queue is finished</h2>
-          <p className="text-sm text-base-content/60">
-            All selected stories have been played.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            id="car-replay-button"
-            onClick={onReplay}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-105 active:scale-[0.99]"
-          >
-            <Icon name="hero-arrow-path" className="size-5" />
-            Play again
-          </button>
-          <button
-            type="button"
-            id="car-change-stories-button"
-            onClick={onChangeStories}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-base-300/70 bg-base-200/50 px-4 py-3 text-sm font-semibold text-base-content/75 transition-colors hover:bg-base-200"
-          >
-            Select stories
-          </button>
-        </div>
-      </section>
-    );
-  }
 
   const playingAttr = String(playing);
   const englishPauseAttr = elixirShortFloat(englishPauseSeconds);
@@ -245,16 +202,6 @@ export function CarPlayStep(props: CarPlayStepProps) {
           <span id="car-sentence-progress">
             Sentence {sentenceIndex + 1}/{sentenceCount}
           </span>
-          <span
-            id="car-shadow-status"
-            className={
-              shadowStatus
-                ? 'shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide text-primary'
-                : 'hidden shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide text-primary'
-            }
-          >
-            {shadowStatus || ''}
-          </span>
         </div>
 
         <div className="rounded-2xl bg-base-200/40 px-4 py-5 text-center">
@@ -286,6 +233,23 @@ export function CarPlayStep(props: CarPlayStepProps) {
           Car mode continues automatically through your queue.
         </p>
       </section>
+
+      {shadowStatus && (
+        <div
+          className="pointer-events-none fixed inset-x-0 z-30 flex justify-center px-4"
+          style={{ bottom: 'calc(max(0.5rem, var(--bf-safe-bottom)) + 5.75rem)' }}
+        >
+          <span
+            id="car-shadow-status"
+            role="status"
+            aria-live="polite"
+            className="bf-flash-enter inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-base-100/90 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-primary shadow-lg shadow-black/20 backdrop-blur-md"
+          >
+            <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
+            {shadowStatus}
+          </span>
+        </div>
+      )}
 
       <div
         id="car-control-bar"

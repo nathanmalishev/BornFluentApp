@@ -313,22 +313,6 @@
     filter: none;
   }
 
-  .toast {
-    position: fixed;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    z-index: 50;
-  }
-
-  .toast-top {
-    top: 1rem;
-  }
-
-  .toast-end {
-    right: 1rem;
-  }
-
   .alert {
     display: flex;
     align-items: flex-start;
@@ -432,4 +416,21 @@ body {
 }
 .app-top-safe {
   padding-top: var(--bf-safe-top);
+}
+
+
+/* Flash message entry (FlashGroup). */
+@keyframes bf-flash-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bf-flash-enter {
+  animation: bf-flash-in 0.18s ease-out;
 }
