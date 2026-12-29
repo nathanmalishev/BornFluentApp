@@ -69,7 +69,7 @@ Current app facts assumed by this document:
 | Promotional text | Up to 170 characters (editable without review). |
 | Description | Up to 4,000 characters. |
 | Keywords | Up to 100 characters, comma-separated (avoid duplicates of app name/category; e.g. `mandarin,chinese,learn chinese,HSK,graded reader,flashcards,pinyin`). |
-| Support URL | **Required** — public support page/email (not currently present). |
+| Support URL | **Required** — `https://bornfluent.fly.dev/support` (email `support@bornfluent.app`). |
 | Marketing URL | Optional landing page. |
 | Privacy Policy URL | **Required** — public URL; app routes exist at `/privacy` and `/terms`; confirm they are reachable publicly at `https://bornfluent.fly.dev/privacy` (or host dedicated policy). |
 | Copyright | Owner/company name. |
@@ -147,7 +147,7 @@ Recommended screenshot set (actual app screens, localized if desired):
     (implemented in `api-mock`; production backend change required).
   - [x] Public account/data deletion page in app (`/data-deletion`) + support email
     (`support@bornfluent.app`) in Privacy Policy/Terms/Account/Support; host public URLs on
-    the production backend and create the mailbox.
+    the production backend. Support mailbox is `support@bornfluent.app` (monitor it).
   - [x] Update Privacy Policy with contact email, deletion instructions, retention, moderation data.
 
 ### B. User-generated & AI-generated content moderation (blocking risk)
@@ -271,7 +271,7 @@ to 17+.
 | Privacy policy / terms pages | Yes in-app; confirm public URLs + add contact email |
 | In-app account deletion | Implemented in app (`Account → Delete account`) + api-mock; production backend `DELETE /api/v1/me` still required — see `docs/BACKEND_LISTING_ENDPOINTS.md` |
 | Data deletion request URL | Mobile app route `/data-deletion` + email flow implemented; host public page at `https://bornfluent.fly.dev/data-deletion` |
-| Support email / support URL | App route `/support` + `support@bornfluent.app` implemented; create/monitor mailbox + host public `/support` |
+| Support email / support URL | App route `/support` + `support@bornfluent.app` implemented; mailbox in use; host public `/support` at `https://bornfluent.fly.dev/support` |
 | UGC reporting/blocking/moderation | Implemented in community gallery + reader (`Report`, block author) + api-mock; production backend report/block endpoints still required |
 | AI-generated content disclosures | Terms/privacy updated + moderation/reporting; add review notes |
 | Microphone permission strings | iOS key present; Android manifest present; add prominent disclosure |
@@ -309,8 +309,8 @@ Generated store assets are under `store-assets/` and can be regenerated with
 
 App support/legal routes and links:
 
-- `/support` — public support page (email `support@bornfluent.app`)
-- `/data-deletion` — public account/data deletion instructions
+- `/support` — public support page at `https://bornfluent.fly.dev/support` (email `support@bornfluent.app`)
+- `/data-deletion` — public account/data deletion instructions at `https://bornfluent.fly.dev/data-deletion`
 - `app/src/lib/support.ts` — single source for support email and public URLs
 - Production backend must host the matching public `/support` and `/data-deletion` pages and
   implement `DELETE /api/v1/me`, story reporting, and author blocking — see

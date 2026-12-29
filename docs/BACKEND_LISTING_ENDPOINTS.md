@@ -53,7 +53,7 @@ Body:
 These public URLs are referenced by the app and store listings (no login required), matching the
 mobile app routes `/support` and `/data-deletion`:
 
-- `GET /support` — support contact (`support@bornfluent.app`), how to report community content,
+- `GET /support` — support page (`support@bornfluent.app`), how to report community content,
   account deletion help, links to Privacy/Terms.
 - `GET /data-deletion` — public data-deletion instructions (in-app Account → Delete account,
   type DELETE; email deletion requests; data removed; backup retention <=30 days).
@@ -63,6 +63,6 @@ mobile app routes `/support` and `/data-deletion`:
 
 ## 4. Support mailbox
 
-The app and listings reference `support@bornfluent.app`. Before submission, create/monitor this
-mailbox (or update `app/src/lib/support.ts`, legal pages, and store listing docs to the real
-support address/URL).
+The app and listings use `support@bornfluent.app` as the support contact everywhere (and
+`https://bornfluent.fly.dev/support` / `https://bornfluent.fly.dev/data-deletion` as the public
+URLs). Monitor the `support@bornfluent.app` mailbox before submission.
