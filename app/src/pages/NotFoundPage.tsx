@@ -1,7 +1,10 @@
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
+import { useApp } from '../lib/store';
+import { languagePath } from '../lib/languages';
 
 export function NotFoundPage() {
+  const { language } = useApp();
   return (
     <AppShell hideNav>
       <div className="mx-auto flex min-h-[60svh] max-w-sm flex-col items-center justify-center gap-4 text-center">
@@ -10,7 +13,7 @@ export function NotFoundPage() {
         <p className="text-sm text-base-content/70">
           The page you were looking for doesn't exist or has moved.
         </p>
-        <Link to="/" className="btn btn-primary">
+        <Link to={languagePath(language, '/')} className="btn btn-primary">
           Back to library
         </Link>
       </div>

@@ -16,11 +16,16 @@ import {
   type RetentionPreferences,
 } from './activity';
 import { kvDelete, kvGet, kvSet } from './db';
+import type { LanguageCode } from './languages';
 
 export const REMINDER_ID = 1001;
 export const DAILY_REVIEW_CHANNEL_ID = 'daily_review';
 export const REMINDER_META_KEY = 'bf:reminder-meta-v1';
 export const REMINDER_ROUTE = '/vocab/review';
+
+export function reminderRoute(language: LanguageCode = 'zh'): string {
+  return language === 'ru' ? '/ru/vocab/review' : REMINDER_ROUTE;
+}
 
 export type ReminderPermission =
   | 'granted'
@@ -42,6 +47,7 @@ export interface ReminderMeta {
   quietHoursEnd: string;
   tzOffsetMin: number;
   scheduledAt: string;
+  language?: LanguageCode;
 }
 
 export type ReminderScheduleStatus =
@@ -77,6 +83,7 @@ export interface ScheduleReminderInput {
   time: string;
   quietHours?: Partial<QuietHours>;
   now?: Date;
+  language?: LanguageCode;
 }
 
 function isSupportedPlatform(): boolean {
@@ -269,7 +276,7 @@ export async function scheduleDailyReminder(
           title: 'Time for your review',
           body: 'Keep your streak alive with a quick review.',
           channelId: DAILY_REVIEW_CHANNEL_ID,
-          extra: { route: REMINDER_ROUTE },
+          extra: { route: reminderRoute(input.language ?? 'zh') },
           schedule: {
             at,
             repeats: true,
@@ -284,6 +291,7 @@ export async function scheduleDailyReminder(
       quietHoursEnd: quietHours.end,
       tzOffsetMin: localTimezoneOffsetMinutes(now),
       scheduledAt: now.toISOString(),
+      language: input.language ?? 'zh',
     };
     await writeMeta(meta);
     return { status: 'scheduled', scheduledAt: at.toISOString(), permission };
@@ -306,6 +314,7 @@ export async function rescheduleReminderIfNeeded(
     'reminderEnabled' | 'reminderTime' | 'quietHoursStart' | 'quietHoursEnd'
   >,
   now: Date = new Date(),
+  language: LanguageCode = 'zh',
 ): Promise<ReminderScheduleResult> {
   if (!prefs.reminderEnabled) {
     const meta = await readMeta();
@@ -324,7 +333,8 @@ export async function rescheduleReminderIfNeeded(
     meta.time === prefs.reminderTime &&
     meta.quietHoursStart === quiet.start &&
     meta.quietHoursEnd === quiet.end &&
-    meta.tzOffsetMin === tz;
+    meta.tzOffsetMin === tz &&
+    (meta.language ?? 'zh') === language;
   if (unchanged) {
     // Verify the OS still has our notification pending.
     try {
@@ -345,6 +355,7 @@ export async function rescheduleReminderIfNeeded(
     time: prefs.reminderTime,
     quietHours: quiet,
     now,
+    language,
   });
 }
 

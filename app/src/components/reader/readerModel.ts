@@ -12,6 +12,7 @@
  */
 import type { Chapter, Sentence, Story, Token } from '../../lib/types';
 import type { DictionaryIndex } from '../../lib/catalog';
+import { levelLabel, type LanguageCode } from '../../lib/languages';
 import {
   buildSegments,
   normalizeDefinitions,
@@ -193,6 +194,7 @@ function buildSentenceBase(
   sentenceIndex: number,
   chapterId: number,
   dictionary: DictionaryIndex,
+  language: LanguageCode = 'zh',
 ): SentenceView {
   const record = rawSentence as unknown as Record<string, unknown>;
   const rawTokens = (Array.isArray(rawSentence.tokens) ? rawSentence.tokens : []) as Array<
@@ -213,7 +215,13 @@ function buildSentenceBase(
   const enText = rawString(record, 'enText', 'en_text');
   const speaker = typeof record.speaker === 'string' && record.speaker !== '' ? record.speaker : 'narrator';
 
-  const pauseSegments = sentencePauseSegments(zhText, rawTokens, sentenceStartMs, sentenceEndMs);
+  const pauseSegments = sentencePauseSegments(
+    zhText,
+    rawTokens,
+    sentenceStartMs,
+    sentenceEndMs,
+    language,
+  );
   const pausePoints = pauseSegments.map((segment) => segment.end_ms);
 
   const tokens = rawTokens.map((token, index) =>
@@ -243,13 +251,14 @@ export function buildChapterData(
   chapter: Chapter,
   chapterIndex: number,
   dictionary: DictionaryIndex,
+  language: LanguageCode = 'zh',
 ): ChapterSection {
   const chapterRecord = chapter as unknown as Record<string, unknown>;
   const rawSentences = (Array.isArray(chapter.sentences) ? chapter.sentences : []) as Array<
     Sentence & Record<string, unknown>
   >;
   const rawSentenceViews = rawSentences.map((sentence, index) =>
-    buildSentenceBase(sentence, index, chapter.id, dictionary),
+    buildSentenceBase(sentence, index, chapter.id, dictionary, language),
   );
 
   const timelineRaw = rawSentenceViews.flatMap((sentenceView) =>
@@ -331,8 +340,11 @@ export function buildChapterData(
 export function buildChapterSections(
   chapters: Chapter[],
   dictionary: DictionaryIndex,
+  language: LanguageCode = 'zh',
 ): ChapterSection[] {
-  return chapters.map((chapter, index) => buildChapterData(chapter, index, dictionary));
+  return chapters.map((chapter, index) =>
+    buildChapterData(chapter, index, dictionary, language),
+  );
 }
 
 export function chapterTitle(chapter: Chapter | null | undefined, index: number): string {
@@ -442,7 +454,9 @@ export function isSteppableSection(section: ChapterSection | undefined | null): 
   return !!section && section.hasAudio && section.wordTimeline.length > 0;
 }
 
-export function storyPageTitle(story: Story): string {
-  const base = [story.titleEn, story.titleZh].filter((part) => typeof part === 'string' && part !== '').join(' · ');
-  return `${base === '' ? 'Reader' : base} · HSK ${story.hskLevel}`;
+export function storyPageTitle(story: Story, language: LanguageCode = 'zh'): string {
+  const base = [story.titleEn, story.titleZh]
+    .filter((part) => typeof part === 'string' && part !== '')
+    .join(' · ');
+  return `${base === '' ? 'Reader' : base} · ${levelLabel(language, story.hskLevel)}`;
 }

@@ -101,12 +101,24 @@ async function main() {
   const routeUrl = (route) => `bornfluent://open?path=${encodeURIComponent(route)}`;
 
   // Fresh install, no session yet: first cold start is slow (webview boot).
-  await launchWithUrl(udid, `bornfluent://screenshot?action=logout&then=${encodeURIComponent('/')}`, 9000);
+  await launchWithUrl(udid, `bornfluent://screenshot?action=setLanguage&language=zh&then=${encodeURIComponent('/')}`, 9000);
   screenshot(udid, path.join(outDir, '01-library-signed-out.png'));
   console.log('[ios] 01-library-signed-out');
 
   for (const screen of SCREENS.filter((s) => !s.auth && s.name !== '01-library-signed-out')) {
-    await launchWithUrl(udid, routeUrl(screen.route), screen.route.startsWith('/users') ? 6000 : 5000);
+    if (screen.freshInstall) {
+      await launchWithUrl(
+        udid,
+        `bornfluent://screenshot?action=resetLanguage&then=${encodeURIComponent(screen.route)}`,
+        6000,
+      );
+    } else {
+      await launchWithUrl(
+        udid,
+        `bornfluent://screenshot?action=setLanguage&language=${screen.language || 'zh'}&then=${encodeURIComponent(screen.route)}`,
+        screen.route.startsWith('/users') ? 6000 : 5000,
+      );
+    }
     screenshot(udid, path.join(outDir, `${screen.name}.png`));
     console.log(`[ios] ${screen.name}`);
   }
@@ -114,6 +126,7 @@ async function main() {
   // Log in as seeded demo user (hydrates sync state), capture Library.
   for (const screen of SCREENS.filter((s) => s.auth)) {
     if (screen.name === '04-library') {
+      await launchWithUrl(udid, `bornfluent://screenshot?action=setLanguage&language=zh&then=${encodeURIComponent('/')}`, 3000);
       await launchWithUrl(udid, `bornfluent://screenshot?action=login&then=${encodeURIComponent('/')}`, 8000);
     } else {
       const slow = screen.route.startsWith('/community') || screen.route.startsWith('/custom');

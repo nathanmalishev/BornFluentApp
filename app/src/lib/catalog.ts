@@ -1,9 +1,11 @@
 /** Loads the bundled catalog + dictionary and builds lookup indexes. */
-import { apiUrl } from './api';
+import { apiRequestUrl } from './api';
 import { kvGet, kvSet } from './db';
+import { languageConfig, languagePaths, type LanguageCode } from './languages';
 import type { Catalog, Chapter, DictionaryEntry, DictionaryData, Sentence, Story, Token } from './types';
 
 export interface CatalogIndex {
+  language: LanguageCode;
   stories: Story[];
   storyById: Map<number, Story>;
   storyBySlug: Map<string, Story>;
@@ -15,38 +17,62 @@ export interface CatalogIndex {
 }
 
 export interface DictionaryIndex {
+  language: LanguageCode;
   entries: DictionaryEntry[];
   byId: Map<number, DictionaryEntry>;
   bySimplified: Map<string, DictionaryEntry[]>;
   byKey: Map<string, DictionaryEntry>;
 }
 
-let catalogPromise: Promise<Catalog> | null = null;
-let dictionaryPromise: Promise<DictionaryEntry[]> | null = null;
+export interface FormsIndex {
+  language: LanguageCode;
+  /** Normalized surface form → dictionary entry id (Russian). */
+  forms: Map<string, number>;
+  lookup: (form: string) => number | null;
+}
 
-export function loadCatalogJson(): Promise<Catalog> {
-  if (!catalogPromise) {
-    catalogPromise = fetch('/content/catalog.json').then((r) => {
+const catalogPromises = new Map<LanguageCode, Promise<Catalog>>();
+const dictionaryPromises = new Map<LanguageCode, Promise<DictionaryEntry[]>>();
+const formsPromises = new Map<LanguageCode, Promise<FormsIndex>>();
+
+export function loadCatalogJson(language: LanguageCode = 'zh'): Promise<Catalog> {
+  const lang = languageConfig(language).code;
+  let promise = catalogPromises.get(lang);
+  if (!promise) {
+    const path = languagePaths(lang).catalogPath;
+    promise = fetch(path).then((r) => {
       if (!r.ok) throw new Error(`Failed to load catalog (${r.status})`);
       return r.json() as Promise<Catalog>;
     });
+    catalogPromises.set(lang, promise);
+    promise.catch(() => catalogPromises.delete(lang));
   }
-  return catalogPromise;
+  return promise;
 }
 
-async function loadBundledDictionary(): Promise<DictionaryEntry[]> {
-  const r = await fetch('/content/dictionary.json');
+async function loadBundledDictionary(language: LanguageCode): Promise<DictionaryEntry[]> {
+  const path = languagePaths(language).dictionaryPath;
+  const r = await fetch(path);
   if (!r.ok) throw new Error(`Failed to load dictionary (${r.status})`);
   const d = (await r.json()) as DictionaryData;
   return d.entries;
 }
 
-const DICTIONARY_ETAG_KEY = 'bf:server-dictionary-etag';
-const SERVER_DICTIONARY_CACHE_KEY = 'bf:server-dictionary-entries-v1';
+function dictionaryEtagKey(language: LanguageCode): string {
+  return language === 'zh' ? 'bf:server-dictionary-etag' : `bf:server-dictionary-etag:${language}`;
+}
 
-export async function loadCachedServerDictionaryEntries(): Promise<DictionaryEntry[]> {
+function serverDictionaryCacheKey(language: LanguageCode): string {
+  return language === 'zh'
+    ? 'bf:server-dictionary-entries-v1'
+    : `bf:server-dictionary-entries-v1:${language}`;
+}
+
+export async function loadCachedServerDictionaryEntries(
+  language: LanguageCode = 'zh',
+): Promise<DictionaryEntry[]> {
   try {
-    const cached = await kvGet<DictionaryEntry[]>(SERVER_DICTIONARY_CACHE_KEY);
+    const cached = await kvGet<DictionaryEntry[]>(serverDictionaryCacheKey(language));
     return Array.isArray(cached) ? cached : [];
   } catch {
     return [];
@@ -58,15 +84,19 @@ export async function loadCachedServerDictionaryEntries(): Promise<DictionaryEnt
  * the bundled dictionary is never blocked on a multi-megabyte network response.
  * Returns `null` when the server reports the cached version is unchanged.
  */
-export async function loadServerDictionaryEntries(): Promise<DictionaryEntry[] | null> {
+export async function loadServerDictionaryEntries(
+  language: LanguageCode = 'zh',
+): Promise<DictionaryEntry[] | null> {
+  const lang = languageConfig(language).code;
   try {
     let etag: string | null = null;
+    const etagKey = dictionaryEtagKey(lang);
     try {
-      etag = localStorage.getItem(DICTIONARY_ETAG_KEY);
+      etag = localStorage.getItem(etagKey);
     } catch {
       /* ignore storage errors */
     }
-    const res = await fetch(apiUrl('/api/v1/dictionary'), {
+    const res = await fetch(apiRequestUrl('/api/v1/dictionary', lang), {
       headers: etag ? { 'If-None-Match': etag } : undefined,
     });
     if (res.status === 304) return null;
@@ -74,14 +104,14 @@ export async function loadServerDictionaryEntries(): Promise<DictionaryEntry[] |
     const nextEtag = res.headers.get('etag');
     if (nextEtag) {
       try {
-        localStorage.setItem(DICTIONARY_ETAG_KEY, nextEtag);
+        localStorage.setItem(etagKey, nextEtag);
       } catch {
         /* ignore storage errors */
       }
     }
     const data = await res.json();
     const entries = data && Array.isArray(data.entries) ? (data.entries as DictionaryEntry[]) : [];
-    const bundled = await loadDictionaryJson();
+    const bundled = await loadDictionaryJson(lang);
     const bundledById = new Map<number, DictionaryEntry>();
     for (const entry of bundled) bundledById.set(entry.id, entry);
     const delta = entries.filter((entry) => {
@@ -90,7 +120,7 @@ export async function loadServerDictionaryEntries(): Promise<DictionaryEntry[] |
       return !existing || !sameDictionaryEntry(existing, entry);
     });
     try {
-      await kvSet(SERVER_DICTIONARY_CACHE_KEY, delta);
+      await kvSet(serverDictionaryCacheKey(lang), delta);
     } catch {
       /* cache is best-effort */
     }
@@ -151,18 +181,72 @@ export function mergeDictionaryEntries(
  * fully local; DB-only entries are merged in the background after boot via
  * `loadServerDictionaryEntries` + `mergeDictionaryEntries`.
  */
-export function loadDictionaryJson(): Promise<DictionaryEntry[]> {
-  if (!dictionaryPromise) {
-    dictionaryPromise = loadBundledDictionary();
+export function loadDictionaryJson(language: LanguageCode = 'zh'): Promise<DictionaryEntry[]> {
+  const lang = languageConfig(language).code;
+  let promise = dictionaryPromises.get(lang);
+  if (!promise) {
+    promise = loadBundledDictionary(lang);
+    dictionaryPromises.set(lang, promise);
+    promise.catch(() => dictionaryPromises.delete(lang));
   }
-  return dictionaryPromise;
+  return promise;
+}
+
+function normalizeFormKey(value: string): string {
+  return value.trim().toLowerCase().replace(/ё/g, 'е');
+}
+
+/** Loads the Russian normalized form → entry id lookup (empty for zh). */
+export async function loadFormsIndex(language: LanguageCode = 'ru'): Promise<FormsIndex> {
+  const lang = languageConfig(language).code;
+  let promise = formsPromises.get(lang);
+  if (!promise) {
+    promise = (async () => {
+      const path = languagePaths(lang).formsPath;
+      const map = new Map<string, number>();
+      if (path) {
+        try {
+          const res = await fetch(path);
+          if (res.ok) {
+            const data = await res.json();
+            const forms = data && typeof data === 'object' ? data.forms || data : {};
+            if (forms && typeof forms === 'object') {
+              for (const [key, value] of Object.entries(forms)) {
+                const id = typeof value === 'number' ? value : Number(value);
+                if (typeof key === 'string' && Number.isInteger(id)) {
+                  map.set(normalizeFormKey(key), id);
+                }
+              }
+            }
+          }
+        } catch {
+          /* forms lookup is optional; fall back to dictionary matching */
+        }
+      }
+      return {
+        language: lang,
+        forms: map,
+        lookup: (form: string) => map.get(normalizeFormKey(form)) ?? null,
+      };
+    })();
+    formsPromises.set(lang, promise);
+    promise.catch(() => formsPromises.delete(lang));
+  }
+  return promise;
+}
+
+/** Test helper: clears module-level content caches. */
+export function __resetCatalogForTests(): void {
+  catalogPromises.clear();
+  dictionaryPromises.clear();
+  formsPromises.clear();
 }
 
 function isPublishedOfficial(story: Story): boolean {
   return story.status === 'published' && story.source !== 'custom';
 }
 
-export function buildCatalogIndex(catalog: Catalog): CatalogIndex {
+export function buildCatalogIndex(catalog: Catalog, language: LanguageCode = 'zh'): CatalogIndex {
   // Official stories sorted like LanguageApp.Library.list_published_stories/1:
   // HSK level ascending, then published_at descending (nil last).
   const officialStories = catalog.stories
@@ -194,6 +278,7 @@ export function buildCatalogIndex(catalog: Catalog): CatalogIndex {
   for (const s of officialStories) levelSet.add(s.hskLevel);
   const levels = Array.from(levelSet).sort((a, b) => a - b);
   return {
+    language: languageConfig(language).code,
     stories: catalog.stories,
     storyById,
     storyBySlug,
@@ -205,7 +290,10 @@ export function buildCatalogIndex(catalog: Catalog): CatalogIndex {
   };
 }
 
-export function buildDictionaryIndex(entries: DictionaryEntry[]): DictionaryIndex {
+export function buildDictionaryIndex(
+  entries: DictionaryEntry[],
+  language: LanguageCode = 'zh',
+): DictionaryIndex {
   const byId = new Map<number, DictionaryEntry>();
   const bySimplified = new Map<string, DictionaryEntry[]>();
   const byKey = new Map<string, DictionaryEntry>();
@@ -216,7 +304,7 @@ export function buildDictionaryIndex(entries: DictionaryEntry[]): DictionaryInde
     else bySimplified.set(e.simplified, [e]);
     byKey.set(`${e.simplified}\u0000${e.pinyin}`, e);
   }
-  return { entries, byId, bySimplified, byKey };
+  return { language: languageConfig(language).code, entries, byId, bySimplified, byKey };
 }
 
 export interface StoryKnownStats {

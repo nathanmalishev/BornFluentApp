@@ -2,6 +2,7 @@
  * Car Mode story cards + small pure UI helpers shared by the page steps.
  */
 import type { CommunityStory, Story } from '../../lib/types';
+import { levelLabel, type LanguageCode } from '../../lib/languages';
 import { STORY_PAGE_SIZE } from './queue';
 
 export type CarStoryKind = 'official' | 'community';
@@ -120,7 +121,11 @@ export function levelSelected(cards: CarStoryCard[], selectedIds: number[], leve
 }
 
 /** Mirrors `filtered_stories/2` from car_mode_live.ex. */
-export function filterStories(cards: CarStoryCard[], query: string): CarStoryCard[] {
+export function filterStories(
+  cards: CarStoryCard[],
+  query: string,
+  language: LanguageCode = 'zh',
+): CarStoryCard[] {
   const terms = (query || '')
     .toLowerCase()
     .split(/\s+/)
@@ -132,7 +137,9 @@ export function filterStories(cards: CarStoryCard[], query: string): CarStoryCar
       card.titleZh,
       card.authorUsername,
       storyKindLabel(card),
-      `hsk ${card.hskLevel}`,
+      language === 'ru'
+        ? levelLabel(language, card.hskLevel)
+        : `hsk ${card.hskLevel}`,
     ]
       .filter((part) => part != null && part !== '')
       .join(' ')
@@ -141,8 +148,13 @@ export function filterStories(cards: CarStoryCard[], query: string): CarStoryCar
   });
 }
 
-export function paginateStories(cards: CarStoryCard[], search: string, requestedPage: number) {
-  const filtered = filterStories(cards, search);
+export function paginateStories(
+  cards: CarStoryCard[],
+  search: string,
+  requestedPage: number,
+  language: LanguageCode = 'zh',
+) {
+  const filtered = filterStories(cards, search, language);
   const count = filtered.length;
   const pageCount = Math.max(1, Math.ceil(count / STORY_PAGE_SIZE));
   const page = Math.min(Math.max(1, requestedPage), pageCount);

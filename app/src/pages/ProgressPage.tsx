@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { languageConfig, languagePath, levelLabel } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -49,14 +50,14 @@ export function ProgressPage() {
     streak,
     goalProgress,
     retention,
-    refreshFromServer,
-  } = useApp();
+    refreshFromServer, language } = useApp();
+  const config = languageConfig(language);
 
   useEffect(() => {
     void refreshFromServer();
   }, [refreshFromServer]);
 
-  const dailyChallenge = useDailyChallengeRecord(user?.id);
+  const dailyChallenge = useDailyChallengeRecord(user?.id, undefined, language);
   const milestoneStatus = useMemo(
     () => computeStreakMilestones(streak.current, streak.longest),
     [streak.current, streak.longest],
@@ -171,7 +172,7 @@ export function ProgressPage() {
         <header className="space-y-2">
           <Link
             id="progress-back-link"
-            to="/"
+            to={languagePath(language, '/')}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary transition-colors hover:text-primary/80"
           >
             <Icon name="hero-chevron-left" className="size-3.5" />
@@ -300,7 +301,7 @@ export function ProgressPage() {
 
           <Link
             id="progress-daily-challenge-link"
-            to="/vocab/daily"
+            to={languagePath(language, '/vocab/daily')}
             data-completed={dailyChallenge.completed ? 'true' : 'false'}
             className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -642,18 +643,22 @@ export function ProgressPage() {
                       {formatScore(analytics.scoreAverages.listening)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Speaking practice average</span>
-                    <span id="progress-practice-avg" className="font-semibold tabular-nums">
-                      {formatScore(analytics.scoreAverages.practice)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Tone guess average</span>
-                    <span id="progress-tone-avg" className="font-semibold tabular-nums">
-                      {formatScore(analytics.scoreAverages.toneGuess, '%')}
-                    </span>
-                  </div>
+                  {config.features.assessment && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>Speaking practice average</span>
+                      <span id="progress-practice-avg" className="font-semibold tabular-nums">
+                        {formatScore(analytics.scoreAverages.practice)}
+                      </span>
+                    </div>
+                  )}
+                  {config.features.toneGuesser && (
+                    <div className="flex items-center justify-between gap-3">
+                      <span>Tone guess average</span>
+                      <span id="progress-tone-avg" className="font-semibold tabular-nums">
+                        {formatScore(analytics.scoreAverages.toneGuess, '%')}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -669,7 +674,7 @@ export function ProgressPage() {
             </p>
             <Link
               id="progress-empty-daily-link"
-              to="/vocab/daily"
+              to={languagePath(language, '/vocab/daily')}
               className="inline-flex items-center gap-1.5 font-semibold text-primary hover:text-primary/80"
             >
               <Icon name="hero-calendar-days" className="size-3.5" />
@@ -680,7 +685,7 @@ export function ProgressPage() {
 
         <section className="space-y-2.5">
           <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-            Vocabulary by HSK level
+            {language === 'ru' ? 'Vocabulary by CEFR level' : 'Vocabulary by HSK level'}
           </h2>
           <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
             {hskWordStats.length === 0 ? (
@@ -692,7 +697,7 @@ export function ProgressPage() {
                   return (
                     <div key={item.level} id={`progress-hsk-${item.level}`}>
                       <div className="flex items-center justify-between gap-3 text-xs">
-                        <span className="font-medium text-base-content/70">{`HSK ${item.level}`}</span>
+                        <span className="font-medium text-base-content/70">{levelLabel(language, item.level)}</span>
                         <span className="tabular-nums text-base-content/55">
                           {`${item.known} known / ${item.total} saved`}
                         </span>
@@ -723,14 +728,14 @@ export function ProgressPage() {
               <ul className="space-y-1.5 text-xs text-base-content/70">
                 {analytics.weakAreas.map((area) => (
                   <li key={`score-${area.hskLevel}`}>
-                    {`HSK ${area.hskLevel}: average score ${area.averageScore} / 100 (${area.samples} ${
+                    {`${levelLabel(language, area.hskLevel)}: average score ${area.averageScore} / 100 (${area.samples} ${
                       area.samples === 1 ? 'attempt' : 'attempts'
                     })`}
                   </li>
                 ))}
                 {weakWordAreas.map((area) => (
                   <li key={`words-${area.level}`}>
-                    {`HSK ${area.level}: ${area.known} known of ${area.total} saved words`}
+                    {`${levelLabel(language, area.level)}: ${area.known} known of ${area.total} saved words`}
                   </li>
                 ))}
               </ul>
@@ -741,7 +746,7 @@ export function ProgressPage() {
         <div className="flex flex-wrap gap-2">
           <Link
             id="progress-settings-link"
-            to="/settings"
+            to={languagePath(language, '/settings')}
             className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-base-300 bg-base-200/50 px-4 py-2 text-sm font-semibold text-base-content/75 transition-colors hover:bg-base-200"
           >
             <Icon name="hero-adjustments-horizontal" className="size-4" />
@@ -749,7 +754,7 @@ export function ProgressPage() {
           </Link>
           <Link
             id="progress-account-link"
-            to="/account"
+            to={languagePath(language, '/account')}
             className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-base-300 bg-base-200/50 px-4 py-2 text-sm font-semibold text-base-content/75 transition-colors hover:bg-base-200"
           >
             <Icon name="hero-user-circle" className="size-4" />

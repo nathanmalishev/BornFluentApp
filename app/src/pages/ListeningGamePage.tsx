@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { languagePath } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { speakZh, stopSpeech } from '../components/games/speech';
@@ -185,8 +186,7 @@ function resultClass(passed: boolean): string {
 }
 
 export function ListeningGamePage() {
-  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, online } =
-    useApp();
+  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, online, language } = useApp();
   const offlineGrading = !online;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
@@ -674,7 +674,7 @@ export function ListeningGamePage() {
           </div>
           <Link
             id="listening-back-link"
-            to="/vocab"
+            to={languagePath(language, '/vocab')}
             aria-label="Back to vocabulary"
             className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -753,7 +753,7 @@ export function ListeningGamePage() {
               <div className="grid gap-2 sm:grid-cols-2">
                 <Link
                   id="listening-numbers-practice-link"
-                  to="/vocab/listen/numbers"
+                  to={languagePath(language, '/vocab/listen/numbers')}
                   className="flex items-center gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/10"
                 >
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -770,7 +770,7 @@ export function ListeningGamePage() {
                 </Link>
                 <Link
                   id="listening-numbers-spot-link"
-                  to="/vocab/listen/numbers/spot"
+                  to={languagePath(language, '/vocab/listen/numbers/spot')}
                   className="flex items-center gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/10"
                 >
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
@@ -898,7 +898,7 @@ export function ListeningGamePage() {
               </button>
               <Link
                 id="listening-summary-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />

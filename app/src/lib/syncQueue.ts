@@ -8,7 +8,83 @@
  * still-pending local record always wins.
  */
 
+import type { LanguageCode } from './languages';
+
 export const OUTBOX_KEY = 'bf:sync-outbox-v1';
+export const OUTBOX_KEY_V2 = 'bf:sync-outbox-v2';
+
+export interface MultiLanguageOutbox {
+  version: 2;
+  languages: Record<LanguageCode, SyncOutbox>;
+}
+
+export function createEmptyMultiOutbox(userId: number | null = null): MultiLanguageOutbox {
+  return {
+    version: 2,
+    languages: {
+      zh: createEmptyOutbox(userId),
+      ru: createEmptyOutbox(userId),
+    },
+  };
+}
+
+export function normalizeMultiOutbox(raw: unknown): MultiLanguageOutbox {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createEmptyMultiOutbox();
+  }
+  const value = raw as any;
+  if (value.version === 2 && value.languages && typeof value.languages === 'object') {
+    return {
+      version: 2,
+      languages: {
+        zh: normalizeOutbox(value.languages.zh),
+        ru: normalizeOutbox(value.languages.ru),
+      },
+    };
+  }
+  // Legacy single-language (v1) outbox migrates to Chinese.
+  return {
+    version: 2,
+    languages: {
+      zh: normalizeOutbox(value),
+      ru: createEmptyOutbox(),
+    },
+  };
+}
+
+export function outboxForLanguage(
+  multi: MultiLanguageOutbox,
+  language: LanguageCode,
+): SyncOutbox {
+  return multi.languages[language] ?? createEmptyOutbox();
+}
+
+export function setOutboxForLanguage(
+  multi: MultiLanguageOutbox,
+  language: LanguageCode,
+  outbox: SyncOutbox,
+): MultiLanguageOutbox {
+  return {
+    ...multi,
+    version: 2,
+    languages: { ...multi.languages, [language]: outbox },
+  };
+}
+
+export function pendingOutboxCountAll(multi: MultiLanguageOutbox): number {
+  return pendingOutboxCount(multi.languages.zh) + pendingOutboxCount(multi.languages.ru);
+}
+
+export function hasAnyPendingOutbox(multi: MultiLanguageOutbox): boolean {
+  return hasPendingOutbox(multi.languages.zh) || hasPendingOutbox(multi.languages.ru);
+}
+
+export function languagesWithPendingOutbox(multi: MultiLanguageOutbox): LanguageCode[] {
+  const out: LanguageCode[] = [];
+  if (hasPendingOutbox(multi.languages.zh)) out.push('zh');
+  if (hasPendingOutbox(multi.languages.ru)) out.push('ru');
+  return out;
+}
 
 export interface OutboxEntry<T = any> {
   seq: number;
@@ -537,6 +613,7 @@ export type SyncConflictRecordType =
 
 export interface SyncConflict {
   id: string;
+  language?: LanguageCode;
   recordType: SyncConflictRecordType;
   key: string;
   local: any;
@@ -547,6 +624,7 @@ export interface SyncConflict {
 
 export interface DetectConflictsInput {
   outbox: SyncOutbox;
+  language?: LanguageCode;
   localSettings?: Record<string, unknown> | null;
   remoteSettings?: Record<string, unknown> | null;
   localWordProgress?: Record<string, any>;
@@ -581,6 +659,7 @@ export function syncConflictSignature(conflict: SyncConflict): string {
     conflict.key,
     conflict.localUpdatedAt ?? '',
     conflict.remoteUpdatedAt ?? '',
+    ...(conflict.language ? [conflict.language] : []),
   ].join('|');
 }
 
@@ -590,8 +669,12 @@ export function syncConflictSignature(conflict: SyncConflict): string {
  * nagging); tombstones never conflict and never resurrect remote records.
  */
 export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[] {
-  const { outbox } = input;
+  const { outbox, language } = input;
   const conflicts: SyncConflict[] = [];
+  const conflictId = (recordType: string, key: string) =>
+    language === 'ru' ? `ru:${recordType}:${key}` : `${recordType}:${key}`;
+  const withLanguage = <T extends SyncConflict>(conflict: T): T =>
+    language ? { ...conflict, language } : conflict;
 
   // Settings: pending local snapshot differs from a remote settings value.
   if (
@@ -600,15 +683,15 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
     typeof input.remoteSettings === 'object' &&
     stableStringify(outbox.settings.value) !== stableStringify(input.remoteSettings)
   ) {
-    conflicts.push({
-      id: 'settings:settings',
+    conflicts.push(withLanguage({
+      id: conflictId('settings', 'settings'),
       recordType: 'settings',
       key: 'settings',
       local: outbox.settings.value,
       remote: input.remoteSettings,
       localUpdatedAt: outbox.settings.queuedAt ?? null,
       remoteUpdatedAt: null,
-    });
+    }));
   }
 
   // Word progress: pending local + remote with a newer updatedAt.
@@ -626,15 +709,15 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
         timeMs(remoteUpdatedAt) > timeMs(localUpdatedAt) &&
         stableStringify(local) !== stableStringify(remote)
       ) {
-        conflicts.push({
-          id: `wordProgress:${key}`,
+        conflicts.push(withLanguage({
+          id: conflictId('wordProgress', key),
           recordType: 'wordProgress',
           key,
           local,
           remote,
           localUpdatedAt,
           remoteUpdatedAt,
-        });
+        }));
       }
     }
   }
@@ -652,15 +735,15 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
         local.name !== remote.name ||
         (local.createdAt && remote.createdAt && local.createdAt !== remote.createdAt)
       ) {
-        conflicts.push({
-          id: `category:${key}`,
+        conflicts.push(withLanguage({
+          id: conflictId('category', key),
           recordType: 'category',
           key,
           local,
           remote,
           localUpdatedAt: entry.queuedAt ?? null,
           remoteUpdatedAt: remote.createdAt ?? null,
-        });
+        }));
       }
     }
   }
@@ -681,15 +764,15 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
         timeMs(remoteUpdatedAt) > timeMs(localUpdatedAt) &&
         stableStringify(local) !== stableStringify(remote)
       ) {
-        conflicts.push({
-          id: `listeningMiss:${key}`,
+        conflicts.push(withLanguage({
+          id: conflictId('listeningMiss', key),
           recordType: 'listeningMiss',
           key,
           local,
           remote,
           localUpdatedAt,
           remoteUpdatedAt,
-        });
+        }));
       }
     }
   }

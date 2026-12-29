@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { languageConfig, languageLevels, languagePath, levelLabel } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { CustomStoryHeader } from '../components/community/CustomStoryHeader';
@@ -15,6 +16,9 @@ import { useTermsAccepted } from '../components/community/terms';
 import {
   DEFAULT_VOICE,
   FALLBACK_CUSTOM_OPTIONS,
+  defaultVoiceForLanguage,
+  fallbackCustomOptions,
+  levelPreferenceLabel,
   computeHskHint,
   detailsHeading,
   isCustomKind,
@@ -54,15 +58,16 @@ function firstFieldError(
 }
 
 export function CustomDetailsPage() {
+  const { language } = useApp();
   const { kind } = useParams();
   if (!isCustomKind(kind)) {
-    return <Navigate to="/custom" replace />;
+    return <Navigate to={languagePath(language, '/custom')} replace />;
   }
   return <CustomDetails kind={kind} />;
 }
 
 function CustomDetails({ kind }: { kind: CustomStoryKind }) {
-  const { user, setCredits, pushFlash, dictionary, wordProgress, recordActivity } = useApp();
+  const { user, setCredits, pushFlash, dictionary, wordProgress, recordActivity, language } = useApp();
   const { accepted, accept } = useTermsAccepted();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -73,7 +78,9 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   const [format, setFormat] = useState<CustomStoryFormat>(() =>
     searchParams.get('format') === 'dialogue' ? 'dialogue' : 'story',
   );
-  const [hskLevel, setHskLevel] = useState(() => parseLevel(searchParams.get('hsk_level')) ?? 3);
+  const [hskLevel, setHskLevel] = useState(
+    () => parseLevel(searchParams.get('hsk_level'), language) ?? (language === 'ru' ? 1 : 3),
+  );
   const [maxTokens, setMaxTokens] = useState(() => {
     const parsed = parseFormInt(searchParams.get('max_story_tokens'));
     return parsed != null && parsed > 0 ? String(parsed) : '90';
@@ -82,10 +89,12 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     searchParams.get('vocab_preference') === 'my_words' ? 'my_words' : 'level',
   );
   const [voice, setVoice] = useState(
-    () => searchParams.get('voice') || DEFAULT_VOICE,
+    () => searchParams.get('voice') || defaultVoiceForLanguage(language),
   );
 
-  const [options, setOptions] = useState<NormalizedCustomOptions>(FALLBACK_CUSTOM_OPTIONS);
+  const [options, setOptions] = useState<NormalizedCustomOptions>(
+    fallbackCustomOptions(language),
+  );
   const [optionsLoaded, setOptionsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [validation, setValidation] = useState<WordListValidationResult | null>(null);
@@ -102,10 +111,10 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     ]);
     let failed = false;
     if (optionsResult.status === 'fulfilled') {
-      setOptions(normalizeCustomOptions(optionsResult.value));
+      setOptions(normalizeCustomOptions(optionsResult.value, language));
       setOptionsLoaded(true);
     } else {
-      setOptions(FALLBACK_CUSTOM_OPTIONS);
+      setOptions(fallbackCustomOptions(language));
       failed = true;
     }
     if (requestsResult.status === 'fulfilled') {
@@ -118,7 +127,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     if (failed) {
       setLoadError('Could not load custom story options. Check your connection and try again.');
     }
-  }, [setCredits]);
+  }, [setCredits, language]);
 
   useEffect(() => {
     if (accepted) void load();
@@ -239,8 +248,11 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   const vocabOptions: { value: CustomVocabPreference; label: string; description: string }[] = [
     {
       value: 'level',
-      label: 'HSK level vocabulary',
-      description: 'Use the standard HSK vocabulary for the chosen level.',
+      label: language === 'ru' ? 'Level vocabulary' : 'HSK level vocabulary',
+      description:
+        language === 'ru'
+          ? 'Use the standard CEFR vocabulary for the chosen level.'
+          : 'Use the standard HSK vocabulary for the chosen level.',
     },
     {
       value: 'my_words',
@@ -288,7 +300,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
         },
       );
       pushFlash('info', 'Your story is queued. You can keep browsing while it generates.');
-      navigate('/custom/stories');
+      navigate(languagePath(language, '/custom/stories'));
     } catch (err) {
       if (err instanceof ApiError) {
         const fields = err.fields || {};
@@ -365,7 +377,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
             >
               <div className="flex items-center justify-between gap-3">
                 <Link
-                  to="/custom"
+                  to={languagePath(language, '/custom')}
                   id="custom-details-back"
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-100/50 px-3.5 py-2 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
                 >
@@ -393,7 +405,11 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                       id="custom-story-title"
                       name="custom_story[title]"
                       maxLength={200}
-                      placeholder="My trip to Beijing / 我的旅行"
+                      placeholder={
+                        language === 'ru'
+                          ? 'Моя поездка в Москву'
+                          : 'My trip to Beijing / 我的旅行'
+                      }
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       className={`w-full input ${errTitle?.length ? 'input-error' : ''}`}
@@ -415,7 +431,11 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                           name="custom_story[prompt]"
                           rows={4}
                           maxLength={2000}
-                          placeholder="A story about a student who gets lost in Beijing and makes a new friend."
+                          placeholder={
+                            language === 'ru'
+                              ? 'A story about a student who gets lost in Moscow and makes a new friend.'
+                              : 'A story about a student who gets lost in Beijing and makes a new friend.'
+                          }
                           value={prompt}
                           onChange={(e) => setPrompt(e.target.value)}
                           className={`w-full textarea ${errPrompt?.length ? 'textarea-error' : ''}`}
@@ -425,7 +445,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                     </div>
                     <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
                       Describe the characters, setting, or situation. We'll keep the language within
-                      your chosen HSK level.
+                      your chosen {language === 'ru' ? 'CEFR' : 'HSK'} level.
                     </p>
                   </>
                 )}
@@ -439,7 +459,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                           id="custom-word-list"
                           name="custom_story[word_list]"
                           rows={3}
-                          placeholder="你好，学习，朋友"
+                          placeholder={language === 'ru' ? 'привет, мама, папа' : '你好，学习，朋友'}
                           value={wordListText}
                           onChange={(e) => setWordListText(e.target.value)}
                           className={`w-full textarea ${errWordList?.length ? 'textarea-error' : ''}`}
@@ -448,11 +468,9 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                       <FieldError id="custom-word-list-error" messages={errWordList} />
                     </div>
                     <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
-                      Separate Chinese words or phrases with spaces, commas or new lines. Add as many
-                      as you like — phrases built from HSK words (like 对了) are welcome. Words we
-                      don't recognize are discarded and listed below. We treat the list as a
-                      vocabulary pool and weave in as many as fit your chosen HSK level;
-                      higher-level words may be used less or skipped.
+                      {language === 'ru'
+                        ? 'Separate Russian words or phrases with spaces, commas or new lines. Add as many as you like — phrases built from Russian dictionary words are welcome. Words we don\'t recognize are discarded and listed below. We treat the list as a vocabulary pool and weave in as many as fit your chosen CEFR level; higher-level words may be used less or skipped.'
+                        : 'Separate Chinese words or phrases with spaces, commas or new lines. Add as many as you like — phrases built from HSK words (like 对了) are welcome. Words we don\'t recognize are discarded and listed below. We treat the list as a vocabulary pool and weave in as many as fit your chosen HSK level; higher-level words may be used less or skipped.'}
                     </p>
                     {validation && (
                       <p
@@ -473,8 +491,8 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                     <Icon name="hero-check-badge" className="mt-0.5 size-4 shrink-0 text-primary" />
                     <span>
                       {knownWordsCount > 0
-                        ? `Using ${knownWordsCount} word(s) from your word list at HSK ${hskLevel} or below. The story will draw from these words.`
-                        : `You don't have any words in your word list at HSK ${hskLevel} or below yet. Save words from the reader or vocabulary list, or choose a higher HSK level.`}
+                        ? `Using ${knownWordsCount} word(s) from your word list at ${levelLabel(language, hskLevel)} or below. The story will draw from these words.`
+                        : `You don't have any words in your word list at ${levelLabel(language, hskLevel)} or below yet. Save words from the reader or vocabulary list, or choose a higher ${language === 'ru' ? 'CEFR' : 'HSK'} level.`}
                     </span>
                   </div>
                 )}
@@ -548,7 +566,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="fieldset mb-2">
                     <label htmlFor="custom-hsk-level">
-                      <span className="label mb-1">HSK level preference</span>
+                      <span className="label mb-1">{levelPreferenceLabel(language)}</span>
                       <select
                         id="custom-hsk-level"
                         name="custom_story[hsk_level]"
@@ -556,9 +574,9 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                         onChange={(e) => setHskLevel(Number(e.target.value))}
                         className="w-full select"
                       >
-                        {Array.from({ length: 9 }, (_, i) => i + 1).map((level) => (
+                        {languageLevels(language).map((level) => (
                           <option key={level} value={level}>
-                            HSK {level}
+                            {levelLabel(language, level)}
                           </option>
                         ))}
                       </select>
@@ -611,8 +629,8 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                     <FieldError id="custom-max-story-tokens-error" messages={errMaxTokens} />
                   </div>
                   <p className="text-xs leading-relaxed text-base-content/55">
-                    Choose {options.maxStoryTokens.min}-{options.maxStoryTokens.max} Chinese word
-                    tokens. Higher values create longer stories and take longer to generate.
+                    Choose {options.maxStoryTokens.min}-{options.maxStoryTokens.max}{' '}
+                    {language === 'ru' ? 'Russian' : 'Chinese'} word tokens. Higher values create longer stories and take longer to generate.
                     Credits cost 1 per word — this selection reserves {cost} credits and unused
                     credits are refunded once the story is generated.
                   </p>
@@ -625,10 +643,11 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                   >
                     <Icon name="hero-light-bulb" className="mt-0.5 size-4 shrink-0" />
                     <span>
-                      Your word list includes words above HSK {hskHint.selectedLevel} (e.g.{' '}
-                      {hskHint.aboveWords.slice(0, 4).join('、')}). Consider choosing HSK{' '}
-                      {hskHint.suggestedLevel} or higher — at HSK {hskHint.selectedLevel} the story
-                      will still generate, but it will use fewer of the words you provided.
+                      Your word list includes words above {levelLabel(language, hskHint.selectedLevel)} (e.g.{' '}
+                      {hskHint.aboveWords.slice(0, 4).join('、')}). Consider choosing{' '}
+                      {levelLabel(language, hskHint.suggestedLevel)} or higher — at{' '}
+                      {levelLabel(language, hskHint.selectedLevel)} the story will still generate,
+                      but it will use fewer of the words you provided.
                     </span>
                   </div>
                 )}
@@ -706,8 +725,8 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                       ))}
                     </div>
                     <p className="mt-1.5 text-[0.7rem] text-base-content/50">
-                      These words aren't in the HSK dictionary and will be discarded when you
-                      generate the story.
+                      These words aren't in the {language === 'ru' ? 'Russian' : 'HSK'} dictionary and
+                      will be discarded when you generate the story.
                     </p>
                   </div>
                 )}

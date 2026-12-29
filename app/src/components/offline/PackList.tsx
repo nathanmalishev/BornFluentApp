@@ -50,7 +50,7 @@ function statusForRecord(record: Awaited<ReturnType<typeof getAllPackRecords>>[n
 }
 
 export function PackList() {
-  const { online, mediaVersion, bumpMediaVersion, pushFlash } = useApp();
+  const { online, mediaVersion, bumpMediaVersion, pushFlash, language } = useApp();
   const [statuses, setStatuses] = useState<PackStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [installing, setInstalling] = useState<Record<string, PackInstallProgress>>({});
@@ -87,9 +87,13 @@ export function PackList() {
       const extra = records
         .filter((record) => !known.has(record.packId))
         .map((record) => statusForRecord(record));
-      const visible = [...available, ...extra].filter(
-        (status) => status.installed || status.descriptor.fileCount > 0,
-      );
+      const visible = [...available, ...extra]
+        .filter((status) => status.installed || status.descriptor.fileCount > 0)
+        .filter((status) => {
+          if (language !== 'ru') return true;
+          if (status.descriptor.type === 'numbers') return false;
+          return (status.descriptor.meta?.language ?? 'ru') === 'ru';
+        });
       if (!cancelled) setStatuses(visible);
       if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
         try {
@@ -110,7 +114,7 @@ export function PackList() {
     return () => {
       cancelled = true;
     };
-  }, [online]);
+  }, [online, language]);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;

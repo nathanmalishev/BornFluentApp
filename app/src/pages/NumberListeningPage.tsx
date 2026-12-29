@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -109,7 +110,7 @@ function paramsMatch(
 }
 
 export function NumberListeningPage() {
-  const { recordActivity } = useApp();
+  const { recordActivity, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -391,7 +392,7 @@ export function NumberListeningPage() {
           </div>
           <Link
             id="numbers-back-link"
-            to="/vocab/listen"
+            to={languagePath(language, '/vocab/listen')}
             aria-label="Back to listening games"
             className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -410,7 +411,7 @@ export function NumberListeningPage() {
             </section>
             <Link
               id="numbers-offline-pack-link"
-              to="/settings#offline-packs-section"
+              to={languagePath(language, '/settings#offline-packs-section')}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-200/50 px-3 py-1.5 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
             >
               <Icon name="hero-arrow-down-tray" className="size-4" />

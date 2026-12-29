@@ -6,7 +6,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { loadContent, parseWordList } from './content.mjs';
 import { gradeListening, PASSING_SCORE } from './grading.mjs';
-import { DEFAULT_VOICE, VOICES, VOICE_IDS, createStore } from './store.mjs';
+import {
+  DEFAULT_VOICE,
+  VOICES,
+  VOICE_IDS,
+  createStore,
+  voicesForLanguage,
+  voiceIdsForLanguage,
+  defaultVoiceForLanguage,
+} from './store.mjs';
 
 const MOCK_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_REPO_ROOT = path.resolve(MOCK_ROOT, '..');
@@ -216,14 +224,35 @@ function compareUpdatedAt(incoming, existing) {
   return incomingTime >= existingTime;
 }
 
+function normalizeLanguage(value) {
+  if (typeof value !== 'string') return null;
+  switch (value.trim().toLowerCase()) {
+    case 'zh':
+    case 'zh-cn':
+    case 'chinese':
+    case 'mandarin':
+      return 'zh';
+    case 'ru':
+    case 'ru-ru':
+    case 'russian':
+      return 'ru';
+    default:
+      return null;
+  }
+}
+
 export function createMockApi(options = {}) {
   const repoRoot = options.repoRoot || process.env.REPO_ROOT || DEFAULT_REPO_ROOT;
   const persist = options.persist ?? process.env.PERSIST !== '0';
   const dataFile = options.dataFile || process.env.DATA_FILE || DEFAULT_DATA_FILE;
 
-  const content = loadContent(repoRoot);
+  const contentByLanguage = {
+    zh: loadContent(repoRoot, 'zh'),
+    ru: loadContent(repoRoot, 'ru'),
+  };
+  const content = contentByLanguage.zh;
   let store = createStore({ persist, dataFile });
-  let manifestCache = null;
+  const manifestCacheByLanguage = { zh: null, ru: null };
 
   // Resolve dictionary entries by simplified form (first matching entry wins,
   // matching the reference dev seed) and seed sync state for demo accounts.
@@ -340,8 +369,10 @@ export function createMockApi(options = {}) {
     seedSyncForDemoAccounts();
   }
 
-  function getManifest() {
-    if (manifestCache) return manifestCache;
+  function getManifest(language = 'zh') {
+    const lang = language === 'ru' ? 'ru' : 'zh';
+    if (manifestCacheByLanguage[lang]) return manifestCacheByLanguage[lang];
+    const manifestContent = contentByLanguage[lang];
     const files = [];
     function walk(dir, rel) {
       let entries;
@@ -360,11 +391,11 @@ export function createMockApi(options = {}) {
         }
       }
     }
-    walk(content.seedRoot, '');
+    walk(manifestContent.seedRoot, '');
     files.sort();
     const keys = [];
     for (const rel of files) {
-      const abs = path.join(content.seedRoot, rel);
+      const abs = path.join(manifestContent.seedRoot, rel);
       let stat;
       try {
         stat = fs.statSync(abs);
@@ -379,15 +410,15 @@ export function createMockApi(options = {}) {
         continue;
       }
       keys.push({
-        key: `seed/${rel.split(path.sep).join('/')}`,
+        key: `${manifestContent.seedPrefix}/${rel.split(path.sep).join('/')}`,
         bytes: stat.size,
         sha256: sha256Hex(buffer),
       });
     }
     keys.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const version = sha256Hex(keys.map((k) => `${k.key}:${k.bytes}:${k.sha256}`).join('\n')).slice(0, 16);
-    manifestCache = { version, keys };
-    return manifestCache;
+    manifestCacheByLanguage[lang] = { version, keys };
+    return manifestCacheByLanguage[lang];
   }
 
   function getOptionalAuth(req) {
@@ -435,8 +466,9 @@ export function createMockApi(options = {}) {
     return parsed;
   }
 
-  function communityEntryForId(id) {
-    return content.communityEntries.find((entry) => entry.storyId === id) || null;
+  function communityEntryForId(id, language = 'zh') {
+    const source = contentByLanguage[language] || content;
+    return source.communityEntries.find((entry) => entry.storyId === id) || null;
   }
 
   function serializeCommunityEntry(entry, viewerId) {
@@ -470,20 +502,21 @@ export function createMockApi(options = {}) {
     return new Set(Array.isArray(list) ? list : []);
   }
 
-  function visibleCommunityEntries(viewerId) {
+  function visibleCommunityEntries(viewerId, language = 'zh') {
+    const source = contentByLanguage[language] || content;
     const blocked = blockedAuthorsFor(viewerId);
-    if (blocked.size === 0) return content.communityEntries;
-    return content.communityEntries.filter((entry) => !blocked.has(entry.author_username));
+    if (blocked.size === 0) return source.communityEntries;
+    return source.communityEntries.filter((entry) => !blocked.has(entry.author_username));
   }
 
-  function listCommunityStories(level, viewerId) {
-    return filterByLevel(visibleCommunityEntries(viewerId), level).map((entry) =>
+  function listCommunityStories(level, viewerId, language = 'zh') {
+    return filterByLevel(visibleCommunityEntries(viewerId, language), level).map((entry) =>
       serializeCommunityEntry(entry, viewerId),
     );
   }
 
-  function listLikedCommunityStories(viewerId, level) {
-    const liked = visibleCommunityEntries(viewerId).filter((entry) => {
+  function listLikedCommunityStories(viewerId, level, language = 'zh') {
+    const liked = visibleCommunityEntries(viewerId, language).filter((entry) => {
       const voters = store.data.votes[String(entry.storyId)] || {};
       return Object.prototype.hasOwnProperty.call(voters, String(viewerId));
     });
@@ -497,23 +530,119 @@ export function createMockApi(options = {}) {
       .map((entry) => serializeCommunityEntry(entry, viewerId));
   }
 
-  function getSyncState(userId) {
+  function ensureSyncRecord(userId) {
+    const key = String(userId);
+    const existing = store.data.sync[key];
+    if (!existing || typeof existing !== 'object') {
+      const created = {
+        revision: 0,
+        settings: { ...store.getUserSettings(userId) },
+        wordProgress: [],
+        categories: [],
+        storyProgress: [],
+        listeningMisses: [],
+        votes: [],
+      };
+      store.data.sync[key] = created;
+      return created;
+    }
+    return existing;
+  }
+
+  function syncLanguageArrays(existing, language) {
+    if (language === 'ru') {
+      if (!existing.languages || typeof existing.languages !== 'object') existing.languages = {};
+      if (!existing.languages.ru || typeof existing.languages.ru !== 'object') {
+        existing.languages.ru = { wordProgress: [], storyProgress: [], listeningMisses: [] };
+      }
+      const bucket = existing.languages.ru;
+      return {
+        get wordProgress() {
+          if (!Array.isArray(bucket.wordProgress)) bucket.wordProgress = [];
+          return bucket.wordProgress;
+        },
+        set wordProgress(value) {
+          bucket.wordProgress = value;
+        },
+        get storyProgress() {
+          if (!Array.isArray(bucket.storyProgress)) bucket.storyProgress = [];
+          return bucket.storyProgress;
+        },
+        set storyProgress(value) {
+          bucket.storyProgress = value;
+        },
+        get listeningMisses() {
+          if (!Array.isArray(bucket.listeningMisses)) bucket.listeningMisses = [];
+          return bucket.listeningMisses;
+        },
+        set listeningMisses(value) {
+          bucket.listeningMisses = value;
+        },
+      };
+    }
+    return {
+      get wordProgress() {
+        if (!Array.isArray(existing.wordProgress)) existing.wordProgress = [];
+        return existing.wordProgress;
+      },
+      set wordProgress(value) {
+        existing.wordProgress = value;
+      },
+      get storyProgress() {
+        if (!Array.isArray(existing.storyProgress)) existing.storyProgress = [];
+        return existing.storyProgress;
+      },
+      set storyProgress(value) {
+        existing.storyProgress = value;
+      },
+      get listeningMisses() {
+        if (!Array.isArray(existing.listeningMisses)) existing.listeningMisses = [];
+        return existing.listeningMisses;
+      },
+      set listeningMisses(value) {
+        existing.listeningMisses = value;
+      },
+    };
+  }
+
+  function getSyncState(userId, language = 'zh') {
     const existing = store.data.sync[String(userId)];
     if (!existing || typeof existing !== 'object') {
       return { revision: 0, wordProgress: [], categories: [], storyProgress: [], listeningMisses: [] };
     }
+    const arrays = syncLanguageArrays(existing, language);
     return {
       revision: Number.isInteger(existing.revision) ? existing.revision : 0,
-      wordProgress: Array.isArray(existing.wordProgress) ? existing.wordProgress : [],
+      wordProgress: arrays.wordProgress,
       categories: Array.isArray(existing.categories) ? existing.categories : [],
-      storyProgress: Array.isArray(existing.storyProgress) ? existing.storyProgress : [],
-      listeningMisses: Array.isArray(existing.listeningMisses) ? existing.listeningMisses : [],
+      storyProgress: arrays.storyProgress,
+      listeningMisses: arrays.listeningMisses,
     };
   }
 
-  function getUserListeningMisses(userId) {
+  function languageMissMap(userId, language = 'zh') {
+    const key = String(userId);
+    let root = store.data.listeningMisses[key];
+    if (!root || typeof root !== 'object' || Array.isArray(root)) root = {};
+    const keys = Object.keys(root);
+    const values = Object.values(root);
+    const looksNested =
+      keys.length > 0 &&
+      keys.every((k) => k === 'zh' || k === 'ru') &&
+      values.every((value) => value && typeof value === 'object' && !('sentenceId' in value));
+    if (!looksNested && keys.length > 0) {
+      root = { zh: root };
+    }
+    if (!root[language] || typeof root[language] !== 'object' || Array.isArray(root[language])) {
+      root[language] = {};
+    }
+    store.data.listeningMisses[key] = root;
+    return root[language];
+  }
+
+  function getUserListeningMisses(userId, language = 'zh') {
     const result = [];
-    const misses = store.data.listeningMisses[String(userId)] || {};
+    const misses = languageMissMap(userId, language);
     for (const [sentenceKey, record] of Object.entries(misses)) {
       if (!record || typeof record !== 'object') continue;
       const sentenceId = Number(record.sentenceId ?? sentenceKey);
@@ -545,15 +674,15 @@ export function createMockApi(options = {}) {
     return votes;
   }
 
-  function getSyncServerState(user) {
-    const state = getSyncState(user.id);
+  function getSyncServerState(user, language = 'zh') {
+    const state = getSyncState(user.id, language);
     return {
       revision: state.revision,
       settings: store.getUserSettings(user.id),
       wordProgress: state.wordProgress,
       categories: state.categories,
       storyProgress: state.storyProgress,
-      listeningMisses: getUserListeningMisses(user.id),
+      listeningMisses: getUserListeningMisses(user.id, language),
       votes: getUserVoteStoryIds(user.id),
     };
   }
@@ -612,7 +741,8 @@ export function createMockApi(options = {}) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
-    if (!rawKey.startsWith('seed/')) {
+    const isRu = rawKey.startsWith('ru/seed/');
+    if (!isRu && !rawKey.startsWith('seed/')) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
@@ -621,16 +751,17 @@ export function createMockApi(options = {}) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
-    const relative = rawKey.slice('seed/'.length);
-    const resolved = path.resolve(content.seedRoot, relative);
+    const mediaContent = isRu ? contentByLanguage.ru : contentByLanguage.zh;
+    const relative = rawKey.slice(isRu ? 'ru/seed/'.length : 'seed/'.length);
+    const resolved = path.resolve(mediaContent.seedRoot, relative);
     let seedRootReal;
     try {
-      seedRootReal = fs.realpathSync(content.seedRoot);
+      seedRootReal = fs.realpathSync(mediaContent.seedRoot);
     } catch {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
-    if (!resolved.startsWith(`${content.seedRoot}${path.sep}`) && resolved !== content.seedRoot) {
+    if (!resolved.startsWith(`${mediaContent.seedRoot}${path.sep}`) && resolved !== mediaContent.seedRoot) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
@@ -768,6 +899,28 @@ export function createMockApi(options = {}) {
       return;
     }
 
+    // Study-language query parameter (reference MobileLanguage plug): applies
+    // to every /api/v1 route after the media namespace.
+    let language = 'zh';
+    let content = contentByLanguage.zh;
+    if (pathname.startsWith('/api/v1/')) {
+      const rawValues = url.searchParams.getAll('language');
+      if (rawValues.length > 1) {
+        sendValidationError(req, res, { language: ['is invalid'] });
+        return;
+      }
+      const rawLanguage = rawValues.length === 1 ? rawValues[0] : null;
+      if (rawLanguage !== null && rawLanguage !== '') {
+        const normalized = normalizeLanguage(rawLanguage);
+        if (!normalized) {
+          sendValidationError(req, res, { language: ['is not a supported language'] });
+          return;
+        }
+        language = normalized;
+      }
+      content = contentByLanguage[language];
+    }
+
     // --- Auth ---
     if (method === 'POST' && pathname === '/api/v1/auth/register') {
       const body = await readJson(req, res);
@@ -882,7 +1035,7 @@ export function createMockApi(options = {}) {
       return;
     }
     if ((method === 'GET' || method === 'HEAD') && pathname === '/api/v1/media-manifest') {
-      const manifest = getManifest();
+      const manifest = getManifest(language);
       const headers = {};
       if (method === 'HEAD') {
         const body = Buffer.from(JSON.stringify(manifest));
@@ -901,7 +1054,7 @@ export function createMockApi(options = {}) {
       const auth = requireAuth(req, res);
       if (!auth) return;
       if (method === 'GET') {
-        sendJson(req, res, 200, getSyncServerState(auth.user));
+        sendJson(req, res, 200, getSyncServerState(auth.user, language));
         return;
       }
       const body = await readJson(req, res);
@@ -928,47 +1081,47 @@ export function createMockApi(options = {}) {
         return;
       }
 
-      const state = getSyncState(auth.user.id);
+      const record = ensureSyncRecord(auth.user.id);
+      const arrays = syncLanguageArrays(record, language);
       let applied = 0;
+      if (!Array.isArray(record.categories)) record.categories = [];
 
       if (body.settings !== undefined) {
         store.setUserSettings(auth.user.id, body.settings);
         applied += 1;
       }
       if (Array.isArray(body.wordProgress)) {
-        const result = upsertSyncList(state.wordProgress, body.wordProgress, 'dictionaryEntryId');
-        state.wordProgress = result.list;
+        const result = upsertSyncList(arrays.wordProgress, body.wordProgress, 'dictionaryEntryId');
+        arrays.wordProgress = result.list;
         applied += result.applied;
       }
       if (Array.isArray(body.categories)) {
-        const result = upsertSyncCategories(state.categories, body.categories);
-        state.categories = result.list;
+        const result = upsertSyncCategories(record.categories, body.categories);
+        record.categories = result.list;
         applied += result.applied;
       }
       if (Array.isArray(body.deleteCategories)) {
         for (const deleteValue of body.deleteCategories) {
-          const index = state.categories.findIndex((item) => {
+          const index = record.categories.findIndex((item) => {
             if (!item) return false;
             return String(item.id) === String(deleteValue) || item.name === String(deleteValue);
           });
           if (index !== -1) {
-            state.categories.splice(index, 1);
+            record.categories.splice(index, 1);
             applied += 1;
           }
         }
       }
       if (Array.isArray(body.storyProgress)) {
-        const result = upsertSyncList(state.storyProgress, body.storyProgress, 'storyId');
-        state.storyProgress = result.list;
+        const result = upsertSyncList(arrays.storyProgress, body.storyProgress, 'storyId');
+        arrays.storyProgress = result.list;
         applied += result.applied;
       }
       if (Array.isArray(body.listeningMisses)) {
-        const result = upsertSyncList(state.listeningMisses, body.listeningMisses, 'sentenceId');
-        state.listeningMisses = result.list;
+        const result = upsertSyncList(arrays.listeningMisses, body.listeningMisses, 'sentenceId');
+        arrays.listeningMisses = result.list;
         applied += result.applied;
-        const userMissKey = String(auth.user.id);
-        if (!store.data.listeningMisses[userMissKey]) store.data.listeningMisses[userMissKey] = {};
-        const target = store.data.listeningMisses[userMissKey];
+        const target = languageMissMap(auth.user.id, language);
         for (const incoming of body.listeningMisses) {
           if (!incoming || typeof incoming !== 'object' || !Number.isInteger(Number(incoming.sentenceId))) continue;
           const sentenceKey = String(incoming.sentenceId);
@@ -984,40 +1137,32 @@ export function createMockApi(options = {}) {
         }
       }
       if (Array.isArray(body.deleteListeningMisses)) {
-        const userMissKey = String(auth.user.id);
-        const target = store.data.listeningMisses[userMissKey] || {};
+        const target = languageMissMap(auth.user.id, language);
         for (const deleteValue of body.deleteListeningMisses) {
           const sentenceId = Number(deleteValue);
           if (!Number.isInteger(sentenceId)) continue;
           const sentenceKey = String(sentenceId);
-          const before = state.listeningMisses.length;
-          state.listeningMisses = state.listeningMisses.filter(
+          const before = arrays.listeningMisses.length;
+          arrays.listeningMisses = arrays.listeningMisses.filter(
             (item) => !item || Number(item.sentenceId) !== sentenceId,
           );
-          if (state.listeningMisses.length !== before) applied += 1;
+          if (arrays.listeningMisses.length !== before) applied += 1;
           if (Object.prototype.hasOwnProperty.call(target, sentenceKey)) {
             delete target[sentenceKey];
             applied += 1;
           }
         }
-        store.data.listeningMisses[userMissKey] = target;
       }
 
-      const revision = state.revision + 1;
-      store.data.sync[String(auth.user.id)] = {
-        revision,
-        settings: store.getUserSettings(auth.user.id),
-        wordProgress: state.wordProgress,
-        categories: state.categories,
-        storyProgress: state.storyProgress,
-        listeningMisses: state.listeningMisses,
-        votes: getUserVoteStoryIds(auth.user.id),
-      };
+      const revision = (Number.isInteger(record.revision) ? record.revision : 0) + 1;
+      record.revision = revision;
+      record.settings = store.getUserSettings(auth.user.id);
+      record.votes = getUserVoteStoryIds(auth.user.id);
       store.save();
       sendJson(req, res, 200, {
         revision,
         applied,
-        serverState: getSyncServerState(auth.user),
+        serverState: getSyncServerState(auth.user, language),
       });
       return;
     }
@@ -1028,8 +1173,8 @@ export function createMockApi(options = {}) {
       const viewerId = auth ? auth.user.id : null;
       const level = parseLevelQuery(url.searchParams.get('level'));
       sendJson(req, res, 200, {
-        stories: listCommunityStories(level, viewerId),
-        liked: viewerId != null ? listLikedCommunityStories(viewerId, level) : [],
+        stories: listCommunityStories(level, viewerId, language),
+        liked: viewerId != null ? listLikedCommunityStories(viewerId, level, language) : [],
       });
       return;
     }
@@ -1037,7 +1182,7 @@ export function createMockApi(options = {}) {
       const auth = requireAuth(req, res);
       if (!auth) return;
       const level = parseLevelQuery(url.searchParams.get('level'));
-      sendJson(req, res, 200, { stories: listLikedCommunityStories(auth.user.id, level) });
+      sendJson(req, res, 200, { stories: listLikedCommunityStories(auth.user.id, level, language) });
       return;
     }
     if (method === 'GET' && pathname === '/api/v1/community/levels') {
@@ -1045,10 +1190,10 @@ export function createMockApi(options = {}) {
       for (const entry of content.communityEntries) {
         counts.set(entry.story.hskLevel, (counts.get(entry.story.hskLevel) || 0) + 1);
       }
-      const levels = [];
-      for (let level = 1; level <= 9; level += 1) {
-        levels.push({ level, count: counts.get(level) || 0 });
-      }
+      const levels = (content.levels || [1,2,3,4,5,6,7,8,9]).map((level) => ({
+        level,
+        count: counts.get(level) || 0,
+      }));
       sendJson(req, res, 200, { levels });
       return;
     }
@@ -1057,7 +1202,7 @@ export function createMockApi(options = {}) {
       const auth = requireAuth(req, res);
       if (!auth) return;
       const storyId = parseInt(reportMatch[1], 10);
-      const entry = communityEntryForId(storyId);
+      const entry = communityEntryForId(storyId, language);
       if (!entry) {
         sendError(req, res, 404, 'story_not_found', 'Community story not found.');
         return;
@@ -1127,7 +1272,7 @@ export function createMockApi(options = {}) {
       const auth = requireAuth(req, res);
       if (!auth) return;
       const storyId = parseInt(upvoteMatch[1], 10);
-      const entry = communityEntryForId(storyId);
+      const entry = communityEntryForId(storyId, language);
       if (!entry) {
         sendError(req, res, 404, 'story_not_found', 'Community story not found.');
         return;
@@ -1156,7 +1301,7 @@ export function createMockApi(options = {}) {
       const auth = requireAuth(req, res);
       if (!auth) return;
       sendJson(req, res, 200, {
-        voices: VOICES,
+        voices: voicesForLanguage(language),
         max_story_tokens: { min: 30, max: 500, default: 90 },
         credit_cost_per_token: 1,
       });
@@ -1203,10 +1348,11 @@ export function createMockApi(options = {}) {
         fields.prompt = ['describe the story you want'];
       }
 
+      const maxLevel = language === 'ru' ? 6 : 9;
       const hskRaw = firstDefined(body, ['hsk_level', 'hskLevel']);
       const hskLevel = parseIntStrict(hskRaw);
-      if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > 9) {
-        fields.hsk_level = ['must be between 1 and 9'];
+      if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > maxLevel) {
+        fields.hsk_level = [`must be between 1 and ${maxLevel}`];
       }
 
       const maxRaw = firstDefined(body, ['max_story_tokens', 'maxStoryTokens']);
@@ -1222,8 +1368,8 @@ export function createMockApi(options = {}) {
       }
 
       const voiceRaw = firstDefined(body, ['voice']);
-      const voice = trimToNull(voiceRaw) || DEFAULT_VOICE;
-      if (!VOICE_IDS.has(voice)) {
+      const voice = trimToNull(voiceRaw) || defaultVoiceForLanguage(language);
+      if (!voiceIdsForLanguage(language).has(voice)) {
         fields.voice = ['is not an available voice'];
       }
 
@@ -1233,10 +1379,12 @@ export function createMockApi(options = {}) {
         const breakdown = content.wordListBreakdown(wordListInputRaw ?? '');
         wordList = breakdown.recognized;
         if (wordList.length === 0) {
-          fields.word_list = ['add at least one Chinese word'];
+          fields.word_list = [
+            language === 'ru' ? 'add at least one Russian word' : 'add at least one Chinese word',
+          ];
         }
       } else if (wordListInputRaw !== undefined && wordListInputRaw !== null) {
-        wordList = parseWordList(wordListInputRaw);
+        wordList = parseWordList(wordListInputRaw, language);
       }
 
       if (Object.keys(fields).length > 0) {
@@ -1264,6 +1412,7 @@ export function createMockApi(options = {}) {
       const request = {
         id: store.nextRequestId(),
         userId: auth.user.id,
+        language,
         title,
         kind,
         format,
@@ -1295,7 +1444,10 @@ export function createMockApi(options = {}) {
         if (Number.isInteger(parsed) && parsed > 0) limit = Math.min(parsed, 100);
       }
       const requests = store.data.customRequests
-        .filter((request) => request.userId === auth.user.id)
+        .filter(
+          (request) =>
+            request.userId === auth.user.id && (request.language || 'zh') === language,
+        )
         .slice()
         .sort((a, b) => {
           if (a.createdAt === b.createdAt) return b.id - a.id;
@@ -1353,9 +1505,7 @@ export function createMockApi(options = {}) {
       }
       const result = gradeListening(indexed.sentence, normalized);
       const passed = result.score >= PASSING_SCORE;
-      const userKey = String(auth.user.id);
-      if (!store.data.listeningMisses[userKey]) store.data.listeningMisses[userKey] = {};
-      const misses = store.data.listeningMisses[userKey];
+      const misses = languageMissMap(auth.user.id, language);
       const sentenceKey = String(sentenceId);
       if (passed) {
         delete misses[sentenceKey];
@@ -1376,9 +1526,11 @@ export function createMockApi(options = {}) {
       const auth = requireAuth(req, res);
       if (!auth) return;
       const missedCounts = {};
-      for (let level = 1; level <= 9; level += 1) missedCounts[String(level)] = 0;
+      for (const level of content.levels || [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+        missedCounts[String(level)] = 0;
+      }
       const focusIds = [];
-      const userMisses = getUserListeningMisses(auth.user.id);
+      const userMisses = getUserListeningMisses(auth.user.id, language);
       for (const record of userMisses) {
         const indexed = content.sentenceIndex.get(record.sentenceId);
         if (!indexed) continue;

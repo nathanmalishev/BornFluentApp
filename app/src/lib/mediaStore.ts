@@ -401,6 +401,12 @@ export async function removeCached(key: string): Promise<void> {
   }
 }
 
+/**
+ * Clears the shared media cache for all languages (safe reset of downloads).
+ * Language-scoped offline status/counts derive from the active language's
+ * dictionary/manifest, while cached media keys remain namespaced
+ * (`seed/...` vs `ru/seed/...`).
+ */
 export async function clearMediaCache(): Promise<void> {
   await initMediaStore();
   if (isNative()) {

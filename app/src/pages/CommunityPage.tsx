@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { languagePath, levelLabel, languageConfig } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
@@ -28,7 +29,8 @@ function filterPillClass(active: boolean): string {
 }
 
 export function CommunityPage() {
-  const { signedIn, pushFlash, online } = useApp();
+  const { signedIn, pushFlash, online, language } = useApp();
+  const config = languageConfig(language);
   const [stories, setStories] = useState<CommunityStory[]>([]);
   const [liked, setLiked] = useState<CommunityStory[]>([]);
   const [levels, setLevels] = useState<number[]>([]);
@@ -76,13 +78,18 @@ export function CommunityPage() {
           }
         }
       }
-      setLevels(Array.from(levelSet).filter((l) => l >= 1 && l <= 9).sort((a, b) => a - b));
+      const maxLevel = language === 'ru' ? 6 : 9;
+      setLevels(
+        Array.from(levelSet)
+          .filter((l) => l >= 1 && l <= maxLevel)
+          .sort((a, b) => a - b),
+      );
     } catch (err) {
       setError(errorMessage(err) || 'Could not load community stories.');
     } finally {
       setLoading(false);
     }
-  }, [online]);
+  }, [online, language]);
 
   useEffect(() => {
     void load();
@@ -205,7 +212,7 @@ export function CommunityPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Brand id="community-brand" size="sm" to="/" />
+                <Brand id="community-brand" size="sm" to={languagePath(language, '/')} />
                 <span className="h-3.5 w-px shrink-0 bg-base-content/20"></span>
                 <p className="truncate text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-primary">
                   Community
@@ -218,7 +225,7 @@ export function CommunityPage() {
 
             <Link
               id="community-create-link"
-              to="/custom"
+              to={languagePath(language, '/custom')}
               className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-content shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-95"
             >
               <Icon name="hero-sparkles" className="size-4" />
@@ -230,7 +237,7 @@ export function CommunityPage() {
           </p>
           <Link
             id="community-offline-packs-link"
-            to="/settings#offline-packs-section"
+            to={languagePath(language, '/settings#offline-packs-section')}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-200/50 px-3 py-1.5 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
           >
             <Icon name="hero-arrow-down-tray" className="size-4" />
@@ -240,7 +247,7 @@ export function CommunityPage() {
 
         <nav
           id="community-hsk-filters"
-          aria-label="Filter community stories by HSK level"
+          aria-label={language === 'ru' ? 'Filter community stories by level' : 'Filter community stories by HSK level'}
           className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <button
@@ -261,7 +268,7 @@ export function CommunityPage() {
               aria-pressed={selectedLevel === level ? 'true' : 'false'}
               className={filterPillClass(selectedLevel === level)}
             >
-              HSK {level}
+              {levelLabel(language, level)}
             </button>
           ))}
         </nav>
@@ -440,7 +447,7 @@ export function CommunityPage() {
             </p>
             <Link
               id="community-empty-create-link"
-              to="/custom"
+              to={languagePath(language, '/custom')}
               className="mt-4 inline-flex min-h-11 items-center rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-content"
             >
               Create a story

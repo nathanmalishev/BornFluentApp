@@ -4,6 +4,12 @@
 
 import type { CatalogIndex, DictionaryIndex } from '../../lib/catalog';
 import type { Chapter, DictionaryEntry, Sentence, Story } from '../../lib/types';
+import {
+  languageLevels,
+  levelLabel,
+  parseLevel as parseLanguageLevel,
+  type LanguageCode,
+} from '../../lib/languages';
 
 export type PracticeMode = 'words' | 'sentences';
 
@@ -16,6 +22,10 @@ export interface PracticeSentenceItem {
 export type PracticeItem = DictionaryEntry | PracticeSentenceItem;
 
 export const PRACTICE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+export function practiceLevels(language: LanguageCode = 'zh'): number[] {
+  return languageLevels(language);
+}
 export const PRACTICE_ITEM_LIMIT = 20;
 export const PRACTICE_URL_PARAM_KEYS = ['mode', 'level', 'id', 'attempt', 'details'] as const;
 export const SETUP_URL_PARAM_KEYS = ['mode', 'level', 'id'] as const;
@@ -87,13 +97,12 @@ export function parseMode(value: string | null | undefined): PracticeMode {
 export function parseLevel(
   value: string | null | undefined,
   fallback: number | null = null,
+  language: LanguageCode = 'zh',
 ): number | null {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
-  if (!/^[+-]?\d+$/.test(trimmed)) return fallback;
-  const parsed = Number.parseInt(trimmed, 10);
-  if (parsed < 1 || parsed > 9) return fallback;
-  return parsed;
+  const parsed = parseLanguageLevel(language, trimmed);
+  return parsed ?? fallback;
 }
 
 export function parseId(value: string | null | undefined): number | null {
@@ -143,8 +152,13 @@ export function sentenceChapterPosition(item: PracticeSentenceItem): number {
   return typeof item.chapter.position === 'number' ? item.chapter.position + 1 : 1;
 }
 
-export function setSummary(mode: PracticeMode, level: number): string {
-  return mode === 'sentences' ? `HSK ${level} · Sentences` : `HSK ${level} · Words`;
+export function setSummary(
+  mode: PracticeMode,
+  level: number,
+  language: LanguageCode = 'zh',
+): string {
+  const label = levelLabel(language, level);
+  return mode === 'sentences' ? `${label} · Sentences` : `${label} · Words`;
 }
 
 export interface PracticePathParams {

@@ -15,6 +15,7 @@ export interface NormalizedCustomOptions {
 }
 
 export const DEFAULT_VOICE = 'zh-CN-XiaoxiaoNeural';
+export const RU_DEFAULT_VOICE = 'ru-RU-SvetlanaNeural';
 
 export const FALLBACK_CUSTOM_OPTIONS: NormalizedCustomOptions = {
   voices: [{ id: DEFAULT_VOICE, label: 'Xiaoxiao · warm female' }],
@@ -22,9 +23,32 @@ export const FALLBACK_CUSTOM_OPTIONS: NormalizedCustomOptions = {
   creditCostPerToken: 1,
 };
 
+export function defaultVoiceForLanguage(language: LanguageCode = 'zh'): string {
+  return languageConfig(language).speech.defaultWordVoice;
+}
+
+export function fallbackCustomOptions(
+  language: LanguageCode = 'zh',
+): NormalizedCustomOptions {
+  if (language === 'ru') {
+    return {
+      voices: languageConfig('ru').speech.voices.map((voice) => ({
+        id: voice.id,
+        label: voice.label,
+      })),
+      maxStoryTokens: { min: 30, max: 500, default: 90 },
+      creditCostPerToken: 1,
+    };
+  }
+  return FALLBACK_CUSTOM_OPTIONS;
+}
+
 /** The API payload uses snake_case in places while the TS types say camelCase. */
-export function normalizeCustomOptions(raw: any): NormalizedCustomOptions {
-  if (!raw || typeof raw !== 'object') return FALLBACK_CUSTOM_OPTIONS;
+export function normalizeCustomOptions(
+  raw: any,
+  language: LanguageCode = 'zh',
+): NormalizedCustomOptions {
+  if (!raw || typeof raw !== 'object') return fallbackCustomOptions(language);
   const voicesRaw = Array.isArray(raw.voices) ? raw.voices : [];
   const voices = voicesRaw
     .map((v: any) => {
@@ -45,7 +69,7 @@ export function normalizeCustomOptions(raw: any): NormalizedCustomOptions {
   const perTokenRaw = raw.creditCostPerToken ?? raw.credit_cost_per_token;
   const perToken = Number.isFinite(Number(perTokenRaw)) ? Number(perTokenRaw) : 1;
   return {
-    voices: voices.length ? voices : FALLBACK_CUSTOM_OPTIONS.voices,
+    voices: voices.length ? voices : fallbackCustomOptions(language).voices,
     maxStoryTokens: { min, max, default: def },
     creditCostPerToken: perToken,
   };
@@ -60,9 +84,10 @@ export function parseFormInt(value: string | number | null | undefined): number 
   return Number.isInteger(parsed) ? parsed : null;
 }
 
-export function parseLevel(value: unknown): number | null {
-  const parsed = parseFormInt(value as any);
-  return parsed != null && parsed >= 1 && parsed <= 9 ? parsed : null;
+import { languageConfig, levelLabel, type LanguageCode } from '../../lib/languages';
+
+export function parseLevel(value: unknown, language: LanguageCode = 'zh'): number | null {
+  return languageConfig(language).parseLevel(value);
 }
 
 export function kindLabel(kind: string): string {
@@ -93,11 +118,19 @@ export function detailsHeading(kind: CustomStoryKind): string {
   }
 }
 
-export function vocabLabel(pref: string): string {
+export function vocabLabel(pref: string, language: LanguageCode = 'zh'): string {
   if (pref === 'my_words' || pref === 'known' || pref === 'learning') {
     return 'Prefers my word list';
   }
-  return 'HSK level vocabulary';
+  return language === 'ru' ? 'Level vocabulary' : 'HSK level vocabulary';
+}
+
+export function levelPreferenceLabel(language: LanguageCode = 'zh'): string {
+  return language === 'ru' ? 'CEFR level' : 'HSK level preference';
+}
+
+export function levelOptionLabel(level: number, language: LanguageCode = 'zh'): string {
+  return levelLabel(language, level);
 }
 
 export function statusLabel(status: string): string {

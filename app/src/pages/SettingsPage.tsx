@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
 import { validateSettings, type UserSettings } from '../lib/settings';
 import { pausePreset } from '../lib/readerHelpers';
+import { languageConfig, languagePath, supportedLanguages, type LanguageCode } from '../lib/languages';
 import { cachedSizeBytes } from '../lib/mediaStore';
 import { RetentionSettings } from '../components/retention/RetentionSettings';
 import { PackList } from '../components/offline/PackList';
@@ -250,7 +252,9 @@ function pillButtonSoft() {
 
 export function SettingsPage() {
   const app = useApp();
-  const { settings, updateSettings } = app;
+  const navigate = useNavigate();
+  const { settings, updateSettings, language, setLanguage } = app;
+  const config = languageConfig(language);
   const [pending, setPending] = useState<UserSettings>({ ...settings });
   const [shadowPauseCustom, setShadowPauseCustom] = useState(() => !pausePreset(settings.shadowPauseSeconds));
   const [repeatPauseCustom, setRepeatPauseCustom] = useState(() => !pausePreset(settings.repeatPauseSeconds));
@@ -343,20 +347,80 @@ export function SettingsPage() {
         </header>
 
         <div id="settings-form" className="space-y-6">
+          {/* Study language */}
+          <section id="settings-language-section" className="space-y-2.5">
+            <SectionHeader
+              title="Study language"
+              description="Choose what you are learning. This switches the app and saves your default language."
+            />
+            <div
+              role="group"
+              aria-label="Study language"
+              className="grid grid-cols-2 gap-2.5"
+            >
+              {supportedLanguages().map((option) => {
+                const selected = language === option.code;
+                return (
+                  <button
+                    key={option.code}
+                    id={`settings-language-${option.code}`}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      if (language === option.code) return;
+                      setLanguage(option.code);
+                      navigate(languagePath(option.code, '/settings'), { replace: true });
+                    }}
+                    className={[
+                      'flex min-h-[6.5rem] flex-col items-start gap-1 rounded-2xl border p-3.5 text-left transition-all duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                      selected
+                        ? 'border-primary/60 bg-primary/10 shadow-sm'
+                        : 'border-base-300/60 bg-base-200/45 hover:border-primary/35 hover:bg-base-200',
+                    ].join(' ')}
+                  >
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="text-base font-semibold leading-tight">
+                        {option.nativeName}
+                      </span>
+                      <span
+                        className={`flex size-5 shrink-0 items-center justify-center rounded-full border ${
+                          selected
+                            ? 'border-primary bg-primary text-primary-content'
+                            : 'border-base-300 bg-transparent text-transparent'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <Icon name="hero-check" className="size-3" />
+                      </span>
+                    </span>
+                    <span className="text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
+                      {option.name}
+                    </span>
+                    <span className="text-xs leading-relaxed text-base-content/55">
+                      {option.ui.languageCard.detail}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           {/* Reading */}
           <section className="space-y-2.5">
             <SectionHeader
               title="Reading"
-              description="How Chinese text and translations appear in the reader."
+              description={language === 'ru' ? 'How Russian text and translations appear in the reader.' : 'How Chinese text and translations appear in the reader.'}
             />
             <SettingsCard>
               <div className="space-y-3 px-4 py-3.5">
                 <div className="space-y-0.5">
                   <p id="pinyin-mode-label" className="text-[0.95rem] font-medium leading-snug">
-                    Pinyin mode
+                    {config.features.readingAidLabel} mode
                   </p>
                   <p className="text-xs leading-relaxed text-base-content/50">
-                    Show pronunciation above characters as you read.
+                    {language === 'ru'
+                      ? 'Show stress marks above words as you read.'
+                      : 'Show pronunciation above characters as you read.'}
                   </p>
                 </div>
                 <div role="group" aria-labelledby="pinyin-mode-label">
@@ -368,7 +432,7 @@ export function SettingsPage() {
                         field="pinyin_mode"
                         value={option.value}
                         label={option.label}
-                        subtitle={option.subtitle}
+                        subtitle={config.ui.readingAidOptionSubtitles[option.value]}
                         icon={option.icon}
                         active={pending.pinyinMode === option.value}
                         onClick={() => patch({ pinyinMode: option.value })}
@@ -387,15 +451,17 @@ export function SettingsPage() {
                 checked={pending.showEnglish}
                 onChange={(v) => patch({ showEnglish: v })}
               />
-              <SwitchRow
-                id="tone-colors-input"
-                label="Tone colors"
-                description="Color pinyin syllables by tone (mā, má, mǎ, mà)."
-                icon="hero-swatch"
-                tone="bg-violet-500/15 text-violet-500"
-                checked={pending.toneColors}
-                onChange={(v) => patch({ toneColors: v })}
-              />
+              {config.features.tones && (
+                <SwitchRow
+                  id="tone-colors-input"
+                  label="Tone colors"
+                  description="Color pinyin syllables by tone (mā, má, mǎ, mà)."
+                  icon="hero-swatch"
+                  tone="bg-violet-500/15 text-violet-500"
+                  checked={pending.toneColors}
+                  onChange={(v) => patch({ toneColors: v })}
+                />
+              )}
               <SwitchRow
                 id="auto-scroll-input"
                 label="Auto-scroll while playing"
@@ -469,32 +535,34 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              <div className="space-y-3 px-4 py-3.5">
-                <div className="space-y-0.5">
-                  <p id="script-label" className="text-[0.95rem] font-medium leading-snug">
-                    Chinese characters
-                  </p>
-                  <p className="text-xs leading-relaxed text-base-content/50">
-                    Choose how Chinese text is displayed. This changes the display only — audio and saved words stay the same.
-                  </p>
+              {config.features.tones && (
+                <div className="space-y-3 px-4 py-3.5">
+                  <div className="space-y-0.5">
+                    <p id="script-label" className="text-[0.95rem] font-medium leading-snug">
+                      Chinese characters
+                    </p>
+                    <p className="text-xs leading-relaxed text-base-content/50">
+                      Choose how Chinese text is displayed. This changes the display only — audio and saved words stay the same.
+                    </p>
+                  </div>
+                  <div role="group" aria-labelledby="script-label">
+                    <SegmentedGroup>
+                      {SCRIPT_OPTIONS.map((option) => (
+                        <OptionChip
+                          key={option.value}
+                          id={`script-${option.value}`}
+                          field="script"
+                          value={option.value}
+                          label={option.label}
+                          subtitle={option.subtitle}
+                          active={pending.script === option.value}
+                          onClick={() => patch({ script: option.value })}
+                        />
+                      ))}
+                    </SegmentedGroup>
+                  </div>
                 </div>
-                <div role="group" aria-labelledby="script-label">
-                  <SegmentedGroup>
-                    {SCRIPT_OPTIONS.map((option) => (
-                      <OptionChip
-                        key={option.value}
-                        id={`script-${option.value}`}
-                        field="script"
-                        value={option.value}
-                        label={option.label}
-                        subtitle={option.subtitle}
-                        active={pending.script === option.value}
-                        onClick={() => patch({ script: option.value })}
-                      />
-                    ))}
-                  </SegmentedGroup>
-                </div>
-              </div>
+              )}
             </SettingsCard>
           </section>
 

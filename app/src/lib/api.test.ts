@@ -84,3 +84,84 @@ describe('api base URL defaults', () => {
     );
   });
 });
+
+describe('api language query construction', () => {
+  it('omits language for Chinese and appends language=ru for all /api/v1 calls', async () => {
+    const {
+      setApiBaseUrl,
+      setApiLanguage,
+      getApiLanguage,
+      withApiLanguage,
+      apiRequestUrl,
+      mediaUrl,
+    } = await loadApi();
+    setApiBaseUrl('http://api.test');
+    setApiLanguage('zh');
+    expect(getApiLanguage()).toBe('zh');
+    expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog');
+    expect(withApiLanguage('/api/v1/media/seed/a.mp3')).toBe('/api/v1/media/seed/a.mp3');
+
+    setApiLanguage('ru-RU');
+    expect(getApiLanguage()).toBe('ru');
+    expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog?language=ru');
+    expect(withApiLanguage('/api/v1/dictionary')).toBe('/api/v1/dictionary?language=ru');
+    expect(withApiLanguage('/api/v1/me')).toBe('/api/v1/me?language=ru');
+    expect(withApiLanguage('/api/v1/sync')).toBe('/api/v1/sync?language=ru');
+    expect(withApiLanguage('/api/v1/media-manifest')).toBe(
+      '/api/v1/media-manifest?language=ru',
+    );
+    expect(withApiLanguage('/api/v1/community/stories')).toBe(
+      '/api/v1/community/stories?language=ru',
+    );
+    expect(withApiLanguage('/api/v1/community/stories?level=2')).toBe(
+      '/api/v1/community/stories?level=2&language=ru',
+    );
+    expect(withApiLanguage('/api/v1/custom/requests?limit=10')).toBe(
+      '/api/v1/custom/requests?limit=10&language=ru',
+    );
+    expect(withApiLanguage('/api/v1/listening/misses')).toBe(
+      '/api/v1/listening/misses?language=ru',
+    );
+    expect(withApiLanguage('/api/v1/practice/assess')).toBe(
+      '/api/v1/practice/assess?language=ru',
+    );
+    expect(apiRequestUrl('/api/v1/me')).toBe('http://api.test/api/v1/me?language=ru');
+    // Media file URLs stay key-based with no language query.
+    expect(withApiLanguage('/api/v1/media/ru/seed/audio/a.mp3')).toBe(
+      '/api/v1/media/ru/seed/audio/a.mp3',
+    );
+    expect(mediaUrl('ru/seed/audio/a.mp3')).toBe(
+      'http://api.test/api/v1/media/ru/seed/audio/a.mp3',
+    );
+
+    setApiLanguage('unknown');
+    expect(getApiLanguage()).toBe('zh');
+    expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog');
+  });
+
+  it('request() uses the language-scoped URL while mediaUrl does not', async () => {
+    const { setApiBaseUrl, setApiLanguage, api, mediaUrl } = await loadApi();
+    setApiBaseUrl('http://api.test');
+    setApiLanguage('ru');
+    const seen: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(JSON.stringify({ token: 't', user: { id: 1 } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as any;
+    try {
+      await api.login({ username: 'demo', password: 'password1234' });
+      await api.mediaManifest();
+      expect(seen[0]).toBe('http://api.test/api/v1/auth/login?language=ru');
+      expect(seen[1]).toBe('http://api.test/api/v1/media-manifest?language=ru');
+      expect(mediaUrl('ru/seed/audio/a.mp3')).toBe(
+        'http://api.test/api/v1/media/ru/seed/audio/a.mp3',
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

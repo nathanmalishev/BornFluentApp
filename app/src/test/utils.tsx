@@ -8,10 +8,22 @@ import { AppProvider } from '../lib/store';
 import { PlayerProvider } from '../lib/audio/PlayerProvider';
 import { AppRoutes } from '../App';
 import { kvSet, clearAllData } from '../lib/db';
-import { setApiBaseUrl, setAuthToken, getAuthToken } from '../lib/api';
+import { setApiBaseUrl, setApiLanguage, setAuthToken, getAuthToken } from '../lib/api';
+import { __resetCatalogForTests } from '../lib/catalog';
 import { __resetMediaStoreForTests } from '../lib/mediaStore';
+import type { LanguageCode } from '../lib/languages';
 import { cleanup } from '@testing-library/react';
-import { testCatalog, testDictionaryFile, testDictionary } from './fixtures';
+import {
+  testCatalog,
+  testDictionaryFile,
+  testDictionary,
+  testRuCatalog,
+  testRuDictionaryFile,
+  testRuForms,
+  testRuStories,
+  testRuDictionary,
+  testRuCommunityStories,
+} from './fixtures';
 
 export interface MockApiHandler {
   (req: { method: string; path: string; query: URLSearchParams; body: any; headers: Record<string, string> }): any | undefined;
@@ -21,6 +33,9 @@ export interface FetchMockOptions {
   api?: MockApiHandler;
   catalog?: any;
   dictionary?: any;
+  ruCatalog?: any;
+  ruDictionary?: any;
+  ruForms?: any;
   signedIn?: boolean;
 }
 
@@ -46,6 +61,10 @@ export function installFetchMock(opts: FetchMockOptions = {}): void {
     }
     if (path === '/content/catalog.json') return json(opts.catalog || testCatalog);
     if (path === '/content/dictionary.json') return json(opts.dictionary || testDictionaryFile);
+    if (path === '/content/ru/catalog.json') return json(opts.ruCatalog || testRuCatalog);
+    if (path === '/content/ru/dictionary.json')
+      return json(opts.ruDictionary || testRuDictionaryFile);
+    if (path === '/content/ru/forms.json') return json(opts.ruForms || testRuForms);
     if (path.startsWith('/api/v1/media/')) {
       return new Response(new Blob(['ID3fake-mp3-bytes'], { type: 'audio/mpeg' }), {
         status: 200,
@@ -97,7 +116,14 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
   };
   let signedIn = opts.signedIn ?? true;
   let upvotes = new Set<number>();
-  return ({ method, path, body }) => {
+  const customRequests: any[] = [];
+  let nextCustomRequestId = 1;
+  const ruFormsByNormalized = new Map(
+    Object.entries(testRuForms.forms).map(([form, id]) => [form, id as number]),
+  );
+  return ({ method, path, body, query }) => {
+    const language = query?.get('language') === 'ru' ? 'ru' : 'zh';
+    const isRu = language === 'ru';
     if (path === '/api/v1/auth/login' && method === 'POST') {
       signedIn = true;
       return { token: 'test-token', user: { ...user, username: body?.username || 'demo' } };
@@ -130,13 +156,19 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       return { revision: 1, applied: 0, serverState: { revision: 1, settings: null, wordProgress: [], categories: [], storyProgress: [], listeningMisses: [], votes: [] } };
     }
     if (path === '/api/v1/community/stories' && method === 'GET') {
-      return { stories: [], liked: [] };
+      return { stories: isRu ? testRuCommunityStories : [], liked: [] };
     }
     if (path === '/api/v1/community/liked' && method === 'GET') {
       return { stories: [] };
     }
     if (path === '/api/v1/community/levels' && method === 'GET') {
-      return { levels: [] };
+      if (!isRu) return { levels: [] };
+      return {
+        levels: [1, 2, 3, 4, 5, 6].map((level) => ({
+          level,
+          count: testRuStories.filter((s) => s.hskLevel === level).length,
+        })),
+      };
     }
     if (/^\/api\/v1\/community\/stories\/\d+\/upvote$/.test(path) && method === 'POST') {
       const id = Number(path.split('/')[5]);
@@ -146,6 +178,17 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       return { upvoted: !has, upvotes_count: has ? 0 : 1 };
     }
     if (path === '/api/v1/custom/options' && method === 'GET') {
+      if (isRu) {
+        return {
+          voices: [
+            { id: 'ru-RU-SvetlanaNeural', label: 'Svetlana · warm female' },
+            { id: 'ru-RU-DariyaNeural', label: 'Dariya · clear female' },
+            { id: 'ru-RU-DmitryNeural', label: 'Dmitry · male' },
+          ],
+          maxStoryTokens: { min: 30, max: 500, default: 90 },
+          creditCostPerToken: 1,
+        };
+      }
       return {
         voices: [
           { id: 'zh-CN-XiaoxiaoNeural', label: 'Xiaoxiao (Female)' },
@@ -156,12 +199,80 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       };
     }
     if (path === '/api/v1/custom/word-list/validate' && method === 'POST') {
-      return { recognized: [], unrecognized: [], hskLevelHint: { suggested: null, words: [] } };
+      if (!isRu) {
+        return { recognized: [], unrecognized: [], hskLevelHint: { suggested: null, words: [] } };
+      }
+      const text = typeof body?.text === 'string' ? body.text : '';
+      const words = text
+        .split(/[,\n;]+/)
+        .flatMap((part) => part.trim().split(/\s+/))
+        .map((word) => word.trim())
+        .filter(Boolean);
+      const recognized: string[] = [];
+      const unrecognized: string[] = [];
+      const details: { word: string; level: number }[] = [];
+      for (const word of words) {
+        const id = ruFormsByNormalized.get(word.toLowerCase().replace(/ё/g, 'е'));
+        const entry = id != null ? testRuDictionary.find((item) => item.id === id) : null;
+        if (entry) {
+          recognized.push(word);
+          details.push({ word, level: entry.hskLevel ?? 1 });
+        } else {
+          unrecognized.push(word);
+        }
+      }
+      const levels = details.map((d) => d.level);
+      return {
+        recognized,
+        unrecognized,
+        hskLevelHint: {
+          suggested: levels.length ? Math.max(...levels) : null,
+          words: details,
+          message: null,
+        },
+      };
+    }
+    if (path === '/api/v1/custom/requests' && method === 'POST') {
+      const request = {
+        id: nextCustomRequestId++,
+        title: body?.title ?? null,
+        kind: body?.kind ?? 'prompt',
+        format: body?.format ?? 'story',
+        prompt: body?.prompt ?? null,
+        hskLevel: Number(body?.hsk_level ?? body?.hskLevel ?? (isRu ? 1 : 3)),
+        maxStoryTokens: Number(body?.max_story_tokens ?? body?.maxStoryTokens ?? 90),
+        creditsCharged: Number(body?.max_story_tokens ?? body?.maxStoryTokens ?? 90),
+        vocabPreference: body?.vocab_preference ?? body?.vocabPreference ?? 'level',
+        voice:
+          body?.voice ??
+          (isRu ? 'ru-RU-SvetlanaNeural' : 'zh-CN-XiaoxiaoNeural'),
+        wordList: Array.isArray(body?.word_list) ? body.word_list : [],
+        status: 'queued',
+        error: null,
+        storyId: null,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+        language,
+      };
+      customRequests.push(request);
+      const { language: _hidden, ...wire } = request;
+      return { request: wire };
     }
     if (path === '/api/v1/custom/requests' && method === 'GET') {
-      return { requests: [], credits: 150 };
+      return {
+        requests: customRequests
+          .filter((request) => request.language === language)
+          .map(({ language: _hidden, ...wire }) => wire),
+        credits: 150,
+      };
     }
     if (path === '/api/v1/listening/misses' && method === 'GET') {
+      if (isRu) {
+        return {
+          missed_counts: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0 },
+          focus_sentence_ids: [],
+        };
+      }
       return { missed_counts: {}, focus_sentence_ids: [] };
     }
     if (path === '/api/v1/listening/grade' && method === 'POST') {
@@ -182,12 +293,19 @@ export interface RenderAppOptions extends FetchMockOptions {
   extraKv?: Record<string, unknown>;
   /** Keep existing IndexedDB data to simulate an app reload. */
   preserveData?: boolean;
+  /** Simulate a fresh install with no persisted study-language choice. */
+  freshInstall?: boolean;
+  /** Persisted study-language preference (defaults to legacy-chosen zh). */
+  language?: LanguageCode;
 }
 
 export async function renderApp(opts: RenderAppOptions = {}) {
   const { route = '/', state = {} } = opts;
+  const preferredLanguage: LanguageCode = opts.language || 'zh';
   cleanup();
   setApiBaseUrl('http://api.test');
+  setApiLanguage(preferredLanguage);
+  __resetCatalogForTests();
   __resetMediaStoreForTests();
   if (!opts.preserveData) {
     await clearAllData().catch(() => undefined);
@@ -199,10 +317,15 @@ export async function renderApp(opts: RenderAppOptions = {}) {
       await kvSet(key, value);
     }
   }
+  const languageFields = {
+    preferredLanguage,
+    languageChosen: opts.freshInstall ? false : true,
+  };
   if (opts.signedIn) {
     setAuthToken('test-token');
     const persisted = {
       schemaVersion: 1,
+      ...languageFields,
       sessionToken: 'test-token',
       user: {
         id: 1,
@@ -220,9 +343,12 @@ export async function renderApp(opts: RenderAppOptions = {}) {
       ...state,
     };
     await kvSet('app-state-v1', persisted);
+  } else if (opts.freshInstall) {
+    if (!opts.preserveData) await kvSet('app-state-v1', undefined);
   } else if (Object.keys(state).length > 0) {
     const persisted = {
       schemaVersion: 1,
+      ...languageFields,
       sessionToken: null,
       user: null,
       settings: {},
@@ -234,8 +360,23 @@ export async function renderApp(opts: RenderAppOptions = {}) {
       ...state,
     };
     await kvSet('app-state-v1', persisted);
-  } else {
-    await kvSet('app-state-v1', undefined);
+  } else if (!opts.preserveData) {
+    await kvSet('app-state-v1', {
+      schemaVersion: 2,
+      ...languageFields,
+      sessionToken: null,
+      user: null,
+      settings: {},
+      wordProgress: {},
+      storyProgress: {},
+      categories: [],
+      listeningMisses: {},
+      customDictionaryEntries: [],
+      offline: {
+        autoCacheStories: true,
+        vocabDownload: { status: 'idle', downloaded: 0, total: 0, failed: 0, updatedAt: null },
+      },
+    });
   }
   installFetchMock({ ...opts, api: opts.api || defaultApiMock({ signedIn: opts.signedIn }) });
   const utils = render(
@@ -262,4 +403,14 @@ export async function renderApp(opts: RenderAppOptions = {}) {
   return utils;
 }
 
-export { testCatalog, testDictionaryFile, testDictionary, screen, waitFor };
+export {
+  testCatalog,
+  testDictionaryFile,
+  testDictionary,
+  testRuCatalog,
+  testRuDictionaryFile,
+  testRuStories,
+  testRuDictionary,
+  screen,
+  waitFor,
+};

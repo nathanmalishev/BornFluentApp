@@ -1,0 +1,87 @@
+{
+  "threshold": 0.3,
+  "generatedAt": "2026-12-29T21:28:58.836Z",
+  "passed": 13,
+  "failed": 0,
+  "results": [
+    {
+      "reference": "01-onboarding-welcome.png",
+      "target": "19-welcome-ru.png",
+      "ratio": 0.09341657552558026,
+      "ok": true
+    },
+    {
+      "reference": "02-library-ru-anon.png",
+      "target": "20-library-ru-anon.png",
+      "ratio": 0.13064163324826833,
+      "ok": true
+    },
+    {
+      "reference": "10-library-ru-logged-in.png",
+      "target": "21-library-ru.png",
+      "ratio": 0.28063555717584154,
+      "ok": true
+    },
+    {
+      "reference": "04-reader-ru.png",
+      "target": "23-reader-ru-coverless.png",
+      "ratio": 0.05649835946044477,
+      "ok": true
+    },
+    {
+      "reference": "16-settings-ru.png",
+      "target": "31-settings-ru.png",
+      "ratio": 0.11109794628751975,
+      "ok": true
+    },
+    {
+      "reference": "11-vocab-ru.png",
+      "target": "26-vocab-ru.png",
+      "ratio": 0.13612832664965366,
+      "ok": true
+    },
+    {
+      "reference": "13-flashcards-ru.png",
+      "target": "28-flashcards-ru.png",
+      "ratio": 0.06478612225057723,
+      "ok": true
+    },
+    {
+      "reference": "19-custom-ru-step1.png",
+      "target": "32-custom-ru-step1.png",
+      "ratio": 0.13252217766435775,
+      "ok": true
+    },
+    {
+      "reference": "25-community-ru.png",
+      "target": "36-community-ru.png",
+      "ratio": 0.17002673471867785,
+      "ok": true
+    },
+    {
+      "reference": "27-car-mode-ru-select.png",
+      "target": "37-car-mode-ru-select.png",
+      "ratio": 0.0622098675416211,
+      "ok": true
+    },
+    {
+      "reference": "29-account-ru.png",
+      "target": "38-account-ru.png",
+      "ratio": 0.07537975452667396,
+      "ok": true
+    },
+    {
+      "reference": "30-categories-ru.png",
+      "target": "39-categories-ru.png",
+      "ratio": 0.13445740673228826,
+      "ok": true
+    },
+    {
+      "reference": "35-attribution.png",
+      "target": "40-attribution.png",
+      "ratio": 0.13183861951634462,
+      "ok": true
+    }
+  ],
+  "intentionalDeviations": "screenshots/ru-intentional-deviations.json"
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { languageConfig, languagePath, levelLabel } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
@@ -62,10 +63,10 @@ export function LibraryPage() {
     refreshFromServer,
     streak,
     goalProgress,
-    activitySummary,
-  } = useApp();
+    activitySummary, language } = useApp();
+  const config = languageConfig(language);
   const [searchParams, setSearchParams] = useSearchParams();
-  const dailyChallenge = useDailyChallengeRecord(user?.id);
+  const dailyChallenge = useDailyChallengeRecord(user?.id, undefined, language);
 
   const [communityEntries, setCommunityEntries] = useState<CommunityStory[]>([]);
   const [communityLevels, setCommunityLevels] = useState<number[]>([]);
@@ -164,7 +165,7 @@ export function LibraryPage() {
   // ---- URL state ---------------------------------------------------------
   const q = normalizeQuery(searchParams.get('q'));
   const category = parseCategory(searchParams.get('category'), signedIn);
-  const level = parseLevel(searchParams.get('level'));
+  const level = parseLevel(searchParams.get('level'), language);
   const requestedPage = parsePage(searchParams.get('page'));
 
   const urlStateRef = useRef<LibraryState>({ q, level, category, page: requestedPage });
@@ -259,8 +260,8 @@ export function LibraryPage() {
   );
 
   const newShelf = useMemo(
-    () => newShelfData(officialCards, targetLevel),
-    [officialCards, targetLevel],
+    () => newShelfData(officialCards, targetLevel, language),
+    [officialCards, targetLevel, language],
   );
 
   const communityShelfCards = useMemo(
@@ -377,13 +378,13 @@ export function LibraryPage() {
   };
 
   const filterHsk = (value: string | number | null) => {
-    updateParams({ level: parseLevel(value), page: 1 });
+    updateParams({ level: parseLevel(value, language), page: 1 });
   };
 
   const selectNewShelf = () => {
     updateParams({
       q: '',
-      level: parseLevel(newShelf.shelfLevel ?? 'all'),
+      level: parseLevel(newShelf.shelfLevel ?? 'all', language),
       category: 'official',
       page: 1,
     });
@@ -409,14 +410,14 @@ export function LibraryPage() {
               <Brand id="library-brand" size="sm" />
               <span className="h-3.5 w-px shrink-0 bg-base-content/20"></span>
               <p className="truncate text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-primary">
-                读故事
+                {language === 'ru' ? 'Stories' : '读故事'}
               </p>
             </div>
 
             {signedIn ? (
               <Link
                 id="library-account-link"
-                to="/account"
+                to={languagePath(language, '/account')}
                 aria-label="Account"
                 className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/60 text-primary transition-colors hover:bg-base-300"
               >
@@ -425,7 +426,7 @@ export function LibraryPage() {
             ) : (
               <Link
                 id="library-sign-in"
-                to="/users/log-in"
+                to={languagePath(language, '/users/log-in')}
                 className="flex min-h-11 shrink-0 items-center rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-content shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-95"
               >
                 Sign in
@@ -436,13 +437,20 @@ export function LibraryPage() {
           <div className="flex flex-col gap-1">
             <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">
               {signedIn ? (
-                <span id="library-greeting">你好，{user?.username}</span>
+                <span id="library-greeting">
+                  {config.ui.greeting}
+                  {config.ui.greetingSeparator}
+                  {user?.username}
+                </span>
               ) : (
-                <span id="library-greeting">你好，reader</span>
+                <span id="library-greeting">
+                  {config.ui.greeting}
+                  {config.ui.greetingSeparator}reader
+                </span>
               )}
             </h1>
             <p className="text-sm text-base-content/60">
-              Pick up where you left off, or find your next Mandarin story.
+              Pick up where you left off, or find your next {config.ui.targetLanguageName} story.
             </p>
           </div>
         </header>
@@ -469,7 +477,7 @@ export function LibraryPage() {
             >
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                 <Link
-                  to={`/stories/${continueHero.id}`}
+                  to={languagePath(language, `/stories/${continueHero.id}`)}
                   state={{ story: continueHero.story }}
                   onClick={() => storeExternalStory(continueHero.story)}
                   id={`continue-hero-link-${continueHero.id}`}
@@ -495,7 +503,7 @@ export function LibraryPage() {
                 <div className="min-w-0 flex-1 space-y-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-full bg-base-100/75 px-2 py-0.5 text-[0.65rem] font-semibold text-base-content/65">
-                      HSK {continueHero.hskLevel}
+                      {levelLabel(language, continueHero.hskLevel)}
                     </span>
                     {continueHero.source !== 'official' && (
                       <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[0.65rem] font-semibold text-primary">
@@ -546,7 +554,7 @@ export function LibraryPage() {
                   </div>
 
                   <Link
-                    to={`/stories/${continueHero.id}`}
+                    to={languagePath(language, `/stories/${continueHero.id}`)}
                     state={{ story: continueHero.story }}
                     onClick={() => storeExternalStory(continueHero.story)}
                     id={`continue-hero-resume-${continueHero.id}`}
@@ -599,7 +607,7 @@ export function LibraryPage() {
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">Library</span>
                 <span className="mt-0.5 block text-xs text-base-content/55">
-                  HSK 1–9 graded stories
+                  {language === 'ru' ? 'CEFR A1–C2' : 'HSK 1–9'} graded stories
                 </span>
               </span>
               <span className="mt-auto block text-xs font-semibold tabular-nums text-base-content/65">
@@ -654,24 +662,24 @@ export function LibraryPage() {
         </section>
 
         <div id="library-actions" className="flex flex-wrap gap-2">
-          <Link id="library-community-link" to="/community" className={LIBRARY_ACTION_CLASS}>
+          <Link id="library-community-link" to={languagePath(language, '/community')} className={LIBRARY_ACTION_CLASS}>
             <Icon name="hero-users" className="size-4 shrink-0 text-primary" />
             Community
           </Link>
           {signedIn && (
-            <Link id="library-custom-link" to="/custom" className={LIBRARY_ACTION_CLASS}>
+            <Link id="library-custom-link" to={languagePath(language, '/custom')} className={LIBRARY_ACTION_CLASS}>
               <Icon name="hero-sparkles" className="size-4 shrink-0 text-primary" />
               Create story
             </Link>
           )}
-          <Link id="library-car-mode-link" to="/car-mode" className={LIBRARY_ACTION_CLASS}>
+          <Link id="library-car-mode-link" to={languagePath(language, '/car-mode')} className={LIBRARY_ACTION_CLASS}>
             <Icon name="hero-truck" className="size-4 shrink-0 text-primary" />
             Car mode
           </Link>
-          {signedIn && (
+          {signedIn && config.features.toneGuesser && (
             <Link
               id="library-tone-guess-link"
-              to="/vocab/tone-guess"
+              to={languagePath(language, '/vocab/tone-guess')}
               className={LIBRARY_ACTION_CLASS}
             >
               <Icon name="hero-speaker-wave" className="size-4 shrink-0 text-primary" />
@@ -681,17 +689,17 @@ export function LibraryPage() {
           {signedIn && (
             <Link
               id="library-cloze-link"
-              to="/vocab/cloze"
+              to={languagePath(language, '/vocab/cloze')}
               className={LIBRARY_ACTION_CLASS}
             >
               <Icon name="hero-document-text" className="size-4 shrink-0 text-primary" />
               Cloze
             </Link>
           )}
-          {signedIn && (
+          {signedIn && config.features.listeningGame && (
             <Link
               id="library-listening-game-link"
-              to="/vocab/listen"
+              to={languagePath(language, '/vocab/listen')}
               className={LIBRARY_ACTION_CLASS}
             >
               <Icon name="hero-language" className="size-4 shrink-0 text-primary" />
@@ -748,7 +756,7 @@ export function LibraryPage() {
               </div>
               <Link
                 id="library-community-shelf-see-all"
-                to="/community"
+                to={languagePath(language, '/community')}
                 className="shrink-0 text-xs font-semibold text-primary transition-colors hover:text-primary/80"
               >
                 Explore →
@@ -801,7 +809,7 @@ export function LibraryPage() {
               name="q"
               value={searchInput}
               onChange={(event) => onSearchChange(event.target.value)}
-              placeholder="Search English, pinyin, or Chinese characters…"
+              placeholder={config.ui.searchPlaceholder}
               autoComplete="off"
               aria-label="Search stories by word"
               className="input min-h-12 w-full rounded-2xl border-base-300/70 bg-base-100/70 pl-10 pr-10 text-sm shadow-sm transition-shadow focus:border-primary focus:shadow-md"
@@ -825,10 +833,7 @@ export function LibraryPage() {
               className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-0.5 text-[0.7rem] leading-relaxed text-base-content/45"
             >
               <Icon name="hero-sparkles" className="size-3.5 shrink-0 text-primary/60" />
-              <span>
-                Find stories by meaning, pinyin, or characters — ranked by how often the word
-                appears.
-              </span>
+              <span>{config.ui.searchHint}</span>
             </p>
           )}
 
@@ -903,7 +908,7 @@ export function LibraryPage() {
 
           <nav
             id="hsk-filters"
-            aria-label="Filter by HSK level"
+            aria-label={language === 'ru' ? 'Filter by level' : 'Filter by HSK level'}
             className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <button
@@ -925,7 +930,7 @@ export function LibraryPage() {
                 className={filterPillClass(level === hskLevel)}
               >
                 <span className={`size-2 rounded-full ${levelDotClass(hskLevel)}`}></span>{' '}
-                HSK {hskLevel}
+                {levelLabel(language, hskLevel)}
               </button>
             ))}
           </nav>
@@ -949,7 +954,7 @@ export function LibraryPage() {
             <div className="flex justify-center pt-1">
               <Link
                 id="library-load-more"
-                to={browsePath(q, level, category, page + 1)}
+                to={languagePath(language, browsePath(q, level, category, page + 1))}
                 replace
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-base-300/70 bg-base-200/60 px-5 py-2.5 text-sm font-semibold text-base-content/75 transition-all duration-150 hover:border-primary/35 hover:bg-base-200 hover:text-base-content active:scale-95"
               >
@@ -970,8 +975,12 @@ export function LibraryPage() {
               </p>
               <p className="mt-1 text-xs leading-relaxed text-base-content/50">
                 {filtering
-                  ? 'Try another HSK level, category, or search term.'
-                  : 'Published stories graded by HSK level will appear here.'}
+                  ? language === 'ru'
+                    ? 'Try another level, category, or search term.'
+                    : 'Try another HSK level, category, or search term.'
+                  : language === 'ru'
+                    ? 'Published stories graded by level will appear here.'
+                    : 'Published stories graded by HSK level will appear here.'}
               </p>
               {filtering && (
                 <button
@@ -997,7 +1006,7 @@ export function LibraryPage() {
             />
             <Link
               id="library-daily-challenge-link"
-              to="/vocab/daily"
+              to={languagePath(language, '/vocab/daily')}
               data-completed={dailyChallenge.completed ? 'true' : 'false'}
               className="flex items-center justify-between gap-3 rounded-3xl border border-primary/25 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/45 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >

@@ -19,6 +19,13 @@ import {
   type Rating,
 } from "./srs";
 import type { DictionaryEntry, WordProgress } from "./types";
+import {
+  levelLabel as languageLabel,
+  maxLevel,
+  minLevel,
+  parseLevel as parseLanguageLevel,
+  type LanguageCode,
+} from "./languages";
 
 export type FlashcardMode = "read" | "listen" | "both";
 export type CategoryScope = "all" | "uncategorized" | number;
@@ -84,31 +91,31 @@ const RATING_CLASSES: Record<Rating, string> = {
   easy: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300",
 };
 
-const MODE_OPTIONS: Array<{
-  key: FlashcardMode;
-  label: string;
-  icon: string;
-  description: string;
-}> = [
-  {
-    key: "read",
-    label: "Read",
-    icon: "hero-book-open",
-    description: "Show the Mandarin characters",
-  },
-  {
-    key: "listen",
-    label: "Listen",
-    icon: "hero-speaker-wave",
-    description: "Play the audio and hide the characters until reveal",
-  },
-  {
-    key: "both",
-    label: "Both",
-    icon: "hero-sparkles",
-    description: "Show the characters and play the audio",
-  },
-];
+function modeOptionList(language: LanguageCode = "zh") {
+  const target = language === "ru" ? "Russian" : "Mandarin";
+  return [
+    {
+      key: "read" as FlashcardMode,
+      label: "Read",
+      icon: "hero-book-open",
+      description: `Show the ${target} characters`,
+    },
+    {
+      key: "listen" as FlashcardMode,
+      label: "Listen",
+      icon: "hero-speaker-wave",
+      description: "Play the audio and hide the characters until reveal",
+    },
+    {
+      key: "both" as FlashcardMode,
+      label: "Both",
+      icon: "hero-sparkles",
+      description: "Show the characters and play the audio",
+    },
+  ];
+}
+
+const MODE_OPTIONS = modeOptionList("zh");
 
 export function ratingOptions(): Array<{
   key: Rating;
@@ -126,8 +133,8 @@ export function ratingLabel(rating: Rating | string): string {
   return RATING_LABELS[rating as Rating] ?? "Good";
 }
 
-export function modeOptions(): typeof MODE_OPTIONS {
-  return MODE_OPTIONS.map((option) => ({ ...option }));
+export function modeOptions(language: LanguageCode = "zh"): typeof MODE_OPTIONS {
+  return modeOptionList(language).map((option) => ({ ...option }));
 }
 
 export function normalizeMode(mode: unknown): FlashcardMode {
@@ -278,18 +285,21 @@ function stableHash32(seed: number, entryId: number): number {
 // Filters, counts, normalisation
 // ---------------------------------------------------------------------------
 
-export function normalizeLevel(value: unknown): number | null {
-  if (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= 9
-  ) {
-    return value;
+export function normalizeLevel(
+  value: unknown,
+  language: LanguageCode = "zh",
+): number | null {
+  if (typeof value === "number") {
+    return Number.isInteger(value) &&
+      value >= minLevel(language) &&
+      value <= maxLevel(language)
+      ? value
+      : null;
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (/^[1-9]$/.test(trimmed)) return Number(trimmed);
+    if (/^\d+$/.test(trimmed)) return parseLanguageLevel(language, trimmed);
+    if (language === "ru") return parseLanguageLevel(language, trimmed);
   }
   return null;
 }
@@ -415,7 +425,10 @@ export function emptyStateTitle(
   label: string | null,
   level: number | null | undefined,
   reviewAll = false,
+  language: LanguageCode = "zh",
 ): string {
+  const levelName = (value: number) =>
+    language === "ru" ? languageLabel(language, value) : `HSK ${value}`;
   if (reviewAll) {
     if (
       typeof level === "number" &&
@@ -423,10 +436,10 @@ export function emptyStateTitle(
       category !== "all" &&
       typeof label === "string"
     ) {
-      return `No HSK ${level} words in ${label}`;
+      return `No ${levelName(level)} words in ${label}`;
     }
     if (typeof level === "number" && Number.isInteger(level)) {
-      return `No HSK ${level} words`;
+      return `No ${levelName(level)} words`;
     }
     if (category !== "all" && typeof label === "string") {
       return `No words in ${label}`;
@@ -439,10 +452,10 @@ export function emptyStateTitle(
     category !== "all" &&
     typeof label === "string"
   ) {
-    return `No HSK ${level} words due in ${label}`;
+    return `No ${levelName(level)} words due in ${label}`;
   }
   if (typeof level === "number" && Number.isInteger(level)) {
-    return `No HSK ${level} words due`;
+    return `No ${levelName(level)} words due`;
   }
   if (category !== "all" && typeof label === "string") {
     return `No words due in ${label}`;
@@ -453,12 +466,15 @@ export function emptyStateTitle(
 export function levelOptions(
   levelCounts: LevelCounts,
   selectedLevel: number | null,
+  language: LanguageCode = "zh",
 ): number[] {
   const levels = Object.keys(levelCounts.levels ?? {})
     .map((key) => Number(key))
     .filter(
       (level) =>
-        Number.isInteger(level) && level >= 1 && level <= 9,
+        Number.isInteger(level) &&
+        level >= minLevel(language) &&
+        level <= maxLevel(language),
     );
   if (selectedLevel !== null && selectedLevel !== undefined) {
     if (!levels.includes(selectedLevel)) levels.push(selectedLevel);
@@ -869,6 +885,7 @@ export interface BuildFlashcardSessionOptions {
   hasUncategorized?: boolean;
   defaultMode?: FlashcardMode;
   randomSeed?: number;
+  language?: LanguageCode;
 }
 
 /**
@@ -891,7 +908,8 @@ export function buildFlashcardSession(
   const selectedCategory =
     categories.find((item) => String(item.id) === category) ?? null;
   const label = categoryLabel(category, selectedCategory);
-  const selectedLevel = normalizeLevel(params.level);
+  const language = opts.language ?? "zh";
+  const selectedLevel = normalizeLevel(params.level, language);
   const categoryCounts = dueCategoryCounts(progressRows, {
     now,
     hskLevel: selectedLevel,
@@ -902,7 +920,7 @@ export function buildFlashcardSession(
     category: scope,
     includeNotDue: reviewAll,
   });
-  const levels = levelOptions(levelCounts, selectedLevel);
+  const levels = levelOptions(levelCounts, selectedLevel, language);
 
   const ratings = parseRatingCounts(params);
   const completedTotal =

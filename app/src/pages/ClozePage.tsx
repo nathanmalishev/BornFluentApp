@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { languageConfig, languagePath, levelLabel } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -10,6 +11,7 @@ import type { DictionaryIndex } from '../lib/catalog';
 import type { DictionaryEntry } from '../lib/types';
 import {
   CLOZE_LEVELS,
+  clozeLevels,
   DEFAULT_CLOZE_LIMIT,
   buildClozeRounds,
   buildClozeSessionParams,
@@ -101,8 +103,9 @@ function sentenceParts(
   dictionary: DictionaryIndex,
   script: 'simplified' | 'traditional',
   blankDisplay: string,
+  language: 'zh' | 'ru' = 'zh',
 ): SegmentParts {
-  const display = sentenceDisplay(round.sentence, dictionary, script);
+  const display = sentenceDisplay(round.sentence, dictionary, script, language);
   const chars = Array.from(display);
   const blank = round.blank;
   let range: { start: number; end: number } | null = null;
@@ -128,11 +131,11 @@ function sentenceParts(
 }
 
 export function ClozePage() {
-  const { catalog, dictionary, settings, wordProgress, recordActivity } = useApp();
+  const { catalog, dictionary, settings, wordProgress, recordActivity, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
-  const parsed = useMemo(() => parseClozeParams(params), [params]);
+  const parsed = useMemo(() => parseClozeParams(params, language), [params, language]);
   const session = parsed.kind === 'session' ? parsed : null;
 
   const [setupLevel, setSetupLevel] = useState(1);
@@ -157,8 +160,9 @@ export function ClozePage() {
       source: session.source,
       savedEntryIds,
       limit: DEFAULT_CLOZE_LIMIT,
+      language,
     });
-  }, [session?.level, session?.seed, session?.source, savedEntryIds, catalog.stories, dictionary.entries]);
+  }, [session?.level, session?.seed, session?.source, savedEntryIds, catalog.stories, dictionary.entries, language]);
 
   const total = rounds.length;
   const questionIndex = session ? Math.min(session.q, total) : 0;
@@ -307,7 +311,7 @@ export function ClozePage() {
         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-base-content/70">
           <Icon name="hero-adjustments-horizontal" className="size-3.5 shrink-0 text-primary" />
           <span id="cloze-selection-label" className="truncate">
-            {session ? `HSK ${session.level} · ${clozeSourceLabel(session.source)}` : ''}
+            {session ? `${levelLabel(language, session.level)} · ${clozeSourceLabel(session.source)}` : ''}
           </span>
         </span>
         <button
@@ -346,7 +350,7 @@ export function ClozePage() {
     </>
   );
 
-  const script = settings.script;
+  const script = language === 'ru' ? 'simplified' : settings.script;
   const selectedEntry =
     current && evaluation.currentAnswer !== null
       ? current.blank.options.find((option) => option.id === evaluation.currentAnswer) ?? null
@@ -356,7 +360,8 @@ export function ClozePage() {
         current,
         dictionary,
         script,
-        selectedEntry ? entryDisplay(selectedEntry, script) : '＿＿',
+        selectedEntry ? entryDisplay(selectedEntry, script, language) : '＿＿',
+        language,
       )
     : null;
 
@@ -371,7 +376,7 @@ export function ClozePage() {
           </div>
           <Link
             id="cloze-back-link"
-            to="/vocab"
+            to={languagePath(language, '/vocab')}
             aria-label="Back to vocabulary"
             className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -389,8 +394,9 @@ export function ClozePage() {
                 <div className="min-w-0">
                   <h2 className="text-base font-semibold tracking-tight">Fill in the missing word</h2>
                   <p className="mt-0.5 text-sm leading-relaxed text-base-content/65">
-                    Practice reading comprehension with sentences from HSK stories or your own saved
-                    words. Works offline.
+                    Practice reading comprehension with sentences from{' '}
+                    {language === 'ru' ? 'Russian' : 'HSK'} stories or your own saved words. Works
+                    offline.
                   </p>
                 </div>
               </div>
@@ -398,10 +404,10 @@ export function ClozePage() {
 
             <section id="cloze-levels" className="space-y-2">
               <h2 className="px-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/55">
-                HSK level
+                {language === 'ru' ? 'CEFR level' : 'HSK level'}
               </h2>
               <div className="grid grid-cols-3 gap-2">
-                {CLOZE_LEVELS.map((level) => (
+                {clozeLevels(language).map((level) => (
                   <button
                     key={level}
                     id={`cloze-level-${level}`}
@@ -414,7 +420,9 @@ export function ClozePage() {
                         : 'flex min-h-20 flex-col items-center justify-center gap-0.5 rounded-2xl border border-base-300/70 bg-base-200/50 px-3 py-3 text-center shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:bg-base-200 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
                     }
                   >
-                    <span className="text-lg font-semibold tracking-tight">{`HSK ${level}`}</span>
+                    <span className="text-lg font-semibold tracking-tight">
+                      {levelLabel(language, level)}
+                    </span>
                     <span className="text-[0.65rem] font-medium uppercase tracking-wider text-base-content/50">
                       Sentences
                     </span>
@@ -440,7 +448,9 @@ export function ClozePage() {
                   }
                 >
                   <span className="text-sm font-semibold tracking-tight">Stories</span>
-                  <span className="text-xs text-base-content/60">Sentences from HSK stories</span>
+                  <span className="text-xs text-base-content/60">
+                    Sentences from {language === 'ru' ? 'Russian' : 'HSK'} stories
+                  </span>
                 </button>
                 <button
                   id="cloze-source-my"
@@ -484,8 +494,8 @@ export function ClozePage() {
             <h2 className="mt-4 text-lg font-semibold">No cloze sentences yet</h2>
             <p className="mt-1 text-sm text-base-content/65">
               {session?.source === 'my'
-                ? `No saved words appear in HSK ${session?.level} story sentences. Try another level or save more words while reading.`
-                : `No story sentences with dictionary words are available for HSK ${session?.level}.`}
+                ? `No saved words appear in ${levelLabel(language, session.level)} story sentences. Try another level or save more words while reading.`
+                : `No story sentences with dictionary words are available for ${levelLabel(language, session.level)}.`}
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
               <button
@@ -499,7 +509,7 @@ export function ClozePage() {
               </button>
               <Link
                 id="cloze-empty-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />
@@ -563,7 +573,7 @@ export function ClozePage() {
               </button>
               <Link
                 id="cloze-summary-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />
@@ -597,7 +607,7 @@ export function ClozePage() {
                   >
                     {evaluation.answered
                       ? selectedEntry
-                        ? entryDisplay(selectedEntry, script)
+                        ? entryDisplay(selectedEntry, script, language)
                         : parts.blank
                       : '＿＿'}
                   </span>
@@ -627,7 +637,7 @@ export function ClozePage() {
 
               <div id="cloze-options" className="grid grid-cols-2 gap-3">
                 {current.blank.options.map((option) => {
-                  const display = entryDisplay(option, script);
+                  const display = entryDisplay(option, script, language);
                   return (
                     <button
                       key={option.id}
@@ -686,7 +696,7 @@ export function ClozePage() {
                       </p>
                       <p id="cloze-answer-word" className="mt-0.5 text-sm leading-relaxed text-base-content/75">
                         <span className="font-cjk font-semibold">
-                          {entryDisplay(current.blank.entry, script)}
+                          {entryDisplay(current.blank.entry, script, language)}
                         </span>{' '}
                         <span className="font-semibold text-primary">
                           {current.blank.entry.pinyin}

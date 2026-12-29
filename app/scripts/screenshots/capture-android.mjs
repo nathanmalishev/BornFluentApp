@@ -116,18 +116,29 @@ async function main() {
 
   const routeUrl = (route) => `bornfluent://open?path=${encodeURIComponent(route)}`;
 
-  await launchWithUrl(`bornfluent://screenshot?action=logout&then=${encodeURIComponent('/')}`, 5500);
+  await launchWithUrl(`bornfluent://screenshot?action=setLanguage&language=zh&then=${encodeURIComponent('/')}`, 5500);
   await waitForRendered(path.join(outDir, '01-library-signed-out.png'));
   console.log('[android] 01-library-signed-out');
 
   for (const screen of SCREENS.filter((s) => !s.auth && s.name !== '01-library-signed-out')) {
-    await launchWithUrl(routeUrl(screen.route), 5200);
+    if (screen.freshInstall) {
+      await launchWithUrl(
+        `bornfluent://screenshot?action=resetLanguage&then=${encodeURIComponent(screen.route)}`,
+        5200,
+      );
+    } else {
+      await launchWithUrl(
+        `bornfluent://screenshot?action=setLanguage&language=${screen.language || 'zh'}&then=${encodeURIComponent(screen.route)}`,
+        5200,
+      );
+    }
     await waitForRendered(path.join(outDir, `${screen.name}.png`), 14000);
     console.log(`[android] ${screen.name}`);
   }
 
   for (const screen of SCREENS.filter((s) => s.auth)) {
     if (screen.name === '04-library') {
+      await launchWithUrl(`bornfluent://screenshot?action=setLanguage&language=zh&then=${encodeURIComponent('/')}`, 3000);
       await launchWithUrl(`bornfluent://screenshot?action=login&then=${encodeURIComponent('/')}`, 7500);
     } else {
       await launchWithUrl(routeUrl(screen.route), screen.route.startsWith('/community') || screen.route.startsWith('/custom') ? 1600 : 1200);

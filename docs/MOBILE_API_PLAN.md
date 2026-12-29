@@ -59,6 +59,18 @@ creditsCharged, vocabPreference, voice, wordList, status, error, storyId, create
 
 ---
 
+### Study language parameter (`language=zh|ru`)
+
+All `/api/v1` endpoints accept an optional `language` query parameter. Missing or empty means Chinese (`zh`, default, byte-compatible). Supported aliases: `zh`, `zh-cn`, `chinese`, `mandarin`, `ru`, `ru-ru`, `russian` (trimmed, case-insensitive). An unknown or duplicated value returns `422 validation_error` with `fields.language` (`["is not a supported language"]` / `["is invalid"]`). `/api/v1/media/*key` ignores the parameter — the key prefix (`seed/...` vs `ru/seed/...`) selects the namespace.
+
+- **Catalog / dictionary:** `?language=ru` returns the bundled Russian catalog (23 stories, integer levels 1..6 = CEFR A1..C2, `language: "ru"`) and dictionary (317 entries, stress-marked `pinyin`, `audioKey` under `ru/seed/audio/words/...`). Existing field names (`titleZh`, `zhText`, `pinyin`, `hskLevel`) carry Russian values.
+- **Media manifest:** `?language=ru` lists `ru/seed/...` keys (992 files); `zh` lists `seed/...`. Media file URLs remain key-based with no language query.
+- **Levels:** Chinese uses `hskLevel` 1..9 (`HSK n`); Russian uses 1..6 (`A1`..`C2`). `GET /listening/misses` returns `missed_counts` keys `"1".."6"` for `ru` (1..9 for `zh`); `GET /community/levels` returns levels 1..6 for `ru`.
+- **Community / custom:** stories, liked items and custom requests are filtered by the request language. `GET /custom/options` returns Russian voices (`ru-RU-SvetlanaNeural`, `ru-RU-DariyaNeural`, `ru-RU-DmitryNeural`); Russian word-list validation recognizes Cyrillic/hyphenated forms and levels 1..6; custom requests validate `hsk_level` 1..6 and default to Svetlana.
+- **Listening / practice:** grading resolves sentence IDs in the current language namespace. `GET /practice/config` returns `{enabled:false}` for Russian; `POST /practice/assess` returns `503 assessment_unavailable` after validation.
+- **Sync:** `GET/POST /sync` filters `wordProgress`, `storyProgress` and `listeningMisses` by language. `revision`, `settings`, `categories` and `votes` are global per user. Listening clear tombstones/watermarks are per language. `settings` remains the same 13-key wire object (no `defaultLanguage`); Russian reuses `pinyinMode` for stress-mark mode.
+- **Local mock:** `api-mock` implements all of the above for local dev/tests (`api-mock/test/russian.test.mjs`).
+
 ## 2. Authentication
 
 | Method | Path | Auth | Request | Response |

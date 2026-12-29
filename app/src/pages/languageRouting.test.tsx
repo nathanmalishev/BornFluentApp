@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import { fireEvent } from '@testing-library/react';
+import { defaultApiMock, renderApp, screen, waitFor } from '../test/utils';
+import { kvGet } from '../lib/db';
+import { loadPersisted } from '../lib/store';
+import { languageFromPath, languagePath } from '../lib/languages';
+import type { Catalog } from '../lib/types';
+
+const byId = (id: string) => document.getElementById(id);
+
+const ruDictionary = {
+  schemaVersion: 1,
+  entries: [
+    {
+      id: 1,
+      simplified: 'я',
+      traditional: null,
+      pinyin: 'я́',
+      definitions: ['I'],
+      hskLevel: 1,
+      pos: 'pronoun',
+      frequencyRank: 1,
+      audioKey: null,
+    },
+    {
+      id: 2,
+      simplified: 'дом',
+      traditional: null,
+      pinyin: 'до́м',
+      definitions: ['house', 'home'],
+      hskLevel: 1,
+      pos: 'noun',
+      frequencyRank: 2,
+      audioKey: null,
+    },
+  ],
+};
+
+const ruCatalog: Catalog = {
+  schemaVersion: 1,
+  generatedAt: null,
+  stories: [
+    {
+      id: 1,
+      slug: 'ru1-1',
+      titleZh: 'Мой день',
+      titleEn: 'My Day',
+      description: 'A Russian story.',
+      hskLevel: 1,
+      source: 'seed',
+      status: 'published',
+      publishedAt: null,
+      cast: null,
+      coverKey: null,
+      coverUrl: null,
+      chapters: [
+        {
+          id: 101,
+          position: 0,
+          titleZh: 'Часть 1',
+          titleEn: 'Chapter 1',
+          audioKey: null,
+          audioDurationMs: null,
+          sentences: [
+            {
+              id: 101001,
+              position: 0,
+              zhText: 'Это мой дом.',
+              pinyin: 'Э́то мой дом.',
+              enText: 'This is my house.',
+              speaker: 'narrator',
+              audioKey: null,
+              englishAudioKey: null,
+              audioStartMs: 0,
+              audioEndMs: 0,
+              tokens: [],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+async function renderWithRu(route: string, opts: Record<string, any> = {}) {
+  return renderApp({
+    route,
+    signedIn: true,
+    ruCatalog,
+    ruDictionary,
+    api: defaultApiMock({ signedIn: true }),
+    ...opts,
+  });
+}
+
+describe('onboarding and language routing', () => {
+  it('shows /welcome on a fresh install with no nav or footer', async () => {
+    await renderApp({ route: '/', freshInstall: true });
+    expect(byId('welcome-page')).toBeInTheDocument();
+    expect(byId('welcome-brand')).toBeInTheDocument();
+    expect(byId('welcome-language-form')).toBeInTheDocument();
+    expect(byId('welcome-language-zh')).toHaveTextContent('中文');
+    expect(byId('welcome-language-zh')).toHaveTextContent('CHINESE');
+    expect(byId('welcome-language-zh')).toHaveTextContent(
+      'HSK 1–9 · Pinyin, tones, tone guesser, numbers',
+    );
+    expect(byId('welcome-language-ru')).toHaveTextContent('Русский');
+    expect(byId('welcome-language-ru')).toHaveTextContent('RUSSIAN');
+    expect(byId('welcome-language-ru')).toHaveTextContent(
+      'CEFR A1–C2 · Stress marks, Russian audio',
+    );
+    expect(screen.getByText('Which language do you want to study?')).toBeInTheDocument();
+    expect(byId('bottom-nav')).toBeNull();
+    expect(byId('site-footer')).toBeNull();
+  });
+
+  it('persists the chosen language and navigates to its home', async () => {
+    await renderApp({ route: '/', freshInstall: true, ruCatalog, ruDictionary });
+    fireEvent.click(byId('welcome-language-ru')!);
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/ru/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Russian graded reader');
+    const saved: any = await kvGet('app-state-v1');
+    expect(saved.preferredLanguage).toBe('ru');
+    expect(saved.languageChosen).toBe(true);
+    expect(saved.schemaVersion).toBe(3);
+    expect(saved.languages.ru).toBeTruthy();
+  });
+
+  it('remembers the language across reloads', async () => {
+    await renderApp({ route: '/', freshInstall: true, ruCatalog, ruDictionary });
+    fireEvent.click(byId('welcome-language-ru')!);
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    await renderApp({
+      route: '/',
+      preserveData: true,
+      signedIn: false,
+      ruCatalog,
+      ruDictionary,
+      api: defaultApiMock({ signedIn: false }),
+    });
+    await waitFor(() => expect(byId('nav-vocab')).toHaveAttribute('href', '/ru/vocab'));
+    expect(byId('welcome-page')).toBeNull();
+  });
+
+  it('keeps unprefixed routes Chinese even when the persisted preference is Russian', async () => {
+    await renderWithRu('/vocab', { language: 'ru' });
+    await waitFor(() => expect(byId('vocab-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Mandarin graded reader');
+  });
+
+  it('renders the literal /zh alias in Chinese', async () => {
+    await renderWithRu('/zh/vocab');
+    await waitFor(() => expect(byId('vocab-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/vocab');
+  });
+
+  it('renders /ru deep links in Russian regardless of stored preference', async () => {
+    await renderWithRu('/ru', { language: 'zh' });
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/ru/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Russian graded reader');
+  });
+
+  it('redirects /welcome home when a language has already been chosen', async () => {
+    await renderWithRu('/welcome', { language: 'ru' });
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('welcome-page')).toBeNull();
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/ru/vocab');
+  });
+
+  it('preserves the /ru prefix on login redirects and register links', async () => {
+    await renderApp({
+      route: '/ru/account',
+      signedIn: false,
+      ruCatalog,
+      ruDictionary,
+    });
+    await waitFor(() => expect(byId('login-form')).toBeInTheDocument());
+    expect(byId('auth-brand')).toBeInTheDocument();
+    const registerLink = Array.from(document.querySelectorAll('a')).find(
+      (a) => a.textContent?.includes('Create an account'),
+    );
+    expect(registerLink).toHaveAttribute('href', '/ru/users/register');
+  });
+
+  it('shows a clear unsupported-language page for unknown language segments', async () => {
+    await renderApp({ route: '/de/vocab' });
+    expect(screen.getByText('Unsupported language')).toBeInTheDocument();
+    expect(byId('nav-vocab')).toBeNull();
+  });
+
+  it('exposes language route helpers matching the reference behavior', () => {
+    expect(languagePath('ru', '/settings')).toBe('/ru/settings');
+    expect(languagePath('zh', '/settings')).toBe('/settings');
+    expect(languageFromPath('/ru/settings')).toBe('ru');
+    expect(languageFromPath('/zh/settings')).toBe('zh');
+    expect(languageFromPath('/settings')).toBe('zh');
+  });
+});
+
+describe('language-scoped persisted state', () => {
+  it('migrates legacy v2 state into the zh bucket without data loss', () => {
+    const progress = {
+      dictionaryEntryId: 1,
+      status: 'known',
+      dueAt: null,
+      intervalDays: 1,
+      easeFactor: 2.5,
+      reps: 1,
+      lapses: 0,
+      knownStreak: 1,
+      lastReviewedAt: '2026-01-01T00:00:00.000Z',
+      categoryId: 7,
+      referenceSentenceId: 101001,
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    };
+    const legacy = {
+      schemaVersion: 2,
+      sessionToken: 'tok',
+      user: { id: 1, username: 'demo' },
+      serverRevision: 4,
+      settings: { theme: 'dark' },
+      wordProgress: { '1': progress },
+      storyProgress: {
+        '2': {
+          storyId: 2,
+          chapterId: 201,
+          sentenceId: 201001,
+          percentComplete: 50,
+          completedAt: null,
+          lastReadAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      },
+      categories: [{ id: 7, name: 'Lesson 1', createdAt: '2026-01-01T00:00:00.000Z' }],
+      listeningMisses: {
+        '101001': {
+          sentenceId: 101001,
+          missCount: 2,
+          lastScore: 40,
+          lastMissedAt: '2026-01-01T00:00:00.000Z',
+        },
+      },
+      customDictionaryEntries: [{ id: 999999, simplified: '猫咪', pinyin: 'māomī', definitions: [] }],
+      activity: [{ type: 'word_reviewed', count: 1, occurredAt: '2026-01-01T00:00:00.000Z' }],
+      retention: { dailyGoalReviews: 12 },
+      lastSyncedAt: '2026-01-02T00:00:00.000Z',
+    };
+    const loaded = loadPersisted(legacy);
+    expect(loaded.schemaVersion).toBe(3);
+    expect(loaded.preferredLanguage).toBe('zh');
+    expect(loaded.languageChosen).toBe(true);
+    expect(loaded.languages.zh.wordProgress['1']).toEqual(progress);
+    expect(loaded.languages.zh.storyProgress['2'].percentComplete).toBe(50);
+    expect(loaded.languages.zh.listeningMisses['101001'].missCount).toBe(2);
+    expect(loaded.languages.zh.customDictionaryEntries).toHaveLength(1);
+    expect(loaded.languages.zh.activity).toHaveLength(1);
+    expect(loaded.languages.ru).toEqual({
+      wordProgress: {},
+      storyProgress: {},
+      listeningMisses: {},
+      customDictionaryEntries: [],
+      activity: [],
+      dailyChallenge: {},
+    });
+    // Top-level active view mirrors the migrated zh bucket.
+    expect(loaded.wordProgress['1'].status).toBe('known');
+    expect(loaded.categories[0].name).toBe('Lesson 1');
+    expect(loaded.settings.theme).toBe('dark');
+    expect(loaded.retention.dailyGoalReviews).toBe(12);
+    expect(loaded.serverRevision).toBe(4);
+    expect(loaded.sessionToken).toBe('tok');
+  });
+
+  it('keeps same numeric IDs isolated between zh and ru buckets', async () => {
+    const zhProgress = {
+      dictionaryEntryId: 1,
+      status: 'learning',
+      dueAt: new Date(Date.now() - 60_000).toISOString(),
+      intervalDays: 0,
+      easeFactor: 2.5,
+      reps: 0,
+      lapses: 0,
+      knownStreak: 0,
+      lastReviewedAt: null,
+      categoryId: null,
+      referenceSentenceId: null,
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Russian route: zh id 1 due row must not leak into the Russian deck.
+    await renderWithRu('/ru/vocab/review', {
+      language: 'zh',
+      state: {
+        languages: {
+          zh: {
+            wordProgress: { '1': zhProgress },
+            storyProgress: {},
+            listeningMisses: {},
+            customDictionaryEntries: [],
+            activity: [],
+          },
+          ru: {
+            wordProgress: {},
+            storyProgress: {},
+            listeningMisses: {},
+            customDictionaryEntries: [],
+            activity: [],
+          },
+        },
+      },
+    });
+    await waitFor(() => expect(byId('flashcards-page')).toBeInTheDocument());
+    expect(byId('flashcard-empty')).toBeInTheDocument();
+
+    // Chinese route still sees its own due row.
+    await renderApp({
+      route: '/vocab/review',
+      signedIn: true,
+      state: { wordProgress: { '1': zhProgress } },
+      api: defaultApiMock({ signedIn: true }),
+    });
+    await waitFor(() => expect(byId('flashcard')).toBeInTheDocument());
+  });
+});

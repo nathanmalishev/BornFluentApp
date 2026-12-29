@@ -1,4 +1,7 @@
+import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useApp } from '../lib/store';
+import { languagePath } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { DATA_DELETION_URL, SUPPORT_EMAIL } from '../lib/support';
 
@@ -12,10 +15,30 @@ function effectiveDate(): string {
   }
 }
 
+
+function LegalLink({
+  to,
+  id,
+  className,
+  children,
+}: {
+  to: string;
+  id?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { language } = useApp();
+  return (
+    <Link id={id} to={languagePath(language, to)} className={className}>
+      {children}
+    </Link>
+  );
+}
+
 export function LegalPage({
   kind,
 }: {
-  kind: 'privacy' | 'terms' | 'support' | 'data-deletion';
+  kind: 'privacy' | 'terms' | 'support' | 'data-deletion' | 'attribution';
 }) {
   const date = effectiveDate();
   return (
@@ -26,10 +49,96 @@ export function LegalPage({
         <Terms date={date} />
       ) : kind === 'support' ? (
         <Support />
+      ) : kind === 'attribution' ? (
+        <Attribution date={date} />
       ) : (
         <DataDeletion />
       )}
     </AppShell>
+  );
+}
+
+function Attribution({ date }: { date: string }) {
+  return (
+    <article id="attribution-page" className="space-y-6 py-2">
+      <header className="space-y-1">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Legal</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Content Attribution</h1>
+        <p className="text-xs text-base-content/55">Last updated: {date}</p>
+      </header>
+
+      <section className="space-y-3 text-sm leading-relaxed text-base-content/80">
+        <h2 className="text-base font-semibold text-base-content">
+          Chinese vocabulary and stories
+        </h2>
+        <p>
+          HSK 3.0 terms, pinyin, POS, traditional forms, and variants: ivankra/hsk30 (MIT
+          license). English definitions: CC-CEDICT (CC BY-SA 4.0 — attribution, link to
+          license, indication of changes, share-alike). Frequency ranks:
+          drkameleon/complete-hsk-vocabulary (MIT).
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">
+          Russian vocabulary and stories
+        </h2>
+        <p>
+          The bundled Russian starter dictionary is an original curated development fixture.
+          Production Russian dictionary data is intended to derive from OpenRussian /
+          Wiktionary / Kaikki (CC BY-SA 4.0) with permissive frequency lists (Leipzig CC BY
+          4.0, Leeds CC BY 2.5, DetCorpus CC0). Morphology tooling: pymorphy3 and Natasha
+          (MIT); accentuation: RUAccent (MIT). Full notices are bundled in
+          content/ru/ATTRIBUTION.md.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">
+          Audio and generation tooling
+        </h2>
+        <p>
+          Story and word audio is synthesized with Azure AI Speech neural voices under the
+          app operator&apos;s Azure account. Story generation and verification use DeepSeek
+          models.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">License links</h2>
+        <p>
+          MIT:{' '}
+          <a
+            href="https://opensource.org/license/mit"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            opensource.org/license/mit
+          </a>{' '}
+          · CC BY-SA 4.0:{' '}
+          <a
+            href="https://creativecommons.org/licenses/by-sa/4.0/"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            creativecommons.org/licenses/by-sa/4.0/
+          </a>{' '}
+          · CC BY 4.0:{' '}
+          <a
+            href="https://creativecommons.org/licenses/by/4.0/"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            creativecommons.org/licenses/by/4.0/
+          </a>{' '}
+          · CC BY 2.5:{' '}
+          <a
+            href="https://creativecommons.org/licenses/by/2.5/"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            creativecommons.org/licenses/by/2.5/
+          </a>{' '}
+          · CC0:{' '}
+          <a
+            href="https://creativecommons.org/publicdomain/zero/1.0/"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            creativecommons.org/publicdomain/zero/1.0/
+          </a>
+        </p>
+      </section>
+    </article>
   );
 }
 
@@ -207,9 +316,9 @@ function Privacy({ date }: { date: string }) {
             {SUPPORT_EMAIL}
           </a>
           . Our support page is at{' '}
-          <Link to="/support" className="font-medium text-primary underline underline-offset-2">
+          <LegalLink to="/support" className="font-medium text-primary underline underline-offset-2">
             /support
-          </Link>
+          </LegalLink>
           .
         </p>
 
@@ -331,9 +440,9 @@ function Terms({ date }: { date: string }) {
             {SUPPORT_EMAIL}
           </a>
           . Support information is available on the{' '}
-          <Link to="/support" className="font-medium text-primary underline underline-offset-2">
+          <LegalLink to="/support" className="font-medium text-primary underline underline-offset-2">
             support page
-          </Link>
+          </LegalLink>
           .
         </p>
       </section>
@@ -370,19 +479,19 @@ function Support() {
           Signed-in learners can delete their account in the app from{' '}
           <strong>Account → Delete account</strong>. You can also read the public deletion
           instructions at{' '}
-          <Link to="/data-deletion" className="font-medium text-primary underline underline-offset-2">
+          <LegalLink to="/data-deletion" className="font-medium text-primary underline underline-offset-2">
             /data-deletion
-          </Link>{' '}
+          </LegalLink>{' '}
           or email us.
         </p>
         <h2 className="text-base font-semibold text-base-content">Legal</h2>
         <p className="flex gap-4">
-          <Link to="/privacy" className="font-medium text-primary underline underline-offset-2">
+          <LegalLink to="/privacy" className="font-medium text-primary underline underline-offset-2">
             Privacy Policy
-          </Link>
-          <Link to="/terms" className="font-medium text-primary underline underline-offset-2">
+          </LegalLink>
+          <LegalLink to="/terms" className="font-medium text-primary underline underline-offset-2">
             Terms of Use
-          </Link>
+          </LegalLink>
         </p>
       </section>
     </article>

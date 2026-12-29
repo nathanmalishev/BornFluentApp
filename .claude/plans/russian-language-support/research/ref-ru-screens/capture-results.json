@@ -1,0 +1,426 @@
+[
+  {
+    "file": "01-onboarding-welcome.png",
+    "url": "http://127.0.0.1:4011/welcome",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "01b-onboarding-welcome-full.png",
+    "url": "http://127.0.0.1:4011/welcome",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "02-library-ru-anon.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "02b-library-ru-anon-full.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "03-library-zh-anon.png",
+    "url": "http://127.0.0.1:4011/",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "03b-library-zh-anon-full.png",
+    "url": "http://127.0.0.1:4011/",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "10-library-ru-logged-in.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "10b-library-ru-logged-in-full.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "04-reader-ru.png",
+    "url": "http://127.0.0.1:4011/ru/stories/122",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "06-reader-ru-word-sheet.png",
+    "url": "http://127.0.0.1:4011/ru/stories/122",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "05-reader-ru-reading-settings.png",
+    "url": "http://127.0.0.1:4011/ru/stories/122",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "05b-reader-ru-reading-settings-full.png",
+    "url": "http://127.0.0.1:4011/ru/stories/122",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "07-reader-zh.png",
+    "url": "http://127.0.0.1:4011/stories/1",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "08-reader-zh-reading-settings.png",
+    "url": "http://127.0.0.1:4011/stories/1",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "09-reader-ru-crosslang-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "11-vocab-ru.png",
+    "url": "http://127.0.0.1:4011/ru/vocab",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "11b-vocab-ru-full.png",
+    "url": "http://127.0.0.1:4011/ru/vocab",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "12-vocab-ru-import.png",
+    "url": "http://127.0.0.1:4011/ru/vocab",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "12b-vocab-ru-import-full.png",
+    "url": "http://127.0.0.1:4011/ru/vocab",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "13-flashcards-ru.png",
+    "url": "http://127.0.0.1:4011/ru/vocab/review?card=11017&completed=0&level=1&mode=read&seed=1829794234&total=9",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "14-flashcards-ru-revealed.png",
+    "url": "http://127.0.0.1:4011/ru/vocab/review?card=11017&completed=0&level=1&mode=read&revealed=true&seed=1829794234&total=9",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "15-flashcards-ru-settings.png",
+    "url": "http://127.0.0.1:4011/ru/vocab/review?card=11017&completed=0&level=1&mode=read&revealed=true&seed=1829794234&total=9",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "16-settings-ru.png",
+    "url": "http://127.0.0.1:4011/ru/settings",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "16b-settings-ru-full.png",
+    "url": "http://127.0.0.1:4011/ru/settings",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "18-settings-zh.png",
+    "url": "http://127.0.0.1:4011/settings",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "18b-settings-zh-full.png",
+    "url": "http://127.0.0.1:4011/settings",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "19-custom-ru-step1.png",
+    "url": "http://127.0.0.1:4011/ru/custom",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "19b-custom-ru-step1-full.png",
+    "url": "http://127.0.0.1:4011/ru/custom",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "20-custom-ru-prompt.png",
+    "url": "http://127.0.0.1:4011/ru/custom/new/prompt",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "20b-custom-ru-prompt-full.png",
+    "url": "http://127.0.0.1:4011/ru/custom/new/prompt",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "21-custom-ru-wordlist.png",
+    "url": "http://127.0.0.1:4011/ru/custom/new/word_list?word_list=%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82%2C%20%D0%BC%D0%B0%D0%BC%D0%B0%2C%20%D0%BD%D0%B5%D0%B7%D0%BD%D0%B0%D0%BA%D0%BE%D0%BC%D0%BE%D0%B5&hsk_level=1",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "21b-custom-ru-wordlist-full.png",
+    "url": "http://127.0.0.1:4011/ru/custom/new/word_list?word_list=%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82%2C%20%D0%BC%D0%B0%D0%BC%D0%B0%2C%20%D0%BD%D0%B5%D0%B7%D0%BD%D0%B0%D0%BA%D0%BE%D0%BC%D0%BE%D0%B5&hsk_level=1",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "22-custom-ru-stories.png",
+    "url": "http://127.0.0.1:4011/ru/custom/stories",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "23-custom-zh-step1.png",
+    "url": "http://127.0.0.1:4011/custom",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "24-custom-zh-prompt.png",
+    "url": "http://127.0.0.1:4011/custom/new/prompt",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "25-community-ru.png",
+    "url": "http://127.0.0.1:4011/ru/community",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "26-community-zh.png",
+    "url": "http://127.0.0.1:4011/community",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "27-car-mode-ru-select.png",
+    "url": "http://127.0.0.1:4011/ru/car-mode",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "27a-car-mode-ru-select-full.png",
+    "url": "http://127.0.0.1:4011/ru/car-mode",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "27b-car-mode-ru-options.png",
+    "url": "http://127.0.0.1:4011/ru/car-mode?custom=0&pause=3.0&repeat_count=2&repeat_custom=0&repeat_pause=3.0&repeat_sentence=0&repeat_story=0&shadow=0&shadow_mode=0&speed=1.0&step=options&stories=123",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "27c-car-mode-ru-options-full.png",
+    "url": "http://127.0.0.1:4011/ru/car-mode?custom=0&pause=3.0&repeat_count=2&repeat_custom=0&repeat_pause=3.0&repeat_sentence=0&repeat_story=0&shadow=0&shadow_mode=0&speed=1.0&step=options&stories=123",
+    "fullPage": true,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "27d-car-mode-ru-play.png",
+    "url": "http://127.0.0.1:4011/ru/car-mode?chapter=0&custom=0&finished=0&pause=3.0&playing=1&repeat_count=2&repeat_custom=0&repeat_pause=3.0&repeat_sentence=0&repeat_story=0&sentence=0&shadow=0&shadow_mode=0&speed=1.0&step=play&stories=123&story=0&story_id=123&story_play=1&t=0",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "28-car-mode-zh-select.png",
+    "url": "http://127.0.0.1:4011/car-mode",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "29-account-ru.png",
+    "url": "http://127.0.0.1:4011/ru/account",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "30-categories-ru.png",
+    "url": "http://127.0.0.1:4011/ru/vocab/categories",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "31-ru-tone-guess-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "32-ru-listening-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "33-ru-practice-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "34-ru-numbers-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "34b-ru-number-spot-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "33b-ru-practice-setup-redirect.png",
+    "url": "http://127.0.0.1:4011/ru",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "35-attribution.png",
+    "url": "http://127.0.0.1:4011/attribution",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  },
+  {
+    "file": "36-library-zh-prefix.png",
+    "url": "http://127.0.0.1:4011/zh",
+    "fullPage": false,
+    "width": 390,
+    "height": 844,
+    "ok": true
+  }
+]

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -135,7 +136,7 @@ interface SpotClip {
 }
 
 export function NumberSpotPage() {
-  const { recordActivity } = useApp();
+  const { recordActivity, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -554,7 +555,7 @@ export function NumberSpotPage() {
           </div>
           <Link
             id="spot-back-link"
-            to="/vocab/listen/numbers"
+            to={languagePath(language, '/vocab/listen/numbers')}
             aria-label="Back to number games"
             className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -573,7 +574,7 @@ export function NumberSpotPage() {
             </section>
             <Link
               id="spot-offline-pack-link"
-              to="/settings#offline-packs-section"
+              to={languagePath(language, '/settings#offline-packs-section')}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-200/50 px-3 py-1.5 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
             >
               <Icon name="hero-arrow-down-tray" className="size-4" />

@@ -79,12 +79,12 @@ async function seedPendingEditAndRemoteConflict(
 
   await page.goto('/account');
   await waitForBoot(page);
-  await expect(page.locator('#sync-status')).toHaveText("Couldn't sync · Retry");
-  await expect(page.locator('#sync-now-button')).toHaveText('Retry');
+  await expect(page.locator('#sync-status')).toHaveText("Couldn't sync");
   await expect(page.locator('#sync-pending-count')).not.toHaveText('0');
 
-  // Pulling server state detects the conflict without overwriting local.
-  await page.click('#sync-now-button');
+  // Pulling server state (foreground visibility refresh) detects the conflict
+  // without overwriting local.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.locator('#sync-conflict-dialog')).toBeVisible();
   await expect(page.locator('#sync-conflict-dialog')).toContainText(
     'You changed this on another device',

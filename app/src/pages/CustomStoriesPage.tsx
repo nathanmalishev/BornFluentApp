@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { languagePath, levelLabel } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -27,7 +28,7 @@ function storyTitle(story: Story | undefined): string | null {
 }
 
 export function CustomStoriesPage() {
-  const { user, setCredits } = useApp();
+  const { user, setCredits, language } = useApp();
   const { accepted, accept } = useTermsAccepted();
   const [requests, setRequests] = useState<CustomStoryRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -160,7 +161,7 @@ export function CustomStoriesPage() {
                   </p>
                 </div>
                 <Link
-                  to="/custom"
+                  to={languagePath(language, '/custom')}
                   id="custom-create-another"
                   className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-content shadow-sm transition-transform duration-150 hover:brightness-105 active:scale-95"
                 >
@@ -175,7 +176,7 @@ export function CustomStoriesPage() {
                 </h3>
                 {requests.length > 0 && (
                   <Link
-                    to="/community"
+                    to={languagePath(language, '/community')}
                     className="text-xs font-medium text-primary hover:underline"
                   >
                     Community gallery
@@ -218,7 +219,7 @@ export function CustomStoriesPage() {
                               {formatLabel(request.format)}
                             </span>
                             <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary">
-                              HSK {request.hskLevel}
+                              {levelLabel(language, request.hskLevel)}
                             </span>
                             <span className="rounded-full bg-base-200 px-2 py-0.5 text-[0.68rem] font-semibold text-base-content/60">
                               ≤ {request.maxStoryTokens} tokens
@@ -234,7 +235,7 @@ export function CustomStoriesPage() {
                             </span>
                             {request.kind !== 'known_words' && (
                               <span className="text-[0.68rem] text-base-content/50">
-                                {vocabLabel(request.vocabPreference)}
+                                {vocabLabel(request.vocabPreference, language)}
                               </span>
                             )}
                           </div>
@@ -281,7 +282,7 @@ export function CustomStoriesPage() {
                         {request.status === 'published' && request.storyId != null && (
                           <Link
                             id={`custom-request-link-${request.id}`}
-                            to={`/stories/${request.storyId}`}
+                            to={languagePath(language, `/stories/${request.storyId}`)}
                             state={story ? { story } : undefined}
                             onClick={() => {
                               if (story) storeExternalStory(story);

@@ -339,7 +339,7 @@ test('backup: export clean JSON, reject invalid file, import restores progress a
   const text = fs.readFileSync(filePath!, 'utf8');
   const exported = JSON.parse(text);
   expect(exported.app).toBe('bornfluent');
-  expect(exported.version).toBe(1);
+  expect(exported.version).toBe(2);
   expect(exported.data.settings).toBeTruthy();
   expect(text).not.toContain('sessionToken');
   expect(text).not.toContain('serverRevision');

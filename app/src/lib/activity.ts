@@ -33,8 +33,12 @@ export const ACTIVITY_TYPES: readonly ActivityType[] = [
   'custom_story_generated',
 ];
 
+import type { LanguageCode } from './languages';
+
 export interface ActivityEvent {
   id?: number;
+  /** Study language active when the event was recorded (legacy → zh). */
+  language?: LanguageCode;
   /** ISO instant when the activity happened. */
   occurredAt: string;
   /** Device-local calendar day, `YYYY-MM-DD`. */
@@ -229,6 +233,7 @@ export function makeActivityEvent(
   const safeDate = Number.isNaN(occurredDate.getTime()) ? now : occurredDate;
   return {
     ...input,
+    language: input.language ?? 'zh',
     occurredAt,
     localDate: input.localDate || localDateKey(safeDate, timeZone),
     tzOffsetMin:
@@ -498,10 +503,25 @@ function average(values: number[]): number | null {
  * Aggregates events in the `rangeDays`-long window ending at `todayKey`.
  * Pure and deterministic; events outside the window are ignored.
  */
+export function eventLanguage(event: ActivityEvent): LanguageCode {
+  return event.language === 'ru' ? 'ru' : 'zh';
+}
+
+export function filterActivityByLanguage(
+  events: ActivityEvent[],
+  language: LanguageCode | null | undefined,
+): ActivityEvent[] {
+  if (language !== 'zh' && language !== 'ru') return events;
+  return events.filter((event) => eventLanguage(event) === language);
+}
+
 export function computeActivityAnalytics(
   events: ActivityEvent[],
-  opts: { todayKey: string; rangeDays?: number },
+  opts: { todayKey: string; rangeDays?: number; language?: LanguageCode },
 ): ActivityAnalytics {
+  const scopedEvents = opts.language
+    ? filterActivityByLanguage(events, opts.language)
+    : events;
   const rangeDays = Math.max(1, Math.floor(opts.rangeDays ?? 7));
   const keys = dayKeysEndingAt(opts.todayKey, rangeDays);
   const window = new Set(keys);
@@ -524,7 +544,7 @@ export function computeActivityAnalytics(
   let eventsTotal = 0;
   let storiesCompleted = 0;
 
-  for (const event of events) {
+  for (const event of scopedEvents) {
     const key = eventDayKey(event);
     if (!window.has(key)) continue;
     const day = dayMap.get(key)!;

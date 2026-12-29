@@ -9,6 +9,7 @@ import { localDateKey } from './activity';
 import type { DictionaryEntry, Story } from './types';
 import { buildClozeRounds, type ClozeRound } from './cloze';
 import { kvGet, kvSet } from './db';
+import type { LanguageCode } from './languages';
 
 export type DailyQuestionType = 'cloze' | 'meaning' | 'tone' | 'listening';
 
@@ -21,6 +22,10 @@ export const DAILY_QUESTION_TYPES: readonly DailyQuestionType[] = [
 
 export const DAILY_CHALLENGE_KEY = 'bf:daily-challenge-v1';
 export const DAILY_CHALLENGE_VERSION = 1;
+
+export function dailyChallengeKey(language: LanguageCode = 'zh'): string {
+  return language === 'ru' ? `${DAILY_CHALLENGE_KEY}:ru` : DAILY_CHALLENGE_KEY;
+}
 
 export interface DailyOption {
   id: string;
@@ -62,14 +67,19 @@ export interface TodayChallengeOptions {
   stories: Story[];
   wordProgress?: Record<string, WordProgressLike> | WordProgressLike[] | null;
   now?: Date;
+  language?: LanguageCode;
 }
 
 // ---------------------------------------------------------------------------
 // Deterministic PRNG
 // ---------------------------------------------------------------------------
 
-export function dailySeed(dateKey: string, userId: number | string): number {
-  const input = `${dateKey}:${userId}`;
+export function dailySeed(
+  dateKey: string,
+  userId: number | string,
+  language: LanguageCode = 'zh',
+): number {
+  const input = language === 'ru' ? `${dateKey}:${userId}:ru` : `${dateKey}:${userId}`;
   let hash = 2166136261;
   for (let index = 0; index < input.length; index += 1) {
     hash ^= input.charCodeAt(index);
@@ -281,7 +291,8 @@ export function todayChallenge(opts: TodayChallengeOptions): DailyChallenge {
   const dateKey = localDateKey(opts.date ?? now, opts.timeZone);
   const rawUserId = Number(opts.userId);
   const userId = Number.isFinite(rawUserId) ? rawUserId : 0;
-  const seed = dailySeed(dateKey, rawUserId);
+  const language = opts.language ?? 'zh';
+  const seed = dailySeed(dateKey, rawUserId, language);
   let rng = makeRng(seed);
 
   const entries = uniqueEntries(opts.dictionary ?? []);
@@ -344,6 +355,7 @@ export function todayChallenge(opts: TodayChallengeOptions): DailyChallenge {
       source: 'my',
       savedEntryIds: Array.from(savedIds),
       limit: total,
+      language,
     });
   }
   if (clozeRounds.length < 2) {
@@ -354,14 +366,18 @@ export function todayChallenge(opts: TodayChallengeOptions): DailyChallenge {
       seed: seed ^ 0x51ed270b,
       source: 'stories',
       limit: total,
+      language,
     });
   }
   let clozeCursor = 0;
 
-  // Balanced type sequence, shuffled deterministically.
+  // Balanced type sequence, shuffled deterministically. Russian uses a
+  // cloze + meaning mix only (no tone/listening questions).
+  const typePool: readonly DailyQuestionType[] =
+    language === 'ru' ? ['cloze', 'meaning'] : DAILY_QUESTION_TYPES;
   const typeSequence: DailyQuestionType[] = [];
   for (let index = 0; index < total; index += 1) {
-    typeSequence.push(DAILY_QUESTION_TYPES[index % DAILY_QUESTION_TYPES.length]);
+    typeSequence.push(typePool[index % typePool.length]);
   }
   let shuffledTypes: DailyQuestionType[];
   [shuffledTypes, rng] = seededShuffle(typeSequence, rng);
@@ -514,8 +530,12 @@ export function emptyDailyChallengeStore(): DailyChallengeStore {
   return { version: DAILY_CHALLENGE_VERSION, records: {} };
 }
 
-export function dailyRecordKey(userId: number | string, dateKey: string): string {
-  return `${userId}:${dateKey}`;
+export function dailyRecordKey(
+  userId: number | string,
+  dateKey: string,
+  language: LanguageCode = 'zh',
+): string {
+  return language === 'ru' ? `${userId}:${dateKey}:ru` : `${userId}:${dateKey}`;
 }
 
 function clampScore(value: unknown): number {
@@ -567,8 +587,9 @@ export function getDailyRecord(
   store: DailyChallengeStore,
   userId: number | string,
   dateKey: string,
+  language: LanguageCode = 'zh',
 ): DailyChallengeRecord | null {
-  return store.records[dailyRecordKey(userId, dateKey)] ?? null;
+  return store.records[dailyRecordKey(userId, dateKey, language)] ?? null;
 }
 
 export interface CompletionInput {
@@ -579,6 +600,7 @@ export interface CompletionInput {
   answeredCount: number;
   questionKeys: string[];
   completedAt?: string | null;
+  language?: LanguageCode;
 }
 
 export interface CompletionResult {
@@ -596,7 +618,7 @@ export function applyDailyCompletion(
   store: DailyChallengeStore,
   input: CompletionInput,
 ): CompletionResult {
-  const key = dailyRecordKey(input.userId, input.dateKey);
+  const key = dailyRecordKey(input.userId, input.dateKey, input.language ?? 'zh');
   const existing = store.records[key];
   if (existing?.completed) {
     return { store, newlyCompleted: false, record: existing };
@@ -620,8 +642,9 @@ export function isDailyChallengeComplete(
   store: DailyChallengeStore,
   userId: number | string,
   dateKey: string,
+  language: LanguageCode = 'zh',
 ): boolean {
-  return getDailyRecord(store, userId, dateKey)?.completed === true;
+  return getDailyRecord(store, userId, dateKey, language)?.completed === true;
 }
 
 /** Completion counts toward a day's streak when every question was answered. */
@@ -629,24 +652,30 @@ export function dailyChallengeEligibleForStreak(
   store: DailyChallengeStore,
   userId: number | string,
   dateKey: string,
+  language: LanguageCode = 'zh',
 ): boolean {
-  const record = getDailyRecord(store, userId, dateKey);
+  const record = getDailyRecord(store, userId, dateKey, language);
   if (!record || !record.completed) return false;
   if (record.questionKeys.length === 0) return record.answeredCount > 0;
   return record.answeredCount >= record.questionKeys.length;
 }
 
-export async function loadDailyProgress(): Promise<DailyChallengeStore> {
+export async function loadDailyProgress(
+  language: LanguageCode = 'zh',
+): Promise<DailyChallengeStore> {
   try {
-    const raw = await kvGet<unknown>(DAILY_CHALLENGE_KEY);
+    const raw = await kvGet<unknown>(dailyChallengeKey(language));
     return normalizeDailyChallengeStore(raw);
   } catch {
     return emptyDailyChallengeStore();
   }
 }
 
-export async function saveDailyProgress(store: DailyChallengeStore): Promise<void> {
-  await kvSet(DAILY_CHALLENGE_KEY, store);
+export async function saveDailyProgress(
+  store: DailyChallengeStore,
+  language: LanguageCode = 'zh',
+): Promise<void> {
+  await kvSet(dailyChallengeKey(language), store);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,14 @@
+{
+  "description": "Intentional copy/data deviations between the reference Russian web UI and the mobile app (see plan decision 11).",
+  "deviations": [
+    "Library search placeholder/hint uses Russian/stress/English wording instead of leftover Mandarin copy.",
+    "Russian greeting uses an ASCII comma+space ('Привет, ') instead of the reference full-width comma.",
+    "Russian library header tagline is neutral ('Stories') instead of Chinese '读故事'.",
+    "Settings uses 'No stress marks' instead of 'No pinyin' and hides the Traditional Chinese note.",
+    "Custom story copy uses Russian/Moscow/CEFR wording instead of leftover Chinese/Beijing/HSK copy.",
+    "Car mode copy says 'Russian' rather than 'Chinese'.",
+    "Account settings quick-link says 'Stress marks' rather than 'Pinyin'; Pleco links are hidden for Russian.",
+    "Coverless/no-audio Russian stories show the mobile placeholder/audio-unavailable state.",
+    "Fonts: Cyrillic renders via the system sans fallback rather than the CJK-first stack."
+  ]
+}

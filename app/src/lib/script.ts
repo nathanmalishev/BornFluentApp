@@ -166,8 +166,10 @@ function entryForToken(
 export function entryDisplay(
   entry: Pick<DictionaryEntry, 'simplified' | 'traditional'> | null | undefined,
   script: Script,
+  language: 'zh' | 'ru' = 'zh',
 ): string {
   if (!entry) return '';
+  if (language === 'ru') return entry.simplified;
   if (script === 'traditional' && entry.traditional) return entry.traditional;
   return entry.simplified;
 }
@@ -180,9 +182,10 @@ export function tokenDisplay(
   token: TokenLike | string | null | undefined,
   entry: Pick<DictionaryEntry, 'simplified' | 'traditional'> | null | undefined,
   script: Script,
+  language: 'zh' | 'ru' = 'zh',
 ): string {
   const surface = typeof token === 'string' ? token : token?.surface ?? '';
-  if (!surface || script === 'simplified') return surface;
+  if (!surface || script === 'simplified' || language === 'ru') return surface;
   if (entry && entry.traditional) {
     if (surface === entry.simplified) return entry.traditional;
     if (entry.simplified && surface.includes(entry.simplified)) {
@@ -204,10 +207,11 @@ export function sentenceDisplay(
   sentence: SentenceLike | null | undefined,
   dictionary: ScriptDictionary,
   script: Script,
+  language: 'zh' | 'ru' = 'zh',
 ): string {
   if (!sentence) return '';
   const text = typeof sentence.zhText === 'string' ? sentence.zhText : '';
-  if (script === 'simplified' || !text) return text;
+  if (script === 'simplified' || language === 'ru' || !text) return text;
   const normalized = normalizeDictionary(dictionary);
   const tokens = Array.isArray(sentence.tokens) ? sentence.tokens : [];
   const usableTokens = tokens.filter(

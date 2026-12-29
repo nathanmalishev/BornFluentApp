@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
 import type { DayAggregate, GoalProgress, StreakResult } from '../../lib/activity';
+import { useOptionalApp } from '../../lib/store';
+import { languagePath } from '../../lib/languages';
 
 export interface StreakGoalCardProps {
   streak: StreakResult;
@@ -18,6 +20,7 @@ function goalCopy(goal: GoalProgress): string {
 }
 
 export function StreakGoalCard({ streak, goal, days, todayKey }: StreakGoalCardProps) {
+  const language = useOptionalApp()?.language ?? 'zh';
   const streakLabel =
     streak.current === 0
       ? 'No streak yet'
@@ -25,7 +28,7 @@ export function StreakGoalCard({ streak, goal, days, todayKey }: StreakGoalCardP
   return (
     <Link
       id="streak-card"
-      to="/progress"
+      to={languagePath(language, '/progress')}
       aria-label={`${streakLabel} streak. Today's goal: ${goalCopy(goal)}${goal.complete ? ', complete' : ''}. Open progress details.`}
       className="block rounded-3xl border border-base-300/60 bg-base-200/45 p-4 shadow-sm transition-colors hover:border-primary/35 hover:bg-base-200/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >

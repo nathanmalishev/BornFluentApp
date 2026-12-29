@@ -190,3 +190,8 @@ without adding history entries (like `push_patch`).
   app in `/Users/nathan/Coding/language_app/language_app` (you can read its templates
   and tests; `test/language_app_web/live/*_test.exs` are useful behavioral specs).
 - Report: files changed, store/API calls made, anything not ported and why, test results.
+
+
+## Russian language routes
+
+Russian routes are literal `/ru/*` aliases; Chinese remains unprefixed (and `/zh/*` also works). Use `languagePath(language, path)` from `app/src/lib/languages.ts` for every internal link. Feature gating uses `languageConfig(language).features`; levels use `levelLabel`/`parseLevel`.

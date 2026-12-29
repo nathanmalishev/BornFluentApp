@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
@@ -7,10 +8,10 @@ import { useApp } from '../lib/store';
 import { ApiError } from '../lib/api';
 
 export function LoginPage() {
-  const { login, signedIn } = useApp();
+  const { login, signedIn, language } = useApp();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const returnTo = params.get('return_to') || '/';
+  const returnTo = params.get('return_to') || languagePath(language, '/');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -89,7 +90,7 @@ export function LoginPage() {
 
         <p className="text-center text-sm text-base-content/70">
           New here?{' '}
-          <Link to="/users/register" className="font-medium text-primary hover:underline">
+          <Link to={languagePath(language, '/users/register')} className="font-medium text-primary hover:underline">
             Create an account
           </Link>
         </p>

@@ -132,8 +132,11 @@ export function BackupRestore() {
       const reservedIds = dictionary.entries
         .filter((entry) => !currentCustomIds.has(entry.id))
         .map((entry) => entry.id);
+      const incomingCustomEntries = Object.values(
+        parsed.envelope.data.languages ?? {},
+      ).flatMap((bucket) => bucket?.customDictionaryEntries ?? []);
       const collisions = findCustomEntryIdCollisions(
-        parsed.envelope.data.customDictionaryEntries,
+        incomingCustomEntries,
         reservedIds,
       );
       if (collisions.length > 0) {
@@ -314,6 +317,22 @@ export function BackupRestore() {
               </dd>
             </div>
           </dl>
+
+          {preview.preview.languages && Object.keys(preview.preview.languages).length > 0 && (
+            <div id="backup-preview-languages" className="space-y-1 rounded-xl bg-base-100/50 px-3 py-2 text-xs">
+              <p className="font-semibold text-base-content/65">Languages included</p>
+              {(['zh', 'ru'] as const).map((code) => {
+                const counts = preview.preview.languages[code];
+                if (!counts) return null;
+                return (
+                  <p key={code} id={`backup-preview-${code}`} className="text-base-content/60">
+                    {code === 'zh' ? 'Chinese' : 'Russian'}: {counts.wordProgress} words ·{' '}
+                    {counts.storyProgress} stories · {counts.customDictionaryEntries} custom
+                  </p>
+                );
+              })}
+            </div>
+          )}
 
           <div className="space-y-2">
             <p id="backup-mode-label" className="text-xs font-semibold uppercase tracking-[0.14em] text-base-content/55">

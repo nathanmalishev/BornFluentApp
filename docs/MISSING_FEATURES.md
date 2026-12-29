@@ -74,3 +74,8 @@ The two reference web games that were missing from the mobile app are now implem
   reading, car-mode handoff.
 - **VoiceOver/TalkBack polish** for games, live regions for game progress and timers.
 - **Larger text / high-contrast theme** and reduced-motion game timings.
+
+
+## Russian support notes
+
+Russian Cloze/Daily (cloze+meaning mix) and all reading/vocab/custom/community/car/offline/backup/sync flows are implemented. Russian-only known gaps: 43 dictionary words have no word audio (TTS fallback), 4 stories are text-only coverless fixtures, 630 story tokens are unresolved dictionary links (no crash), dictionary covers A1–B1 only while stories cover A1–C2, no Russian listening/tone/number/practice screens (intentionally gated with reference flash copy).

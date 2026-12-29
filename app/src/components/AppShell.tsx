@@ -7,6 +7,7 @@ import { SyncConflictDialog } from './SyncConflictDialog';
 import { useApp } from '../lib/store';
 import { usePlayer } from '../lib/audio/PlayerProvider';
 import { hapticLightImpact } from '../lib/haptics';
+import { languagePath } from '../lib/languages';
 
 export type NavKey = 'library' | 'vocab' | 'practice' | 'settings' | 'account';
 
@@ -24,10 +25,11 @@ export function AppShell({
   hideFooter?: boolean;
   mainClass?: string;
 }) {
-  const { signedIn } = useApp();
+  const { signedIn, language, languageConfig, features } = useApp();
   const { entries, snapshot } = usePlayer();
-  const accountPath = signedIn ? '/account' : '/users/log-in';
+  const accountPath = languagePath(language, signedIn ? '/account' : '/users/log-in');
   const accountActive = activeNav === 'account' && signedIn;
+  const link = (path: string) => languagePath(language, path);
   const showMediaBar = !hideNav && entries.length > 0 && !snapshot.ended;
 
   const mainDefault = [
@@ -50,23 +52,27 @@ export function AppShell({
               className="mt-10 flex flex-col items-center gap-1 border-t border-base-300/60 py-4 text-center text-xs text-base-content/45"
             >
               <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                <Link to="/privacy" className="transition-colors hover:text-base-content">
+                <Link to={link('/privacy')} className="transition-colors hover:text-base-content">
                   Privacy
                 </Link>
                 <span aria-hidden="true">·</span>
-                <Link to="/terms" className="transition-colors hover:text-base-content">
+                <Link to={link('/terms')} className="transition-colors hover:text-base-content">
                   Terms
                 </Link>
                 <span aria-hidden="true">·</span>
-                <Link to="/support" className="transition-colors hover:text-base-content">
+                <Link to={link('/attribution')} className="transition-colors hover:text-base-content">
+                  Attribution
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link to={link('/support')} className="transition-colors hover:text-base-content">
                   Support
                 </Link>
                 <span aria-hidden="true">·</span>
-                <Link to="/data-deletion" className="transition-colors hover:text-base-content">
+                <Link to={link('/data-deletion')} className="transition-colors hover:text-base-content">
                   Data deletion
                 </Link>
               </div>
-              <p>BornFluent · Mandarin graded reader</p>
+              <p>BornFluent · {languageConfig.ui.footerTagline}</p>
             </footer>
           )}
         </main>
@@ -79,12 +85,14 @@ export function AppShell({
             style={{ paddingBottom: 'max(0.75rem, var(--bf-safe-bottom))' }}
           >
             <div className="pointer-events-auto flex w-full max-w-md items-stretch gap-1 rounded-[1.75rem] border border-base-300/60 bg-base-100/75 p-1.5 shadow-[0_12px_36px_-12px_rgb(0_0_0/0.55),0_1px_0_0_rgb(255_255_255/0.05)_inset] backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-base-100/60">
-              <NavLink id="nav-library" href="/" icon="hero-book-open" label="Library" active={activeNav === 'library'} />
-              <NavLink id="nav-vocab" href="/vocab" icon="hero-rectangle-stack" label="Vocab" active={activeNav === 'vocab'} />
-              <NavLink id="nav-practice" href="/practice" icon="hero-microphone" label="Practice" active={activeNav === 'practice'} />
+              <NavLink id="nav-library" href={link('/')} icon="hero-book-open" label="Library" active={activeNav === 'library'} />
+              <NavLink id="nav-vocab" href={link('/vocab')} icon="hero-rectangle-stack" label="Vocab" active={activeNav === 'vocab'} />
+              {features.assessment && (
+                <NavLink id="nav-practice" href={link('/practice')} icon="hero-microphone" label="Practice" active={activeNav === 'practice'} />
+              )}
               <NavLink
                 id="nav-settings"
-                href="/settings"
+                href={link('/settings')}
                 icon="hero-adjustments-horizontal"
                 label="Settings"
                 active={activeNav === 'settings'}

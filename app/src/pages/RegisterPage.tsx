@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
@@ -8,7 +9,7 @@ import { ApiError } from '../lib/api';
 import { Field } from './LoginPage';
 
 export function RegisterPage() {
-  const { register, signedIn } = useApp();
+  const { register, signedIn, language } = useApp();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -17,7 +18,7 @@ export function RegisterPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  if (signedIn) return <Navigate to="/" replace />;
+  if (signedIn) return <Navigate to={languagePath(language, '/')} replace />;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -26,7 +27,7 @@ export function RegisterPage() {
     setFormError(null);
     try {
       await register(username, password, confirm);
-      navigate('/', { replace: true });
+      navigate(languagePath(language, '/'), { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.fields) setErrors(err.fields);
@@ -106,7 +107,7 @@ export function RegisterPage() {
 
         <p className="text-center text-sm text-base-content/70">
           Already have an account?{' '}
-          <Link to="/users/log-in" className="font-medium text-primary hover:underline">
+          <Link to={languagePath(language, '/users/log-in')} className="font-medium text-primary hover:underline">
             Log in
           </Link>
         </p>

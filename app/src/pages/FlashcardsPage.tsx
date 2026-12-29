@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { languageConfig, languagePath, levelLabel } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -64,25 +65,10 @@ function modeButtonClass(active: boolean): string {
     : 'border-transparent text-base-content/65 hover:bg-base-200/70 hover:text-base-content';
 }
 
-function speak(text: string) {
-  if (!text) return;
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  const Utterance =
-    (window as any).SpeechSynthesisUtterance ??
-    (typeof SpeechSynthesisUtterance !== 'undefined' ? SpeechSynthesisUtterance : null);
-  if (!Utterance) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utterance = new Utterance(text);
-    utterance.lang = 'zh-CN';
-    utterance.rate = 0.9;
-    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-    const zhVoice = voices.find((voice) => (voice.lang || '').toLowerCase().startsWith('zh'));
-    if (zhVoice) utterance.voice = zhVoice;
-    window.speechSynthesis.speak(utterance);
-  } catch {
-    /* ignore */
-  }
+import { speakText } from '../components/games/speech';
+
+function speak(text: string, language: 'zh' | 'ru' = 'zh') {
+  speakText(text, language);
 }
 
 function stopSpeech() {
@@ -112,13 +98,15 @@ function paramsEqual(current: URLSearchParams, expected: Record<string, string>)
 function FlashcardModeSelector({
   mode,
   prefix,
+  language = 'zh',
   onSetMode,
 }: {
   mode: FlashcardMode;
   prefix: string;
+  language?: 'zh' | 'ru';
   onSetMode: (mode: FlashcardMode) => void;
 }) {
-  const options = modeOptions();
+  const options = modeOptions(language);
   return (
     <div
       id={`${prefix}mode`}
@@ -154,6 +142,7 @@ function FlashcardFilterFields({
   levels,
   selectedLevel,
   levelCounts,
+  language = 'zh',
   stacked = false,
   categoryOpen = false,
   onToggleCategory,
@@ -167,6 +156,7 @@ function FlashcardFilterFields({
   levels: number[];
   selectedLevel: number | null;
   levelCounts: LevelCounts;
+  language?: 'zh' | 'ru';
   stacked?: boolean;
   categoryOpen?: boolean;
   onToggleCategory?: () => void;
@@ -273,11 +263,11 @@ function FlashcardFilterFields({
               stacked ? '' : 'sr-only sm:not-sr-only sm:block'
             }`}
           >
-            HSK level
+            {language === 'ru' ? 'Level' : 'HSK level'}
           </p>
           <nav
             id={`${prefix}level-filters`}
-            aria-label="Filter by HSK level"
+            aria-label={language === 'ru' ? 'Filter by level' : 'Filter by HSK level'}
             className={`flex gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1.5 sm:pb-0.5 ${
               stacked ? 'flex-wrap overflow-visible' : ''
             }`}
@@ -306,7 +296,7 @@ function FlashcardFilterFields({
                   className={active ? LEVEL_PILL_CLASS.selected : LEVEL_PILL_CLASS.unselected}
                 >
                   <span className={`size-1.5 rounded-full ${levelDotClass(level)}`}></span>
-                  HSK {level}
+                  {levelLabel(language, level)}
                   <span className="tabular-nums opacity-70">
                     {levelCounts.levels[level] ?? 0}
                   </span>
@@ -329,8 +319,7 @@ export function FlashcardsPage() {
     settings,
     updateSettings,
     reviewWord,
-    refreshFromServer,
-  } = useApp();
+    refreshFromServer, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showSettings, setShowSettings] = useState(false);
   const [mobileCategoryOpen, setMobileCategoryOpen] = useState(false);
@@ -392,6 +381,7 @@ export function FlashcardsPage() {
     categories: flashCategories,
     hasUncategorized,
     defaultMode: settings.flashcardMode,
+    language,
   });
 
   // Canonicalise the URL (missing defaults, invalid params, random seed).
@@ -422,7 +412,8 @@ export function FlashcardsPage() {
     ? catalog.sentenceStory.get(current.referenceSentenceId) ?? null
     : null;
   const cardKey = current ? `${current.dictionaryEntryId}-${session.reviewedCount}` : '';
-  const displayWord = currentEntry ? entryDisplay(currentEntry, settings.script) : '';
+  const script = language === 'ru' ? 'simplified' : settings.script;
+  const displayWord = currentEntry ? entryDisplay(currentEntry, script, language) : '';
 
   // Audio hook parity with the LiveView `.FlashcardAudio` colocated hook.
   const lastCardKeyRef = useRef<string | null>(null);
@@ -433,7 +424,7 @@ export function FlashcardsPage() {
     if (entry.audioKey) {
       void playWordClip(entry);
     } else {
-      speak(entry.simplified);
+      speak(entry.simplified, language);
     }
   }
 
@@ -567,7 +558,7 @@ export function FlashcardsPage() {
     if (sentence.audioKey || chapter?.audioKey) {
       void playSentenceClip(sentence, chapter);
     } else {
-      speak(sentence.zhText);
+      speak(sentence.zhText, language);
     }
   }
 
@@ -604,7 +595,8 @@ export function FlashcardsPage() {
                   id="flashcard-level-label"
                   className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300"
                 >
-                  <Icon name="hero-academic-cap" className="size-3.5" /> HSK {session.selectedLevel}
+                  <Icon name="hero-academic-cap" className="size-3.5" />{' '}
+                  {levelLabel(language, session.selectedLevel)}
                 </span>
               )}
               {session.reviewAll && (
@@ -649,7 +641,7 @@ export function FlashcardsPage() {
             )}
             <Link
               id="flashcards-back-link"
-              to="/vocab"
+              to={languagePath(language, '/vocab')}
               aria-label="Back to vocabulary"
               className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
@@ -673,7 +665,8 @@ export function FlashcardsPage() {
                     Deck filters
                   </p>
                   <p className="hidden truncate text-xs text-base-content/60 sm:block">
-                    Focus your review by category and HSK level
+                    Focus your review by category and{' '}
+                    {language === 'ru' ? 'level' : 'HSK level'}
                   </p>
                 </div>
               </div>
@@ -699,6 +692,7 @@ export function FlashcardsPage() {
                 levels={session.levels}
                 selectedLevel={session.selectedLevel}
                 levelCounts={session.levelCounts}
+                language={language}
                 onSelectCategory={handleSetCategory}
                 onSetLevel={handleSetLevel}
               />
@@ -741,14 +735,14 @@ export function FlashcardsPage() {
             <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
               <Link
                 id="flashcards-summary-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />
                 Back to vocabulary
               </Link>
               <Link
-                to="/"
+                to={languagePath(language, '/')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-book-open" className="size-4" />
@@ -770,6 +764,7 @@ export function FlashcardsPage() {
                 session.categoryLabel,
                 session.selectedLevel,
                 session.reviewAll,
+                language,
               )}
             </h2>
             <p className="mt-1 text-sm text-base-content/65">
@@ -790,7 +785,7 @@ export function FlashcardsPage() {
               {session.category !== 'all' && (
                 <Link
                   id="review-all-categories"
-                  to="/vocab/review"
+                  to={languagePath(language, '/vocab/review')}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <Icon name="hero-rectangle-stack" className="size-4" />
@@ -799,14 +794,14 @@ export function FlashcardsPage() {
               )}
               <Link
                 id="flashcards-empty-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />
                 Back to vocabulary
               </Link>
               <Link
-                to="/"
+                to={languagePath(language, '/')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-book-open" className="size-4" />
@@ -820,6 +815,7 @@ export function FlashcardsPage() {
               <FlashcardModeSelector
                 mode={session.mode}
                 prefix="flashcard-"
+                language={language}
                 onSetMode={handleSetMode}
               />
             </div>
@@ -866,7 +862,7 @@ export function FlashcardsPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <HskBadge level={currentEntry.hskLevel} />
+                    <HskBadge level={currentEntry.hskLevel} language={language} />
                     <StatusBadge status={current.status} />
                   </div>
                   <span className="text-xs font-medium tabular-nums text-base-content/45">
@@ -922,15 +918,17 @@ export function FlashcardsPage() {
                       <p className="mt-2 max-w-md text-base leading-relaxed text-base-content/80">
                         {formatDefinitions(currentEntry.definitions, 3)}
                       </p>
-                      <PlecoLink
-                        id="flashcard-pleco"
-                        word={currentEntry.simplified}
-                        pinyin={currentEntry.pinyin}
-                        ariaLabel={`Open ${displayWord} in Pleco`}
-                        className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                      >
-                        Open in Pleco
-                      </PlecoLink>
+                      {languageConfig(language).features.tones && (
+                        <PlecoLink
+                          id="flashcard-pleco"
+                          word={currentEntry.simplified}
+                          pinyin={currentEntry.pinyin}
+                          ariaLabel={`Open ${displayWord} in Pleco`}
+                          className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          Open in Pleco
+                        </PlecoLink>
+                      )}
                     </>
                   ) : (
                     <p className="mt-6 text-sm text-base-content/50">
@@ -953,7 +951,7 @@ export function FlashcardsPage() {
                           id="flashcard-sentence-text"
                           className="whitespace-normal break-words font-cjk text-sm leading-relaxed text-base-content/80"
                         >
-                          {sentenceDisplay(reference.sentence, dictionary, settings.script)}
+                          {sentenceDisplay(reference.sentence, dictionary, script, language)}
                         </p>
                       )}
                     </div>
@@ -1097,6 +1095,7 @@ export function FlashcardsPage() {
                     <FlashcardModeSelector
                       mode={session.mode}
                       prefix="flashcard-mobile-"
+                      language={language}
                       onSetMode={handleSetMode}
                     />
                   </section>

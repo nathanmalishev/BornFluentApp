@@ -4,6 +4,7 @@ import { storyKnownWordStats } from '../../lib/catalog';
 import { searchStoryMatches } from './search';
 import type { LibraryCard, LibraryCardSource } from './types';
 import type { LibraryCategory } from './params';
+import { levelLabel, type LanguageCode } from '../../lib/languages';
 
 export function timestampMs(value: string | null | undefined): number {
   if (!value) return 0;
@@ -207,6 +208,7 @@ export function sortCommunityShelf(cards: LibraryCard[]): LibraryCard[] {
 export function newShelfData(
   officialCards: LibraryCard[],
   targetLevel: number | null,
+  language: LanguageCode = 'zh',
 ): {
   shelfLevel: number | null;
   title: string;
@@ -216,7 +218,8 @@ export function newShelfData(
     typeof targetLevel === 'number' &&
     officialCards.some((card) => card.hskLevel === targetLevel);
   const shelfLevel = hasTarget ? targetLevel : null;
-  const title = shelfLevel !== null ? `New at HSK ${shelfLevel}` : 'New stories';
+  const title =
+    shelfLevel !== null ? `New at ${levelLabel(language, shelfLevel)}` : 'New stories';
   const matching =
     shelfLevel !== null
       ? officialCards.filter((card) => card.hskLevel === shelfLevel)

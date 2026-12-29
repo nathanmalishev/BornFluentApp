@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
-import { speakZh } from '../components/games/speech';
+import { speakText } from '../components/games/speech';
 import { useApp } from '../lib/store';
 import { entryDisplay, sentenceDisplay } from '../lib/script';
 import type { DictionaryIndex } from '../lib/catalog';
@@ -76,10 +77,11 @@ function clozeSentenceParts(
   dictionary: DictionaryIndex,
   script: 'simplified' | 'traditional',
   blankDisplay: string,
+  language: 'zh' | 'ru' = 'zh',
 ): { before: string; blank: string; after: string } {
   const round = question.cloze;
   if (!round) return { before: '', blank: blankDisplay, after: '' };
-  const display = sentenceDisplay(round.sentence, dictionary, script);
+  const display = sentenceDisplay(round.sentence, dictionary, script, language);
   const chars = Array.from(display);
   const blank = round.blank;
   let range: { start: number; end: number } | null = null;
@@ -107,17 +109,18 @@ function chineseOptionDisplay(
   option: DailyOption,
   dictionary: DictionaryIndex,
   script: 'simplified' | 'traditional',
+  language: 'zh' | 'ru' = 'zh',
 ): string {
   if (question.type === 'cloze' || question.type === 'listening') {
     const entryId = Number(option.id);
     const entry = Number.isInteger(entryId) ? dictionary.byId.get(entryId) : null;
-    if (entry && option.label === entry.simplified) return entryDisplay(entry, script);
+    if (entry && option.label === entry.simplified) return entryDisplay(entry, script, language);
   }
   return option.label;
 }
 
 export function DailyChallengePage() {
-  const { user, dictionary, catalog, wordProgress, settings, recordActivity } = useApp();
+  const { user, dictionary, catalog, wordProgress, settings, recordActivity, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -135,8 +138,9 @@ export function DailyChallengePage() {
         stories: catalog.stories,
         wordProgress,
         now: nowRef.current,
+        language,
       }),
-    [userId, dictionary.entries, catalog.stories, wordProgress, todayKey],
+    [userId, dictionary.entries, catalog.stories, wordProgress, todayKey, language],
   );
   const total = challenge.questions.length;
 
@@ -156,7 +160,7 @@ export function DailyChallengePage() {
 
   useEffect(() => {
     let cancelled = false;
-    void loadDailyProgress().then((next) => {
+    void loadDailyProgress(language).then((next) => {
       if (cancelled) return;
       storeRef.current = next;
       setStore(next);
@@ -216,8 +220,9 @@ export function DailyChallengePage() {
       const runKey = `${challenge.dateKey}:${encodeDailyAnswers(evalNow.answers) ?? ''}`;
       if (completingRef.current === runKey) return;
       completingRef.current = runKey;
-      const baseStore = storeRef.current ?? (await loadDailyProgress());
+      const baseStore = storeRef.current ?? (await loadDailyProgress(language));
       const result = applyDailyCompletion(baseStore, {
+        language,
         userId,
         dateKey: challenge.dateKey,
         score: evalNow.score,
@@ -228,7 +233,7 @@ export function DailyChallengePage() {
       });
       storeRef.current = result.store;
       setStore(result.store);
-      await saveDailyProgress(result.store);
+      await saveDailyProgress(result.store, language);
       hapticForScore(evalNow.score);
       if (result.newlyCompleted) {
         recordActivity(
@@ -322,13 +327,13 @@ export function DailyChallengePage() {
 
   const playQuestionAudio = (entry: DictionaryEntry) => {
     if (entry.audioKey && entry.audioKey.trim() !== '') {
-      void playWordClip(entry, { onError: () => speakZh(entry.simplified) });
+      void playWordClip(entry, { onError: () => speakText(entry.simplified, language) });
     } else {
-      speakZh(entry.simplified);
+      speakText(entry.simplified, language);
     }
   };
 
-  const script = settings.script;
+  const script = language === 'ru' ? 'simplified' : settings.script;
   const targetEntry: DictionaryEntry | null =
     question?.entry ??
     (question?.entryId != null ? dictionary.byId.get(question.entryId) ?? null : null);
@@ -356,8 +361,9 @@ export function DailyChallengePage() {
           dictionary,
           script,
           selectedOption
-            ? chineseOptionDisplay(question, selectedOption, dictionary, script)
+            ? chineseOptionDisplay(question, selectedOption, dictionary, script, language)
             : '＿＿',
+          language,
         )
       : null;
 
@@ -376,7 +382,7 @@ export function DailyChallengePage() {
           </div>
           <Link
             id="daily-back-link"
-            to="/progress"
+            to={languagePath(language, '/progress')}
             aria-label="Back to progress"
             className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -426,7 +432,9 @@ export function DailyChallengePage() {
                   )}
                   {status === 'not_started' && (
                     <p className="mt-1 text-xs text-base-content/60">
-                      Mixes cloze reading, tone, meaning, and listening where audio is available.
+                      {language === 'ru'
+                        ? 'Mixes cloze reading and meaning questions.'
+                        : 'Mixes cloze reading, tone, meaning, and listening where audio is available.'}
                     </p>
                   )}
                 </div>
@@ -470,7 +478,7 @@ export function DailyChallengePage() {
                     </button>
                     <Link
                       id="daily-completed-progress-link"
-                      to="/progress"
+                      to={languagePath(language, '/progress')}
                       className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
                       <Icon name="hero-fire" className="size-4" />
@@ -536,7 +544,7 @@ export function DailyChallengePage() {
                         >
                           {evaluation.answered
                             ? selectedOption
-                              ? chineseOptionDisplay(question, selectedOption, dictionary, script)
+                              ? chineseOptionDisplay(question, selectedOption, dictionary, script, language)
                               : parts.blank
                             : '＿＿'}
                         </span>
@@ -564,7 +572,7 @@ export function DailyChallengePage() {
                         id="daily-word"
                         className="mt-3 font-cjk text-5xl font-semibold leading-tight tracking-tight"
                       >
-                        {entryDisplay(targetEntry, script)}
+                        {entryDisplay(targetEntry, script, language)}
                       </p>
                     )}
 
@@ -573,14 +581,14 @@ export function DailyChallengePage() {
                         id="daily-word"
                         className="mt-3 font-cjk text-4xl font-semibold leading-tight tracking-tight"
                       >
-                        {entryDisplay(targetEntry, script)}
+                        {entryDisplay(targetEntry, script, language)}
                       </p>
                     )}
                   </div>
 
                   <div id="daily-options" className="grid grid-cols-2 gap-3">
                     {question.options.map((option) => {
-                      const display = chineseOptionDisplay(question, option, dictionary, script);
+                      const display = chineseOptionDisplay(question, option, dictionary, script, language);
                       const compact = question.type === 'meaning';
                       return (
                         <button
@@ -659,6 +667,7 @@ export function DailyChallengePage() {
                                       correctOption,
                                       dictionary,
                                       script,
+                                      language,
                                     )
                                   : ''}
                               </span>

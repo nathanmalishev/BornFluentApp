@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
 import { levelGradient, matchCountLabel } from './styles';
 import { storeExternalStory } from '../community/storyStorage';
+import { useApp } from '../../lib/store';
+import { languagePath } from '../../lib/languages';
 import type { LibraryCard } from './types';
 
 /** Port of `LanguageAppWeb.LibraryComponents.story_card/1`. */
@@ -16,6 +18,7 @@ export function StoryCard({
   prefix?: string;
   variant?: 'grid' | 'shelf';
 }) {
+  const { language } = useApp();
   const titleEnPresent = card.titleEn !== null && card.titleEn !== undefined && card.titleEn !== '';
   const titleZhPresent = card.titleZh !== null && card.titleZh !== undefined && card.titleZh !== '';
   const title = titleEnPresent ? card.titleEn : card.titleZh;
@@ -31,7 +34,7 @@ export function StoryCard({
         .join(' ')}
     >
       <Link
-        to={`/stories/${card.id}`}
+        to={languagePath(language, `/stories/${card.id}`)}
         state={{ story: card.story }}
         onClick={() => storeExternalStory(card.story)}
         id={`${prefix}-link-${card.id}`}

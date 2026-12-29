@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setApiBaseUrl } from './api';
+import { setApiBaseUrl, setApiLanguage } from './api';
 import {
   __resetMediaStoreForTests,
   __setBackupExclusionImplForTests,
@@ -67,6 +67,7 @@ async function reset() {
   }
   installMediaFetch();
   setApiBaseUrl('http://api.test');
+  setApiLanguage('zh');
   await initMediaStore();
 }
 
@@ -383,6 +384,102 @@ describe('pack install / update / remove lifecycle', () => {
     expect(result.status).toBe('error');
     expect(result.error).toContain('failed');
     expect(await getPackRecord('broken-pack')).toBeUndefined();
+  });
+
+  it('scopes Russian manifest cache and pack IDs and hides the number pack', async () => {
+    setApiLanguage('ru');
+    const manifest = validateMediaManifest({
+      version: 'ru-v1',
+      keys: [
+        { key: 'ru/seed/audio/ru1-4/chapter-1.mp3', bytes: 100 },
+        { key: 'ru/seed/covers/ru1-4.svg', bytes: 50 },
+      ],
+    });
+    expect(listAvailablePacks({ manifest, stories: [] })).toEqual([]);
+
+    const story = {
+      ...testStories[0],
+      id: 1,
+      language: 'ru' as const,
+      coverKey: 'ru/seed/covers/ru1-4.svg',
+      coverUrl: null,
+      chapters: [
+        {
+          ...testStories[0].chapters[0],
+          audioKey: 'ru/seed/audio/ru1-4/chapter-1.mp3',
+          sentences: testStories[0].chapters[0].sentences.map((sentence) => ({
+            ...sentence,
+            audioKey: 'ru/seed/audio/ru1-4/chapter-1/sentence-1.mp3',
+            englishAudioKey: null,
+          })),
+        },
+      ],
+    };
+    const entry = {
+      story,
+      author_username: 'demo',
+      word_list: ['дом'],
+      upvotes_count: 0,
+      upvoted: false,
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    expect(communityStoryPackKeys(story)).toEqual(
+      expect.arrayContaining([
+        'ru/seed/audio/ru1-4/chapter-1.mp3',
+        'ru/seed/audio/ru1-4/chapter-1/sentence-1.mp3',
+        'ru/seed/covers/ru1-4.svg',
+      ]),
+    );
+    const descriptor = communityStoryPackDescriptor(entry, manifest);
+    expect(descriptor.packId).toBe('community-story-ru-1');
+    expect(descriptor.subtitle).toBe('Community story · A1');
+    expect(descriptor.files.every((file) => file.key.startsWith('ru/seed/'))).toBe(true);
+    expect(listAvailablePacks({ manifest, stories: [entry] }).map((p) => p.packId)).toEqual([
+      'community-story-ru-1',
+    ]);
+
+    const fetcher = vi.fn().mockResolvedValue({
+      manifest: { version: 'ru-v1', keys: manifest.keys },
+      etag: 'ru-etag',
+      notModified: false,
+    });
+    const first = await getMediaManifest({ fetcher, now: 1_000_000, ttlMs: 1000, force: true });
+    expect(first?.version).toBe('ru-v1');
+    setApiLanguage('zh');
+    // A different language has its own manifest cache.
+    const zhFetcher = vi.fn().mockResolvedValue({
+      manifest: { version: 'zh-v1', keys: [] },
+      etag: 'zh-etag',
+      notModified: false,
+    });
+    const zh = await getMediaManifest({ fetcher: zhFetcher, now: 1_000_000, ttlMs: 1000 });
+    expect(zhFetcher).toHaveBeenCalledTimes(1);
+    expect(zh?.version).toBe('zh-v1');
+  });
+
+  it('resolves ru/seed keys without a language query and tolerates null cover/audio', async () => {
+    setApiLanguage('ru');
+    const { resolveMedia, storyAudioKeys, isStoryCached } = await import('./mediaStore');
+    const textOnly = {
+      ...testStories[0],
+      id: 2,
+      coverKey: null,
+      coverUrl: null,
+      chapters: testStories[0].chapters.map((chapter) => ({
+        ...chapter,
+        audioKey: null,
+        sentences: chapter.sentences.map((sentence) => ({
+          ...sentence,
+          audioKey: null,
+          englishAudioKey: null,
+        })),
+      })),
+    };
+    expect(storyAudioKeys(textOnly)).toEqual([]);
+    expect(isStoryCached(textOnly)).toBe(false);
+    const resolved = await resolveMedia('ru/seed/covers/ru1-4.svg');
+    expect(resolved.webUrl).toBe('http://api.test/api/v1/media/ru/seed/covers/ru1-4.svg');
+    expect(resolved.webUrl).not.toContain('language=');
   });
 
   it('removes orphaned community packs when stories disappear from the catalog', async () => {

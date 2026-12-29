@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -9,7 +10,8 @@ import { api, errorMessage, type CustomStoryRequest } from '../lib/api';
 import { useApp } from '../lib/store';
 
 export function CustomNewPage() {
-  const { user, setCredits, dictionary, wordProgress } = useApp();
+  const { user, setCredits, dictionary, wordProgress, language } = useApp();
+  const appLanguage = language;
   const { accepted, accept } = useTermsAccepted();
   const [requests, setRequests] = useState<CustomStoryRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,7 +41,7 @@ export function CustomNewPage() {
     for (const progress of entries) {
       if (!progress || progress.status === 'new') continue;
       const entry = dictionary.byId.get(progress.dictionaryEntryId);
-      if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= 9) count += 1;
+      if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= (language === 'ru' ? 6 : 9)) count += 1;
     }
     return count;
   }, [wordProgress, dictionary]);
@@ -86,7 +88,7 @@ export function CustomNewPage() {
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <Link
-                    to="/custom/new/prompt"
+                    to={languagePath(language, '/custom/new/prompt')}
                     id="custom-kind-prompt"
                     className="group flex min-h-32 flex-col items-start gap-2 rounded-2xl border border-base-300/70 bg-base-100/40 p-4 text-left transition-all duration-150 hover:border-primary/40 hover:bg-primary/5 active:scale-[0.98]"
                   >
@@ -100,7 +102,7 @@ export function CustomNewPage() {
                   </Link>
 
                   <Link
-                    to="/custom/new/word_list"
+                    to={languagePath(language, '/custom/new/word_list')}
                     id="custom-kind-word_list"
                     className="group flex min-h-32 flex-col items-start gap-2 rounded-2xl border border-base-300/70 bg-base-100/40 p-4 text-left transition-all duration-150 hover:border-primary/40 hover:bg-primary/5 active:scale-[0.98]"
                   >
@@ -111,12 +113,14 @@ export function CustomNewPage() {
                       Custom Word List
                     </span>
                     <span className="text-xs leading-relaxed text-base-content/55">
-                      Give us your own Chinese words or phrases as a pool.
+                      {language === 'ru'
+                        ? 'Give us your own Russian words or phrases as a pool.'
+                        : 'Give us your own Chinese words or phrases as a pool.'}
                     </span>
                   </Link>
 
                   <Link
-                    to="/custom/new/known_words"
+                    to={languagePath(language, '/custom/new/known_words')}
                     id="custom-kind-known_words"
                     className="group flex min-h-32 flex-col items-start gap-2 rounded-2xl border border-base-300/70 bg-base-100/40 p-4 text-left transition-all duration-150 hover:border-primary/40 hover:bg-primary/5 active:scale-[0.98]"
                   >
@@ -139,7 +143,7 @@ export function CustomNewPage() {
               {!loading && requests.length > 0 && (
                 <div>
                   <Link
-                    to="/custom/stories"
+                    to={languagePath(language, '/custom/stories')}
                     id="custom-view-stories"
                     className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-base-300/70 bg-base-200/40 px-4 py-3 text-left transition-colors hover:border-primary/35 hover:bg-base-200/70"
                   >

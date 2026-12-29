@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { resetApi, login, waitForBoot } from './helpers';
+import { resetApi, login, waitForBoot, ensureLanguage } from './helpers';
 
 test.beforeEach(async ({ request }) => {
   await resetApi(request);
 });
 
 test('auth: guest browse, protected redirect, bad login, good login, logout', async ({ page }) => {
+  await ensureLanguage(page, 'zh');
   await page.goto('/');
   await waitForBoot(page);
   await expect(page.locator('#library-greeting')).toHaveText('你好，reader');

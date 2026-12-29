@@ -7,6 +7,7 @@ import {
   shadowPausePresets,
 } from '../../lib/readerHelpers';
 import type { UserSettings } from '../../lib/settings';
+import { languageConfig, type LanguageCode } from '../../lib/languages';
 
 const SPEEDS: readonly number[] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -48,17 +49,9 @@ function speedClose(a: unknown, b: unknown): boolean {
   return typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.001;
 }
 
-function pinyinModeLabel(mode: string): string {
-  switch (mode) {
-    case 'off':
-      return 'No pinyin';
-    case 'smart':
-      return 'Smart';
-    case 'full':
-      return 'Full pinyin';
-    default:
-      return 'Smart';
-  }
+function pinyinModeLabel(mode: string, language: LanguageCode = 'zh'): string {
+  const labels = languageConfig(language).ui.readingAidModeLabels;
+  return labels[mode as keyof typeof labels] ?? 'Smart';
 }
 
 function fontSizeLabel(size: string): string {
@@ -120,6 +113,7 @@ export interface SettingsSheetProps {
   signedIn: boolean;
   shadowPauseCustom: boolean;
   repeatPauseCustom: boolean;
+  language?: LanguageCode;
   onShadowPauseCustomChange: (value: boolean) => void;
   onRepeatPauseCustomChange: (value: boolean) => void;
   onUpdate: (patch: Partial<UserSettings>) => void;
@@ -132,6 +126,7 @@ export function SettingsSheet({
   signedIn,
   shadowPauseCustom,
   repeatPauseCustom,
+  language = 'zh',
   onShadowPauseCustomChange,
   onRepeatPauseCustomChange,
   onUpdate,
@@ -160,6 +155,7 @@ export function SettingsSheet({
   };
 
   const presets = shadowPausePresets();
+  const config = languageConfig(language);
 
   return (
     <div
@@ -196,13 +192,15 @@ export function SettingsSheet({
         <div className="mt-4 space-y-5">
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium">Pinyin</h3>
-              <span className="text-xs text-base-content/50">{pinyinModeLabel(settings.pinyinMode)}</span>
+              <h3 className="text-sm font-medium">{config.features.readingAidLabel}</h3>
+              <span className="text-xs text-base-content/50">
+                {pinyinModeLabel(settings.pinyinMode, language)}
+              </span>
             </div>
             <div
               className="grid grid-cols-3 gap-1 rounded-xl bg-base-200/70 p-1"
               role="group"
-              aria-label="Pinyin mode"
+              aria-label={`${config.features.readingAidLabel} mode`}
             >
               {(['off', 'smart', 'full'] as const).map((mode) => (
                 <button
@@ -219,23 +217,25 @@ export function SettingsSheet({
             </div>
           </section>
 
-          <section className="flex items-center justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-medium">Tone colors</h3>
-              <p className="text-xs text-base-content/50">Color words by tone</p>
-            </div>
-            <button
-              type="button"
-              id="tone-colors-toggle"
-              role="switch"
-              aria-checked={settings.toneColors ? 'true' : 'false'}
-              aria-label="Tone colors"
-              onClick={() => toggle('toneColors')}
-              className={toggleClass(settings.toneColors)}
-            >
-              <span className={toggleKnobClass(settings.toneColors)}></span>
-            </button>
-          </section>
+          {config.features.tones && (
+            <section className="flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-medium">Tone colors</h3>
+                <p className="text-xs text-base-content/50">Color words by tone</p>
+              </div>
+              <button
+                type="button"
+                id="tone-colors-toggle"
+                role="switch"
+                aria-checked={settings.toneColors ? 'true' : 'false'}
+                aria-label="Tone colors"
+                onClick={() => toggle('toneColors')}
+                className={toggleClass(settings.toneColors)}
+              >
+                <span className={toggleKnobClass(settings.toneColors)}></span>
+              </button>
+            </section>
+          )}
 
           <section className="flex items-center justify-between gap-4">
             <div>

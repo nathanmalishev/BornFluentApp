@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import type { CarStoryCard } from './carStories';
+import { levelLabel, type LanguageCode } from '../../lib/languages';
 import {
   chapterCountLabel,
   levelSelected,
@@ -18,6 +19,7 @@ export interface CarSelectStepProps {
   onToggleCategory: (level: number) => void;
   onClearSelection: () => void;
   onContinue: () => void;
+  language?: LanguageCode;
 }
 
 export function CarSelectStep({
@@ -27,6 +29,7 @@ export function CarSelectStep({
   onToggleCategory,
   onClearSelection,
   onContinue,
+  language = 'zh',
 }: CarSelectStepProps) {
   const [storySearch, setStorySearch] = useState('');
   const [storyPage, setStoryPage] = useState(1);
@@ -37,7 +40,7 @@ export function CarSelectStep({
   );
 
   const pagination = useMemo(
-    () => paginateStories(cards, storySearch, storyPage),
+    () => paginateStories(cards, storySearch, storyPage, language),
     [cards, storySearch, storyPage],
   );
   const { filtered, count, page, pageCount, paged } = pagination;
@@ -147,7 +150,7 @@ export function CarSelectStep({
       </div>
 
       <p className="text-sm leading-relaxed text-base-content/65">
-        Choose whole HSK categories or pick individual stories to play automatically.
+        Choose whole {language === 'ru' ? 'CEFR' : 'HSK'} categories or pick individual stories to play automatically.
       </p>
 
       {levels.length > 0 && (
@@ -186,7 +189,7 @@ export function CarSelectStep({
                       : 'border-base-300/70 bg-base-100/50 text-base-content/75 hover:border-primary/30 hover:bg-base-200/70',
                   ].join(' ')}
                 >
-                  <span>HSK {level}</span>
+                  <span>{levelLabel(language, level)}</span>
                   <span className="text-[0.68rem] font-medium tabular-nums opacity-70">
                     {levelCount}
                   </span>
@@ -271,7 +274,7 @@ export function CarSelectStep({
                     )}
                     <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] font-medium text-base-content/55">
                       <span className="rounded-full bg-base-200/80 px-2 py-0.5">
-                        HSK {card.hskLevel}
+                        {levelLabel(language, card.hskLevel)}
                       </span>
                       <span>{chapterCountLabel(card.chapterCount)}</span>
                       <span

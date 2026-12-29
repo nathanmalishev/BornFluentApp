@@ -11,6 +11,13 @@
  */
 
 import type { Sentence, Story } from "./types";
+import {
+  languageLevels,
+  maxLevel,
+  minLevel,
+  parseLevel,
+  type LanguageCode,
+} from "./languages";
 
 // ---------------------------------------------------------------------------
 // Exact Erlang exsss PRNG (Xorshift116**, 58-bit state words)
@@ -290,6 +297,7 @@ export interface ListeningRoundsOptions {
   seed?: number | string | null;
   limit?: number | null;
   focusSentenceIds?: number[] | null;
+  language?: LanguageCode;
 }
 
 /** Number of questions in one listening game. */
@@ -318,13 +326,22 @@ function normalizeLimit(limit: unknown): number {
   return DEFAULT_LIMIT;
 }
 
-function normalizeHskLevel(level: unknown): number | null {
-  if (typeof level === "number" && Number.isInteger(level) && level >= 1 && level <= 9) {
-    return level;
+function normalizeHskLevel(
+  level: unknown,
+  language: LanguageCode = "zh",
+): number | null {
+  if (typeof level === "number") {
+    return Number.isInteger(level) &&
+      level >= minLevel(language) &&
+      level <= maxLevel(language)
+      ? level
+      : null;
   }
   if (typeof level === "string") {
     const trimmed = level.trim();
-    if (/^[1-9]$/.test(trimmed)) return Number(trimmed);
+    if (/^\d+$/.test(trimmed) || language === "ru") {
+      return parseLevel(language, trimmed);
+    }
   }
   return null;
 }
@@ -441,7 +458,8 @@ export function listListeningRounds(
   opts: ListeningRoundsOptions = {},
 ): ListeningRound[] {
   const limit = Math.min(normalizeLimit(opts.limit), POOL_LIMIT);
-  const hskLevel = normalizeHskLevel(opts.hskLevel);
+  const language = opts.language ?? "zh";
+  const hskLevel = normalizeHskLevel(opts.hskLevel, language);
   const seed = normalizeSeed(opts.seed);
   const focusIds = normalizeFocusIds(opts.focusSentenceIds);
 
@@ -470,9 +488,10 @@ export const listRounds = listListeningRounds;
  */
 export function availableListeningCounts(
   stories: Story[],
+  language: LanguageCode = "zh",
 ): Record<number, number> {
   const counts: Record<number, number> = {};
-  for (const level of HSK_LEVELS) counts[level] = 0;
+  for (const level of languageLevels(language)) counts[level] = 0;
 
   for (const story of stories ?? []) {
     if (!isPublishedOfficial(story)) continue;
@@ -480,8 +499,8 @@ export function availableListeningCounts(
     if (
       typeof level !== "number" ||
       !Number.isInteger(level) ||
-      level < 1 ||
-      level > 9
+      level < minLevel(language) ||
+      level > maxLevel(language)
     ) {
       continue;
     }
@@ -602,7 +621,10 @@ export function recordListeningResult(
   return { misses: next, status: "recorded", miss: updated };
 }
 
-function eligibleSentenceLevels(stories: Story[]): Map<number, number> {
+function eligibleSentenceLevels(
+  stories: Story[],
+  language: LanguageCode = "zh",
+): Map<number, number> {
   const map = new Map<number, number>();
   for (const story of stories ?? []) {
     if (!isPublishedOfficial(story)) continue;
@@ -610,8 +632,8 @@ function eligibleSentenceLevels(stories: Story[]): Map<number, number> {
     if (
       typeof level !== "number" ||
       !Number.isInteger(level) ||
-      level < 1 ||
-      level > 9
+      level < minLevel(language) ||
+      level > maxLevel(language)
     ) {
       continue;
     }
@@ -642,19 +664,20 @@ export function listListeningFocusSentenceIds(
   userId: number,
   hskLevel: number,
   limit = 10,
+  language: LanguageCode = "zh",
 ): number[] {
   if (
     !Number.isInteger(userId) ||
     !Number.isInteger(hskLevel) ||
-    hskLevel < 1 ||
-    hskLevel > 9 ||
+    hskLevel < minLevel(language) ||
+    hskLevel > maxLevel(language) ||
     !Number.isInteger(limit) ||
     limit <= 0
   ) {
     return [];
   }
 
-  const levels = eligibleSentenceLevels(stories);
+  const levels = eligibleSentenceLevels(stories, language);
   const candidates = (misses ?? [])
     .map((miss, index) => ({ miss, index }))
     .filter(
@@ -696,12 +719,13 @@ export function missedCounts(
   misses: ListeningMiss[],
   stories: Story[],
   userId: number,
+  language: LanguageCode = "zh",
 ): Record<number, number> {
   const counts: Record<number, number> = {};
-  for (const level of HSK_LEVELS) counts[level] = 0;
+  for (const level of languageLevels(language)) counts[level] = 0;
   if (!Number.isInteger(userId)) return counts;
 
-  const levels = eligibleSentenceLevels(stories);
+  const levels = eligibleSentenceLevels(stories, language);
   for (const miss of misses ?? []) {
     if (miss.userId !== userId) continue;
     const level = levels.get(miss.sentenceId);

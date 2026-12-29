@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useApp } from '../lib/store';
 
 /** BornFluent brand lockup — mirrors LanguageAppWeb.Layouts.brand/1. */
 export function Brand({
@@ -14,6 +15,7 @@ export function Brand({
   to?: string;
   className?: string;
 }) {
+  const { languageConfig } = useApp();
   const showTagline = tagline === undefined ? size === 'lg' : tagline;
   const markClass = size === 'lg' ? 'size-14' : 'size-7';
   const wordClass = size === 'lg' ? 'text-4xl' : 'text-xl';
@@ -35,7 +37,7 @@ export function Brand({
         </span>
         {showTagline && (
           <span className="mt-2 text-[0.66rem] font-semibold uppercase tracking-[0.18em] text-base-content/55">
-            Mandarin Graded Reader
+            {languageConfig.ui.brandTagline}
           </span>
         )}
       </span>

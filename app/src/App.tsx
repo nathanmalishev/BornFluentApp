@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -8,6 +8,7 @@ import { PlayerProvider } from './lib/audio/PlayerProvider';
 import { RequireAuth } from './components/AuthGuard';
 import { LibraryPage } from './pages/LibraryPage';
 import { CommunityPage } from './pages/CommunityPage';
+import { WelcomePage } from './pages/WelcomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -16,6 +17,12 @@ import { PracticePage } from './pages/PracticePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccountPage } from './pages/AccountPage';
 import { ProgressPage } from './pages/ProgressPage';
+import {
+  invalidLanguageSegment,
+  languageHomePath,
+  stripLanguagePrefix,
+} from './lib/languages';
+import { AppShell } from './components/AppShell';
 
 // Route-level code splitting keeps secondary screens (reader, tone guess,
 // listening, custom stories...) off the initial parse path. Every bottom-nav
@@ -50,7 +57,8 @@ const routeLoaders = {
 type RouteLoaderKey = keyof typeof routeLoaders;
 
 function routeLoaderForPath(path: string): RouteLoaderKey | null {
-  const pathname = path.split(/[?#]/)[0] || '/';
+  const raw = path.split(/[?#]/)[0] || '/';
+  const pathname = stripLanguagePrefix(raw);
   if (pathname === '/') return null;
   if (pathname.startsWith('/stories/')) return 'reader';
   if (pathname === '/car-mode') return 'carMode';
@@ -66,7 +74,7 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/custom') return 'customNew';
   if (pathname.startsWith('/custom/new/')) return 'customDetails';
   if (pathname === '/custom/stories') return 'customStories';
-  if (['/privacy', '/terms', '/support', '/data-deletion'].includes(pathname)) return 'legal';
+  if (['/privacy', '/terms', '/support', '/data-deletion', '/attribution'].includes(pathname)) return 'legal';
   return null;
 }
 
@@ -185,10 +193,29 @@ function DeepLinkHandler() {
  * deep links, e.g. `bornfluent://screenshot?action=login&then=/vocab`.
  */
 function ScreenshotBridge() {
-  const { login, logout, cacheStoryNow, startVocabDownload, dictionary } = useApp();
+  const { login, logout, cacheStoryNow, startVocabDownload, dictionary, setLanguage, resetLanguage } =
+    useApp();
   const navigate = useNavigate();
-  const appRef = useRef({ login, logout, navigate, cacheStoryNow, startVocabDownload, dictionary });
-  appRef.current = { login, logout, navigate, cacheStoryNow, startVocabDownload, dictionary };
+  const appRef = useRef({
+    login,
+    logout,
+    navigate,
+    cacheStoryNow,
+    startVocabDownload,
+    dictionary,
+    setLanguage,
+    resetLanguage,
+  });
+  appRef.current = {
+    login,
+    logout,
+    navigate,
+    cacheStoryNow,
+    startVocabDownload,
+    dictionary,
+    setLanguage,
+    resetLanguage,
+  };
 
   useEffect(() => {
     if ((import.meta as any).env?.VITE_SCREENSHOT_MODE !== '1') return;
@@ -229,6 +256,10 @@ function ScreenshotBridge() {
             .filter((k): k is string => !!k)
             .slice(0, limit);
           await appRef.current.startVocabDownload({ keys });
+        } else if (action === 'setLanguage') {
+          appRef.current.setLanguage(link.params.get('language') || 'zh');
+        } else if (action === 'resetLanguage') {
+          appRef.current.resetLanguage();
         }
       } catch (err) {
         console.error('screenshot bridge action failed', err);
@@ -338,8 +369,195 @@ function useRoutePrefetching(): void {
   }, []);
 }
 
+function FeatureRoute({
+  feature,
+  message,
+  children,
+}: {
+  feature: 'toneGuesser' | 'listeningGame' | 'numberGames' | 'assessment';
+  message: string;
+  children: ReactNode;
+}) {
+  const { language, features, pushFlash } = useApp();
+  const blocked = language === 'ru' && !features[feature];
+  const flashedRef = useRef(false);
+  useEffect(() => {
+    if (blocked && !flashedRef.current) {
+      flashedRef.current = true;
+      pushFlash('info', message);
+    }
+  }, [blocked, message, pushFlash]);
+  if (blocked) return <Navigate to="/ru" replace />;
+  return <>{children}</>;
+}
+
+function RequireLanguageChoice({ children }: { children: ReactNode }) {
+  const { languageChosen } = useApp();
+  if (!languageChosen) return <Navigate to="/welcome" replace />;
+  return <>{children}</>;
+}
+
+function RootHomeRoute() {
+  const { languageChosen, preferredLanguage } = useApp();
+  if (!languageChosen) return <Navigate to="/welcome" replace />;
+  if (preferredLanguage === 'ru') return <Navigate to="/ru" replace />;
+  return <LibraryPage />;
+}
+
+function InvalidLanguagePage({ segment }: { segment: string }) {
+  const { preferredLanguage } = useApp();
+  return (
+    <AppShell hideNav>
+      <div className="mx-auto flex min-h-[60svh] max-w-sm flex-col items-center justify-center gap-4 text-center">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Language</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Unsupported language</h1>
+        <p className="text-sm text-base-content/70">
+          “{segment}” is not available yet. Choose Chinese or Russian to continue.
+        </p>
+        <Link to={languageHomePath(preferredLanguage)} className="btn btn-primary">
+          Back to library
+        </Link>
+      </div>
+    </AppShell>
+  );
+}
+
+function CatchAllRoute() {
+  const location = useLocation();
+  const invalid = invalidLanguageSegment(location.pathname);
+  if (invalid) return <InvalidLanguagePage segment={invalid} />;
+  return <NotFoundPage />;
+}
+
+type RouteEntry = { path: string; element: ReactNode };
+
+function routePath(prefix: '' | '/zh' | '/ru', suffix: string): string {
+  if (suffix === '/') return prefix || '/';
+  return `${prefix}${suffix}`;
+}
+
+function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
+  const p = (suffix: string) => routePath(prefix, suffix);
+  const guarded = (element: ReactNode) => (
+    <RequireLanguageChoice>{element}</RequireLanguageChoice>
+  );
+  const authGuarded = (element: ReactNode) => (
+    <RequireLanguageChoice>
+      <RequireAuth>{element}</RequireAuth>
+    </RequireLanguageChoice>
+  );
+  const routes: RouteEntry[] = [
+    {
+      path: p('/'),
+      element: prefix === '' ? <RootHomeRoute /> : guarded(<LibraryPage />),
+    },
+    { path: p('/welcome'), element: <WelcomePage /> },
+    { path: p('/stories/:id'), element: <ReaderPage /> },
+    { path: p('/car-mode'), element: guarded(<CarModePage />) },
+    { path: p('/community'), element: guarded(<CommunityPage />) },
+    { path: p('/privacy'), element: <LegalPage kind="privacy" /> },
+    { path: p('/terms'), element: <LegalPage kind="terms" /> },
+    { path: p('/support'), element: <LegalPage kind="support" /> },
+    { path: p('/data-deletion'), element: <LegalPage kind="data-deletion" /> },
+    { path: p('/attribution'), element: <LegalPage kind="attribution" /> },
+    { path: p('/users/log-in'), element: <LoginPage /> },
+    { path: p('/users/register'), element: <RegisterPage /> },
+    { path: p('/vocab'), element: authGuarded(<VocabPage />) },
+    { path: p('/vocab/categories'), element: authGuarded(<CategoriesPage />) },
+    { path: p('/vocab/review'), element: authGuarded(<FlashcardsPage />) },
+    {
+      path: p('/vocab/tone-guess'),
+      element: authGuarded(
+        <FeatureRoute
+          feature="toneGuesser"
+          message="This feature is not available for Russian yet."
+        >
+          <ToneGuessPage />
+        </FeatureRoute>,
+      ),
+    },
+    { path: p('/vocab/cloze'), element: authGuarded(<ClozePage />) },
+    { path: p('/vocab/daily'), element: authGuarded(<DailyChallengePage />) },
+    {
+      path: p('/vocab/listen'),
+      element: authGuarded(
+        <FeatureRoute
+          feature="listeningGame"
+          message="This feature is not available for Russian yet."
+        >
+          <ListeningGamePage />
+        </FeatureRoute>,
+      ),
+    },
+    {
+      path: p('/vocab/listen/numbers'),
+      element: authGuarded(
+        <FeatureRoute
+          feature="numberGames"
+          message="Number games are not available for Russian yet."
+        >
+          <NumberListeningPage />
+        </FeatureRoute>,
+      ),
+    },
+    {
+      path: p('/vocab/listen/numbers/spot'),
+      element: authGuarded(
+        <FeatureRoute
+          feature="numberGames"
+          message="Number games are not available for Russian yet."
+        >
+          <NumberSpotPage />
+        </FeatureRoute>,
+      ),
+    },
+    {
+      path: p('/practice'),
+      element: authGuarded(
+        <FeatureRoute
+          feature="assessment"
+          message="Pronunciation practice is not available for Russian yet."
+        >
+          <PracticePage />
+        </FeatureRoute>,
+      ),
+    },
+    {
+      path: p('/practice/setup'),
+      element: authGuarded(
+        <FeatureRoute
+          feature="assessment"
+          message="Pronunciation practice is not available for Russian yet."
+        >
+          <PracticeSetupPage />
+        </FeatureRoute>,
+      ),
+    },
+    { path: p('/settings'), element: authGuarded(<SettingsPage />) },
+    { path: p('/account'), element: authGuarded(<AccountPage />) },
+    { path: p('/progress'), element: authGuarded(<ProgressPage />) },
+    { path: p('/custom'), element: authGuarded(<CustomNewPage />) },
+    { path: p('/custom/new/:kind'), element: authGuarded(<CustomDetailsPage />) },
+    { path: p('/custom/stories'), element: authGuarded(<CustomStoriesPage />) },
+    { path: p('/users/log-out'), element: <Navigate to={languageHomePath(prefix === '/ru' ? 'ru' : 'zh')} replace /> },
+  ];
+  if (prefix !== '') {
+    routes.push({
+      path: prefix,
+      element: <Navigate to={languageHomePath(prefix === '/ru' ? 'ru' : 'zh')} replace />,
+    });
+  }
+  return routes;
+}
+
 export function AppRoutes() {
   useRoutePrefetching();
+  const routes: RouteEntry[] = [
+    ...studyRoutes(''),
+    ...studyRoutes('/zh'),
+    ...studyRoutes('/ru'),
+    { path: '*', element: <CatchAllRoute /> },
+  ];
   return (
     <>
       <ScrollToTop />
@@ -347,154 +565,9 @@ export function AppRoutes() {
       <ScreenshotBridge />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-        <Route path="/" element={<LibraryPage />} />
-        <Route path="/stories/:id" element={<ReaderPage />} />
-        <Route path="/car-mode" element={<CarModePage />} />
-        <Route path="/community" element={<CommunityPage />} />
-        <Route path="/privacy" element={<LegalPage kind="privacy" />} />
-        <Route path="/terms" element={<LegalPage kind="terms" />} />
-        <Route path="/support" element={<LegalPage kind="support" />} />
-        <Route path="/data-deletion" element={<LegalPage kind="data-deletion" />} />
-        <Route path="/users/log-in" element={<LoginPage />} />
-        <Route path="/users/register" element={<RegisterPage />} />
-        <Route
-          path="/vocab"
-          element={
-            <RequireAuth>
-              <VocabPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/categories"
-          element={
-            <RequireAuth>
-              <CategoriesPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/review"
-          element={
-            <RequireAuth>
-              <FlashcardsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/tone-guess"
-          element={
-            <RequireAuth>
-              <ToneGuessPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/cloze"
-          element={
-            <RequireAuth>
-              <ClozePage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/daily"
-          element={
-            <RequireAuth>
-              <DailyChallengePage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/listen"
-          element={
-            <RequireAuth>
-              <ListeningGamePage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/listen/numbers"
-          element={
-            <RequireAuth>
-              <NumberListeningPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/vocab/listen/numbers/spot"
-          element={
-            <RequireAuth>
-              <NumberSpotPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/practice"
-          element={
-            <RequireAuth>
-              <PracticePage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/practice/setup"
-          element={
-            <RequireAuth>
-              <PracticeSetupPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/settings"
-          element={
-            <RequireAuth>
-              <SettingsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/account"
-          element={
-            <RequireAuth>
-              <AccountPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/progress"
-          element={
-            <RequireAuth>
-              <ProgressPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/custom"
-          element={
-            <RequireAuth>
-              <CustomNewPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/custom/new/:kind"
-          element={
-            <RequireAuth>
-              <CustomDetailsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/custom/stories"
-          element={
-            <RequireAuth>
-              <CustomStoriesPage />
-            </RequireAuth>
-          }
-        />
-          <Route path="/users/log-out" element={<Navigate to="/" replace />} />
-          <Route path="*" element={<NotFoundPage />} />
+          {routes.map((route) => (
+            <Route key={route.path} path={route.path} element={route.element} />
+          ))}
         </Routes>
       </Suspense>
     </>

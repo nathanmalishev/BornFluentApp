@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Icon } from '../Icon';
 import { useApp } from '../../lib/store';
+import { languagePath } from '../../lib/languages';
 
 /** Port of the `custom-terms-gate` section from custom_story_live.ex. */
 export function CustomTermsGate({ onAccepted }: { onAccepted: () => void }) {
-  const { pushFlash } = useApp();
+  const { pushFlash, language } = useApp();
   const [checked, setChecked] = useState(false);
 
   function onSubmit(e: FormEvent) {
@@ -65,7 +66,7 @@ export function CustomTermsGate({ onAccepted }: { onAccepted: () => void }) {
             I have read and agree to the{' '}
             <a
               id="custom-terms-link"
-              href="/terms#custom-stories"
+              href={languagePath(language, '/terms#custom-stories')}
               target="_blank"
               rel="noopener"
               className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"

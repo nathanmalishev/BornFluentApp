@@ -7,6 +7,7 @@ import {
   shadowPausePresets,
 } from '../../lib/readerHelpers';
 import type { CarOptionsState } from './carUrl';
+import type { LanguageCode } from '../../lib/languages';
 import { carPauseId, carPillClass, selectedCountLabel, speedClose } from './carStories';
 import {
   MAX_REPEAT_STORY_COUNT,
@@ -20,6 +21,7 @@ export interface CarOptionsStepProps {
   onBack: () => void;
   onChange: (patch: Partial<CarOptionsState>) => void;
   onStart: () => void;
+  language?: LanguageCode;
 }
 
 function Toggle({
@@ -241,7 +243,9 @@ export function CarOptionsStep({
   onBack,
   onChange,
   onStart,
+  language = 'zh',
 }: CarOptionsStepProps) {
+  const targetLabel = language === 'ru' ? 'Russian' : 'Chinese';
   return (
     <section id="car-mode-options" className="space-y-4">
       <button
@@ -266,8 +270,8 @@ export function CarOptionsStep({
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">English mode</h2>
             <p className="text-xs leading-relaxed text-base-content/55">
-              Play each sentence in Chinese, play English, then play Chinese again. Shadow mode
-              controls the pauses around the English segment.
+              Play each sentence in {targetLabel}, play English, then play {targetLabel} again.
+              Shadow mode controls the pauses around the English segment.
             </p>
           </div>
           <Toggle
@@ -305,7 +309,7 @@ export function CarOptionsStep({
             <h2 className="text-sm font-semibold">Shadow mode</h2>
             <p className="text-xs leading-relaxed text-base-content/55">
               Pause after each sentence before moving on. In English mode this pauses before
-              English and again after the Chinese replay.
+              English and again after the {targetLabel} replay.
             </p>
           </div>
           <Toggle
@@ -339,8 +343,8 @@ export function CarOptionsStep({
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">Repeat sentence</h2>
             <p className="text-xs leading-relaxed text-base-content/55">
-              Always add one extra replay of each Chinese sentence. In English mode this plays
-              once more after the Chinese replay.
+              Always add one extra replay of each {targetLabel} sentence. In English mode this plays
+              once more after the {targetLabel} replay.
             </p>
           </div>
           <Toggle
@@ -356,7 +360,7 @@ export function CarOptionsStep({
             idPrefix="car-repeat-pause"
             controlsId="car-repeat-pause-controls"
             labelText="Repeat pause"
-            groupAriaLabel="Pause after the repeated Chinese sentence"
+            groupAriaLabel={`Pause after the repeated ${targetLabel} sentence`}
             value={options.repeatPauseSeconds}
             custom={options.repeatPauseCustom}
             inputAriaLabel="Custom repeat pause in seconds"

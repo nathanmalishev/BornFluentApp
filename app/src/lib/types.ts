@@ -73,6 +73,8 @@ export interface StoryCast {
 
 export interface Story {
   id: number;
+  /** Optional content-language metadata (Russian bundled content). */
+  language?: 'zh' | 'ru';
   slug: string;
   titleZh: string;
   titleEn: string;
@@ -89,12 +91,14 @@ export interface Story {
 
 export interface Catalog {
   schemaVersion: number;
+  language?: 'zh' | 'ru';
   generatedAt: string | null;
   stories: Story[];
 }
 
 export interface DictionaryFile {
   schemaVersion?: number;
+  language?: 'zh' | 'ru';
   entries: DictionaryEntry[];
 }
 

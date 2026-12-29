@@ -16,20 +16,31 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, ApiError, errorMessage, setAuthToken, type SyncState } from './api';
+import { useLocation } from 'react-router-dom';
+import { api, ApiError, errorMessage, setApiLanguage, setAuthToken, type SyncState } from './api';
 import {
   buildCatalogIndex,
   buildDictionaryIndex,
   loadCachedServerDictionaryEntries,
   loadCatalogJson,
   loadDictionaryJson,
+  loadFormsIndex,
   loadServerDictionaryEntries,
   mergeDictionaryEntries,
   storyKnownWordStats,
   storyWordCount as countStoryWords,
   type CatalogIndex,
   type DictionaryIndex,
+  type FormsIndex,
 } from './catalog';
+import {
+  DEFAULT_LANGUAGE,
+  languageConfig,
+  languageFromPath,
+  normalizeLanguage,
+  type LanguageCode,
+  type LanguageConfig,
+} from './languages';
 import {
   addActivityEvent,
   clearActivity,
@@ -60,8 +71,16 @@ import {
 } from './activity';
 import {
   OUTBOX_KEY,
+  OUTBOX_KEY_V2,
   ackOutboxBatch,
+  createEmptyMultiOutbox,
   createEmptyOutbox,
+  hasAnyPendingOutbox,
+  languagesWithPendingOutbox,
+  normalizeMultiOutbox,
+  outboxForLanguage,
+  pendingOutboxCountAll,
+  setOutboxForLanguage,
   enqueueCategory,
   enqueueDeletedCategory,
   enqueueDeletedListeningMiss,
@@ -87,6 +106,7 @@ import {
   removeOutboxRecord,
   syncConflictSignature,
   takeOutboxBatch,
+  type MultiLanguageOutbox,
   type SyncConflict,
   type SyncOutbox,
 } from './syncQueue';
@@ -199,12 +219,28 @@ export interface FlashMessage {
   message: string;
 }
 
+export interface LanguageBucket {
+  wordProgress: Record<string, WordProgress>;
+  storyProgress: Record<string, StoryProgress>;
+  listeningMisses: Record<string, ListeningMiss>;
+  customDictionaryEntries: DictionaryEntry[];
+  activity: ActivityEvent[];
+  dailyChallenge: Record<string, unknown>;
+}
+
 export interface PersistedState {
   schemaVersion: number;
+  /** Device-local study-language preference (not part of sync settings). */
+  preferredLanguage: LanguageCode;
+  /** True once the user has chosen a study language on this device. */
+  languageChosen: boolean;
   sessionToken: string | null;
   user: ApiUser | null;
   serverRevision: number;
   settings: UserSettings;
+  /** Per-language local state buckets (IDs overlap between zh/ru). */
+  languages: Record<LanguageCode, LanguageBucket>;
+  /** Active-language view mirrors (kept in sync on persist). */
   wordProgress: Record<string, WordProgress>;
   storyProgress: Record<string, StoryProgress>;
   categories: Category[];
@@ -239,13 +275,87 @@ const DEFAULT_OFFLINE_LIBRARY: OfflineLibraryDownload = {
   error: null,
 };
 
+function emptyBucket(): LanguageBucket {
+  return {
+    wordProgress: {},
+    storyProgress: {},
+    listeningMisses: {},
+    customDictionaryEntries: [],
+    activity: [],
+    dailyChallenge: {},
+  };
+}
+
+function normalizeBucket(raw: any): LanguageBucket {
+  const base = emptyBucket();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    wordProgress: raw.wordProgress && typeof raw.wordProgress === 'object' ? raw.wordProgress : {},
+    storyProgress: raw.storyProgress && typeof raw.storyProgress === 'object' ? raw.storyProgress : {},
+    listeningMisses:
+      raw.listeningMisses && typeof raw.listeningMisses === 'object' ? raw.listeningMisses : {},
+    customDictionaryEntries: Array.isArray(raw.customDictionaryEntries)
+      ? raw.customDictionaryEntries
+      : [],
+    activity: Array.isArray(raw.activity) ? raw.activity : [],
+    dailyChallenge:
+      raw.dailyChallenge && typeof raw.dailyChallenge === 'object' ? raw.dailyChallenge : {},
+  };
+}
+
+function emptyLanguageBuckets(): Record<LanguageCode, LanguageBucket> {
+  return { zh: emptyBucket(), ru: emptyBucket() };
+}
+
+/** Copies the active-language top-level view into its bucket. */
+function syncActiveBucket(state: PersistedState, language: LanguageCode): PersistedState {
+  const bucket: LanguageBucket = {
+    wordProgress: state.wordProgress,
+    storyProgress: state.storyProgress,
+    listeningMisses: state.listeningMisses,
+    customDictionaryEntries: state.customDictionaryEntries,
+    activity: state.activity,
+    dailyChallenge: state.languages[language]?.dailyChallenge ?? {},
+  };
+  return {
+    ...state,
+    schemaVersion: 3,
+    languages: {
+      ...state.languages,
+      [language]: bucket,
+    },
+  };
+}
+
+/** Switches the top-level active-language view to the target bucket. */
+function viewLanguageBucket(
+  state: PersistedState,
+  language: LanguageCode,
+  sourceLanguage?: LanguageCode,
+): PersistedState {
+  const source = sourceLanguage ?? state.preferredLanguage;
+  const synced = syncActiveBucket(state, source);
+  const bucket = synced.languages[language] ?? emptyBucket();
+  return {
+    ...synced,
+    wordProgress: bucket.wordProgress,
+    storyProgress: bucket.storyProgress,
+    listeningMisses: bucket.listeningMisses,
+    customDictionaryEntries: bucket.customDictionaryEntries,
+    activity: bucket.activity,
+  };
+}
+
 function defaultState(): PersistedState {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
+    preferredLanguage: DEFAULT_LANGUAGE,
+    languageChosen: false,
     sessionToken: null,
     user: null,
     serverRevision: 0,
     settings: DEFAULT_SETTINGS,
+    languages: emptyLanguageBuckets(),
     wordProgress: {},
     storyProgress: {},
     categories: [],
@@ -266,18 +376,58 @@ function defaultState(): PersistedState {
 export function loadPersisted(raw: any): PersistedState {
   const base = defaultState();
   if (!raw || typeof raw !== 'object') return base;
-  return {
-    ...base,
-    ...raw,
-    serverRevision: typeof raw.serverRevision === 'number' ? raw.serverRevision : 0,
-    settings: normalizeSettings(raw.settings || {}),
-    wordProgress: raw.wordProgress || {},
-    storyProgress: raw.storyProgress || {},
-    categories: Array.isArray(raw.categories) ? raw.categories : [],
-    listeningMisses: raw.listeningMisses || {},
+  const hasBuckets = !!raw.languages && typeof raw.languages === 'object';
+  const legacyZh: LanguageBucket = {
+    wordProgress: raw.wordProgress && typeof raw.wordProgress === 'object' ? raw.wordProgress : {},
+    storyProgress: raw.storyProgress && typeof raw.storyProgress === 'object' ? raw.storyProgress : {},
+    listeningMisses:
+      raw.listeningMisses && typeof raw.listeningMisses === 'object' ? raw.listeningMisses : {},
     customDictionaryEntries: Array.isArray(raw.customDictionaryEntries)
       ? raw.customDictionaryEntries
       : [],
+    activity: Array.isArray(raw.activity) ? raw.activity : [],
+    dailyChallenge: {},
+  };
+  const zhBucket = hasBuckets ? normalizeBucket(raw.languages?.zh) : normalizeBucket(legacyZh);
+  const ruBucket = hasBuckets ? normalizeBucket(raw.languages?.ru) : emptyBucket();
+  const languages: Record<LanguageCode, LanguageBucket> = { zh: zhBucket, ru: ruBucket };
+  const preferredLanguage =
+    normalizeLanguage(raw.preferredLanguage ?? raw.chosenLanguage ?? raw.defaultLanguage) ??
+    DEFAULT_LANGUAGE;
+  const languageChosen =
+    typeof raw.languageChosen === 'boolean'
+      ? raw.languageChosen
+      : true; // existing persisted state migrates as an already-chosen user
+  const preferredBucket = languages[preferredLanguage];
+  const activeTop = hasBuckets
+    ? {
+        wordProgress: preferredBucket.wordProgress,
+        storyProgress: preferredBucket.storyProgress,
+        listeningMisses: preferredBucket.listeningMisses,
+        customDictionaryEntries: preferredBucket.customDictionaryEntries,
+        activity: preferredBucket.activity,
+      }
+    : {
+        wordProgress: zhBucket.wordProgress,
+        storyProgress: zhBucket.storyProgress,
+        listeningMisses: zhBucket.listeningMisses,
+        customDictionaryEntries: zhBucket.customDictionaryEntries,
+        activity: zhBucket.activity,
+      };
+  return {
+    ...base,
+    ...raw,
+    schemaVersion: 3,
+    preferredLanguage,
+    languageChosen,
+    languages,
+    serverRevision: typeof raw.serverRevision === 'number' ? raw.serverRevision : 0,
+    settings: normalizeSettings(raw.settings || {}),
+    wordProgress: activeTop.wordProgress,
+    storyProgress: activeTop.storyProgress,
+    categories: Array.isArray(raw.categories) ? raw.categories : [],
+    listeningMisses: activeTop.listeningMisses,
+    customDictionaryEntries: activeTop.customDictionaryEntries,
     offline: {
       offlineMode: raw.offline?.offlineMode === true,
       autoCacheStories: raw.offline?.autoCacheStories !== false,
@@ -288,8 +438,32 @@ export function loadPersisted(raw: any): PersistedState {
       },
     },
     retention: normalizeRetention(raw.retention),
-    activity: Array.isArray(raw.activity) ? raw.activity : [],
+    activity: activeTop.activity,
     lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null,
+  };
+}
+
+async function loadLanguageContent(
+  language: LanguageCode,
+  customEntries: DictionaryEntry[] = [],
+): Promise<{ catalog: CatalogIndex; dictionary: DictionaryIndex; forms: FormsIndex }> {
+  const [catalogJson, bundledEntries, cachedServerEntries, forms] = await Promise.all([
+    loadCatalogJson(language),
+    loadDictionaryJson(language),
+    loadCachedServerDictionaryEntries(language),
+    loadFormsIndex(language),
+  ]);
+  const catalogIdx = buildCatalogIndex(catalogJson, language);
+  const bundledWithServer = mergeDictionaryEntries(bundledEntries, cachedServerEntries);
+  const knownIds = new Set(bundledWithServer.map((entry) => entry.id));
+  const allEntries = [
+    ...bundledWithServer,
+    ...customEntries.filter((entry) => !knownIds.has(entry.id)),
+  ];
+  return {
+    catalog: catalogIdx,
+    dictionary: buildDictionaryIndex(allEntries, language),
+    forms,
   };
 }
 
@@ -461,6 +635,7 @@ function sameArrayContents<T>(a: T[], b: T[]): boolean {
 
 interface MergeServerOptions {
   adoptSettings?: boolean;
+  language?: LanguageCode;
   me?: { user?: ApiUser; settings?: Record<string, unknown> | null } | null;
   onConflicts?: (conflicts: SyncConflict[]) => void;
 }
@@ -484,7 +659,12 @@ function applyServerSyncToState(
 
   const remoteSettings = sync?.settings ?? opts.me?.settings ?? null;
   if (remoteSettings && (opts.adoptSettings || !outbox.settings)) {
-    const normalized = normalizeSettings(remoteSettings as any);
+    // Wire settings are the 13 mobile keys (no `script`): preserve local-only
+    // fields such as the Chinese script preference when applying remote data.
+    const normalized = normalizeSettings({
+      ...(current.settings as unknown as Record<string, unknown>),
+      ...(remoteSettings as Record<string, unknown>),
+    });
     if (!shallowEqualValue(current.settings, normalized)) {
       setField('settings', normalized);
     }
@@ -547,6 +727,7 @@ function applyServerSyncToState(
     const remoteMisses = serverListeningMissesToLocal(sync.listeningMisses || []);
     const conflicts = detectSyncConflicts({
       outbox,
+      language: opts.language,
       localSettings: current.settings as unknown as Record<string, unknown>,
       remoteSettings,
       localWordProgress: current.wordProgress,
@@ -587,6 +768,49 @@ function applyServerSyncToState(
   return next;
 }
 
+function applyServerSyncForLanguage(
+  current: PersistedState,
+  language: LanguageCode,
+  activeLanguage: LanguageCode,
+  sync: SyncState | null | undefined,
+  outbox: SyncOutbox,
+  opts: MergeServerOptions = {},
+): PersistedState {
+  const mergeOpts = { ...opts, language };
+  if (language === activeLanguage) {
+    return applyServerSyncToState(current, sync, outbox, mergeOpts);
+  }
+  const bucket = current.languages[language];
+  const view: PersistedState = {
+    ...current,
+    wordProgress: bucket.wordProgress,
+    storyProgress: bucket.storyProgress,
+    listeningMisses: bucket.listeningMisses,
+    customDictionaryEntries: bucket.customDictionaryEntries,
+    activity: bucket.activity,
+  };
+  const merged = applyServerSyncToState(view, sync, outbox, mergeOpts);
+  const nextBucket: LanguageBucket = {
+    ...bucket,
+    wordProgress: merged.wordProgress,
+    storyProgress: merged.storyProgress,
+    listeningMisses: merged.listeningMisses,
+    customDictionaryEntries: merged.customDictionaryEntries,
+    activity: merged.activity,
+  };
+  return {
+    ...merged,
+    // Keep the active-language top-level view untouched while updating the
+    // shared server metadata (revision/settings/categories/user).
+    wordProgress: current.wordProgress,
+    storyProgress: current.storyProgress,
+    listeningMisses: current.listeningMisses,
+    customDictionaryEntries: current.customDictionaryEntries,
+    activity: current.activity,
+    languages: { ...current.languages, [language]: nextBucket },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
@@ -608,6 +832,14 @@ export interface DueWordRow extends WordProgress {
 export interface AppContextValue {
   booted: boolean;
   bootError: string | null;
+  /** Active route-driven study language (`/ru/*` → ru; unprefixed → zh). */
+  language: LanguageCode;
+  languageConfig: LanguageConfig;
+  features: LanguageConfig['features'];
+  preferredLanguage: LanguageCode;
+  languageChosen: boolean;
+  setLanguage: (language: unknown) => void;
+  resetLanguage: () => void;
   catalog: CatalogIndex;
   dictionary: DictionaryIndex;
   user: ApiUser | null;
@@ -706,11 +938,17 @@ export interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const routeLanguage = languageFromPath(location.pathname);
+  const [activeLanguage, setActiveLanguage] = useState<LanguageCode>(routeLanguage);
+  const activeLanguageRef = useRef<LanguageCode>(routeLanguage);
   const [booted, setBooted] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [state, setState] = useState<PersistedState>(defaultState);
   const [catalog, setCatalog] = useState<CatalogIndex | null>(null);
   const [dictionary, setDictionary] = useState<DictionaryIndex | null>(null);
+  const contentLoadSeqRef = useRef(0);
+  const formsRef = useRef<FormsIndex | null>(null);
   const [online, setOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   );
@@ -739,7 +977,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Background sync queue (persisted outbox, coalesced per record).
   const onlineRef = useRef(online);
   onlineRef.current = online;
-  const outboxRef = useRef<SyncOutbox>(createEmptyOutbox());
+  const outboxRef = useRef<MultiLanguageOutbox>(createEmptyMultiOutbox());
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushInFlightRef = useRef(false);
   const flushOutboxRef = useRef<() => Promise<void>>(async () => {});
@@ -748,6 +986,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const unmountedRef = useRef(false);
   const activityDedupeRef = useRef<Map<string, number>>(new Map());
   const [clockTick, setClockTick] = useState(0);
+  const [allActivity, setAllActivity] = useState<ActivityEvent[]>([]);
 
   const pushFlash = useCallback((kind: 'info' | 'error', message: string) => {
     const id = ++flashSeq.current;
@@ -793,9 +1032,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const persist = useCallback((next: PersistedState) => {
-    stateRef.current = next;
-    setState(next);
-    void kvSet(STATE_KEY, next).catch((err) => console.warn('persist failed', err));
+    const synced = syncActiveBucket(next, activeLanguageRef.current);
+    stateRef.current = synced;
+    setState(synced);
+    void kvSet(STATE_KEY, synced).catch((err) => console.warn('persist failed', err));
+    return synced;
   }, []);
 
   const mutate = useCallback(
@@ -803,8 +1044,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const next = fn(current);
       if (next === current) return current;
-      persist(next);
-      return next;
+      return persist(next);
     },
     [persist],
   );
@@ -843,25 +1083,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [catalogJson, dictEntries, cachedServerEntries, saved, savedOutbox, , storedActivity] =
-          await Promise.all([
-            loadCatalogJson(),
-            loadDictionaryJson(),
-            loadCachedServerDictionaryEntries(),
-            kvGet<PersistedState>(STATE_KEY),
-            kvGet<SyncOutbox>(OUTBOX_KEY),
-            initMediaStore(),
-            getAllActivityEvents(),
-          ]);
+        const initialLanguage = activeLanguageRef.current;
+        setApiLanguage(initialLanguage);
+        const [saved, savedOutboxV2, savedOutboxV1, , storedActivity] = await Promise.all([
+          kvGet<PersistedState>(STATE_KEY),
+          kvGet<MultiLanguageOutbox>(OUTBOX_KEY_V2),
+          kvGet<SyncOutbox>(OUTBOX_KEY),
+          initMediaStore(),
+          getAllActivityEvents(),
+        ]);
         if (cancelled) return;
         let loaded = loadPersisted(saved);
+        loaded = viewLanguageBucket(loaded, initialLanguage, loaded.preferredLanguage);
+        const storedForLanguage = storedActivity.filter(
+          (event) => (event.language ?? 'zh') === initialLanguage,
+        );
         if (storedActivity.length > 0) {
-          loaded = { ...loaded, activity: storedActivity };
+          loaded = {
+            ...loaded,
+            activity: storedForLanguage.length > 0 ? storedForLanguage : loaded.activity.filter(
+              (event) => (event.language ?? 'zh') === initialLanguage,
+            ),
+          };
+          setAllActivity(storedActivity);
         } else if (loaded.activity.length > 0) {
           // Migrate legacy persisted events into the dedicated activity store.
           for (const event of loaded.activity) {
-            await addActivityEvent(event);
+            await addActivityEvent({ ...event, language: event.language ?? 'zh' });
           }
+          setAllActivity(loaded.activity.map((event) => ({ ...event, language: event.language ?? 'zh' })));
+        } else {
+          setAllActivity([]);
         }
         const pruned = pruneActivityEvents(
           loaded.activity,
@@ -880,19 +1132,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
             void deleteActivityEventsBefore(cutoff);
           }
         }
-        const catIdx = buildCatalogIndex(catalogJson);
-        const customDictEntries = loaded.customDictionaryEntries || [];
-        const bundledWithServer = mergeDictionaryEntries(dictEntries, cachedServerEntries);
-        const knownDictIds = new Set(bundledWithServer.map((entry) => entry.id));
-        const allDictEntries = [
-          ...bundledWithServer,
-          ...customDictEntries.filter((entry) => !knownDictIds.has(entry.id)),
-        ];
-        const dictIdx = buildDictionaryIndex(allDictEntries);
-        catalogRef.current = catIdx;
-        dictionaryRef.current = dictIdx;
-        setCatalog(catIdx);
-        setDictionary(dictIdx);
+        const content = await loadLanguageContent(
+          initialLanguage,
+          loaded.customDictionaryEntries || [],
+        );
+        if (cancelled) return;
+        catalogRef.current = content.catalog;
+        dictionaryRef.current = content.dictionary;
+        formsRef.current = content.forms;
+        setCatalog(content.catalog);
+        setDictionary(content.dictionary);
         // A previous download interrupted by app exit becomes paused.
         const interruptedOfflineLibrary =
           loaded.offline.offlineLibrary.status === 'downloading';
@@ -924,16 +1173,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
           loaded.offline.offlineMode &&
           (interruptedOfflineLibrary ||
             loaded.offline.offlineLibrary.status === 'paused');
-        stateRef.current = loaded;
-        setState(loaded);
-        const restoredOutbox = normalizeOutbox(savedOutbox);
+        const syncedLoaded = syncActiveBucket(loaded, initialLanguage);
+        stateRef.current = syncedLoaded;
+        setState(syncedLoaded);
+        const restoredOutbox = normalizeMultiOutbox(savedOutboxV2 ?? savedOutboxV1);
         outboxRef.current =
           loaded.user && typeof loaded.user.id === 'number'
-            ? prepareOutbox(restoredOutbox, loaded.user.id)
+            ? {
+                version: 2,
+                languages: {
+                  zh: prepareOutbox(restoredOutbox.languages.zh, loaded.user.id),
+                  ru: prepareOutbox(restoredOutbox.languages.ru, loaded.user.id),
+                },
+              }
             : restoredOutbox;
+        // Persist the migrated v2 outbox (legacy v1 migrates to zh).
+        if (!savedOutboxV2) {
+          void kvSet(OUTBOX_KEY_V2, outboxRef.current).catch(() => undefined);
+        }
         patchSyncStatus({
           status: onlineRef.current === false ? 'offline' : 'idle',
-          pendingCount: pendingOutboxCount(outboxRef.current),
+          pendingCount: pendingOutboxCountAll(outboxRef.current),
           lastSyncedAt: loaded.lastSyncedAt ?? null,
           lastError: null,
         });
@@ -965,13 +1225,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Optional background dictionary refresh: the bundled dictionary is
         // already loaded and rendered; merge DB-only entries when they arrive.
         void (async () => {
-          const serverEntries = await loadServerDictionaryEntries();
+          const serverEntries = await loadServerDictionaryEntries(initialLanguage);
           if (cancelled || !serverEntries || serverEntries.length === 0) return;
+          if (activeLanguageRef.current !== initialLanguage) return;
           const current = dictionaryRef.current;
           if (!current) return;
           const merged = mergeDictionaryEntries(current.entries, serverEntries);
           if (merged === current.entries) return;
-          const nextIndex = buildDictionaryIndex(merged);
+          const nextIndex = buildDictionaryIndex(merged, initialLanguage);
           dictionaryRef.current = nextIndex;
           setDictionary(nextIndex);
         })();
@@ -990,7 +1251,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               }
               // Network errors: stay local-first, keep the cached session.
             }
-            if (hasPendingOutbox(outboxRef.current)) {
+            if (hasAnyPendingOutbox(outboxRef.current)) {
               scheduleFlush(0);
             }
           }
@@ -1005,6 +1266,65 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Route-driven language transitions (`/ru/*` ↔ `/zh/*`/unprefixed).
+  useEffect(() => {
+    if (!booted) return;
+    const nextLanguage = routeLanguage;
+    const previous = activeLanguageRef.current;
+    if (nextLanguage === previous) return;
+    const seq = ++contentLoadSeqRef.current;
+    activeLanguageRef.current = nextLanguage;
+    setActiveLanguage(nextLanguage);
+    setApiLanguage(nextLanguage);
+    mutate((s) => viewLanguageBucket(s, nextLanguage, previous));
+    void getAllActivityEvents().then((allEvents) => {
+      if (seq !== contentLoadSeqRef.current || activeLanguageRef.current !== nextLanguage) return;
+      setAllActivity(allEvents);
+      mutate((current) => ({
+        ...current,
+        activity: allEvents.filter(
+          (event) => (event.language ?? 'zh') === nextLanguage,
+        ),
+      }));
+      if (stateRef.current.retention.reminderEnabled) {
+        void rescheduleReminderIfNeeded(
+          stateRef.current.retention,
+          new Date(),
+          nextLanguage,
+        );
+      }
+    });
+    const bucket = stateRef.current.languages[nextLanguage];
+    void loadLanguageContent(nextLanguage, bucket?.customDictionaryEntries ?? [])
+      .then((content) => {
+        if (seq !== contentLoadSeqRef.current) return;
+        if (activeLanguageRef.current !== nextLanguage) return;
+        catalogRef.current = content.catalog;
+        dictionaryRef.current = content.dictionary;
+        formsRef.current = content.forms;
+        setCatalog(content.catalog);
+        setDictionary(content.dictionary);
+        setMediaVersion((v) => v + 1);
+        // Refresh server dictionary delta for this language in the background.
+        void (async () => {
+          const serverEntries = await loadServerDictionaryEntries(nextLanguage);
+          if (!serverEntries || serverEntries.length === 0) return;
+          if (seq !== contentLoadSeqRef.current || activeLanguageRef.current !== nextLanguage) return;
+          const current = dictionaryRef.current;
+          if (!current) return;
+          const merged = mergeDictionaryEntries(current.entries, serverEntries);
+          if (merged === current.entries) return;
+          const nextIndex = buildDictionaryIndex(merged, nextLanguage);
+          dictionaryRef.current = nextIndex;
+          setDictionary(nextIndex);
+        })();
+      })
+      .catch((err: any) => {
+        if (seq !== contentLoadSeqRef.current) return;
+        setBootError(err?.message || 'Failed to load app content');
+      });
+  }, [booted, routeLanguage, mutate]);
+
   // Online/offline listeners + media refresh when coming online
   useEffect(() => {
     const onOnline = () => {
@@ -1013,9 +1333,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const s = stateRef.current;
       if (s.sessionToken && s.user) {
         patchSyncStatus({
-          status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+          status: hasAnyPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
           lastError: null,
-          pendingCount: pendingOutboxCount(outboxRef.current),
+          pendingCount: pendingOutboxCountAll(outboxRef.current),
         });
       } else {
         patchSyncStatus({ status: 'idle', lastError: null });
@@ -1026,7 +1346,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setOnline(false);
       patchSyncStatus({
         status: 'offline',
-        pendingCount: pendingOutboxCount(outboxRef.current),
+        pendingCount: pendingOutboxCountAll(outboxRef.current),
       });
     };
     window.addEventListener('online', onOnline);
@@ -1069,10 +1389,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Background sync helpers
   // -------------------------------------------------------------------------
   const persistOutbox = useCallback(
-    (next: SyncOutbox) => {
+    (next: MultiLanguageOutbox) => {
       outboxRef.current = next;
-      void kvSet(OUTBOX_KEY, next).catch((err) => console.warn('outbox persist failed', err));
-      patchSyncStatus({ pendingCount: pendingOutboxCount(next) });
+      void kvSet(OUTBOX_KEY_V2, next).catch((err) =>
+        console.warn('outbox persist failed', err),
+      );
+      // Back-compat mirror of the active-language outbox for older clients/tests.
+      void kvSet(
+        OUTBOX_KEY,
+        outboxForLanguage(next, activeLanguageRef.current),
+      ).catch(() => undefined);
+      patchSyncStatus({ pendingCount: pendingOutboxCountAll(next) });
     },
     [patchSyncStatus],
   );
@@ -1093,21 +1420,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const flushOutbox = useCallback(async () => {
     if (flushInFlightRef.current) return;
     if (unmountedRef.current) return;
-    const outbox = outboxRef.current;
-    const batch = takeOutboxBatch(outbox);
-    if (!batch) {
-      patchSyncStatus({ pendingCount: pendingOutboxCount(outboxRef.current) });
+    const initialPending = languagesWithPendingOutbox(outboxRef.current);
+    if (initialPending.length === 0) {
+      patchSyncStatus({ pendingCount: pendingOutboxCountAll(outboxRef.current) });
       return;
     }
-    const s = stateRef.current;
-    if (!s.sessionToken || !s.user) return;
+    const s0 = stateRef.current;
+    if (!s0.sessionToken || !s0.user) return;
     if (
       !onlineRef.current ||
       (typeof navigator !== 'undefined' && navigator.onLine === false)
     ) {
       patchSyncStatus({
         status: 'offline',
-        pendingCount: pendingOutboxCount(outboxRef.current),
+        pendingCount: pendingOutboxCountAll(outboxRef.current),
       });
       return;
     }
@@ -1116,82 +1442,124 @@ export function AppProvider({ children }: { children: ReactNode }) {
     patchSyncStatus({
       status: 'syncing',
       lastError: null,
-      pendingCount: pendingOutboxCount(outboxRef.current),
+      pendingCount: pendingOutboxCountAll(outboxRef.current),
     });
     try {
-      const res = await api.postSync({
-        baseRevision: s.serverRevision ?? 0,
-        ...batch.payload,
-      });
-      if (unmountedRef.current) return;
-      if (stateRef.current.sessionToken !== s.sessionToken || stateRef.current.user?.id !== s.user?.id) {
-        // Signed out / switched account while the push was in flight.
+      let hadError: unknown = null;
+      let syncedAny = false;
+      const pendingLanguages = languagesWithPendingOutbox(outboxRef.current);
+      for (const language of pendingLanguages) {
+        if (unmountedRef.current) return;
+        const outbox = outboxForLanguage(outboxRef.current, language);
+        const batch = takeOutboxBatch(outbox);
+        if (!batch) continue;
+        const s = stateRef.current;
+        if (!s.sessionToken || !s.user) return;
+        setApiLanguage(language);
+        try {
+          const res = await api.postSync({
+            baseRevision: s.serverRevision ?? 0,
+            ...batch.payload,
+          });
+          if (unmountedRef.current) return;
+          if (
+            stateRef.current.sessionToken !== s.sessionToken ||
+            stateRef.current.user?.id !== s.user?.id
+          ) {
+            // Signed out / switched account while the push was in flight.
+            return;
+          }
+          const currentOutbox = outboxForLanguage(outboxRef.current, language);
+          const acked = ackOutboxBatch(currentOutbox, batch);
+          persistOutbox(setOutboxForLanguage(outboxRef.current, language, acked));
+          retryDelayRef.current = 1000;
+          syncedAny = true;
+
+          const nowIso = new Date().toISOString();
+          const conflicts: SyncConflict[] = [];
+          const revision = typeof res?.revision === 'number' ? res.revision : null;
+          const serverState = res?.serverState;
+          if (revision != null || serverState) {
+            let nextState: PersistedState | null = null;
+            mutate((current) => {
+              let next = serverState
+                ? applyServerSyncForLanguage(
+                    current,
+                    language,
+                    activeLanguageRef.current,
+                    {
+                      ...serverState,
+                      revision: revision ?? current.serverRevision ?? 0,
+                    } as SyncState,
+                    acked,
+                    { onConflicts: (found) => conflicts.push(...found) },
+                  )
+                : current;
+              if (revision != null) {
+                next = {
+                  ...next,
+                  serverRevision: Math.max(next.serverRevision || 0, revision),
+                };
+              }
+              next = { ...next, lastSyncedAt: nowIso };
+              nextState = next;
+              return next;
+            });
+            if (nextState && serverState) {
+              applyTheme((nextState as PersistedState).settings.theme);
+            }
+          } else {
+            mutate((current) => ({ ...current, lastSyncedAt: nowIso }));
+          }
+          if (conflicts.length > 0) reportSyncConflicts(conflicts);
+        } catch (err) {
+          hadError = err;
+          break;
+        } finally {
+          setApiLanguage(activeLanguageRef.current);
+        }
+      }
+
+      const pending = hasAnyPendingOutbox(outboxRef.current);
+      const nowIso = new Date().toISOString();
+      if (hadError) {
+        const message = errorMessage(hadError) || 'Could not sync';
+        const status = hadError instanceof ApiError ? hadError.status : 0;
+        const retryable =
+          !(hadError instanceof ApiError) ||
+          status === 0 ||
+          status === 408 ||
+          status === 429 ||
+          status >= 500;
+        if (!retryable) {
+          patchSyncStatus({
+            status: 'error',
+            lastError: message,
+            pendingCount: pendingOutboxCountAll(outboxRef.current),
+          });
+          return;
+        }
+        const delay = retryDelayRef.current;
+        retryDelayRef.current = Math.min(delay * 2, 30_000);
+        patchSyncStatus({
+          status: 'error',
+          lastError: message,
+          pendingCount: pendingOutboxCountAll(outboxRef.current),
+        });
+        scheduleFlush(delay);
         return;
       }
-      const acked = ackOutboxBatch(outboxRef.current, batch);
-      persistOutbox(acked);
-      retryDelayRef.current = 1000;
 
-      const nowIso = new Date().toISOString();
-      const conflicts: SyncConflict[] = [];
-      const revision = typeof res?.revision === 'number' ? res.revision : null;
-      const serverState = res?.serverState;
-      if (revision != null || serverState) {
-        let nextState: PersistedState | null = null;
-        mutate((current) => {
-          let next = serverState
-            ? applyServerSyncToState(
-                current,
-                {
-                  ...serverState,
-                  revision: revision ?? current.serverRevision ?? 0,
-                } as SyncState,
-                outboxRef.current,
-                { onConflicts: (found) => conflicts.push(...found) },
-              )
-            : current;
-          if (revision != null) {
-            next = {
-              ...next,
-              serverRevision: Math.max(next.serverRevision || 0, revision),
-            };
-          }
-          next = { ...next, lastSyncedAt: nowIso };
-          nextState = next;
-          return next;
-        });
-        if (nextState && serverState) applyTheme((nextState as PersistedState).settings.theme);
-      } else {
-        mutate((current) => ({ ...current, lastSyncedAt: nowIso }));
-      }
-      if (conflicts.length > 0) reportSyncConflicts(conflicts);
-
-      const pending = hasPendingOutbox(outboxRef.current);
       patchSyncStatus({
         status: pending ? 'syncing' : 'synced',
-        pendingCount: pendingOutboxCount(outboxRef.current),
-        lastSyncedAt: nowIso,
+        pendingCount: pendingOutboxCountAll(outboxRef.current),
+        lastSyncedAt: pending || syncedAny ? nowIso : syncStatusRef.current.lastSyncedAt,
         lastError: null,
       });
       if (pending) scheduleFlush(50);
-    } catch (err) {
-      const pending = pendingOutboxCount(outboxRef.current);
-      const message = errorMessage(err) || 'Could not sync';
-      const status = err instanceof ApiError ? err.status : 0;
-      const retryable =
-        !(err instanceof ApiError) || status === 0 || status === 408 || status === 429 || status >= 500;
-      if (!retryable) {
-        // 4xx validation/unauthorized: keep pending changes, surface error,
-        // and wait for a later natural sync trigger instead of retrying forever.
-        patchSyncStatus({ status: 'error', lastError: message, pendingCount: pending });
-        return;
-      }
-      const delay = retryDelayRef.current;
-      retryDelayRef.current = Math.min(delay * 2, 30_000);
-      patchSyncStatus({ status: 'error', lastError: message, pendingCount: pending });
-      scheduleFlush(delay);
     } finally {
       flushInFlightRef.current = false;
+      setApiLanguage(activeLanguageRef.current);
     }
   }, [
     applyTheme,
@@ -1208,8 +1576,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (queue: (outbox: SyncOutbox, userId: number | null) => SyncOutbox) => {
       const s = stateRef.current;
       if (!s.sessionToken || !s.user) return;
-      const next = queue(outboxRef.current, s.user.id ?? null);
-      persistOutbox(next);
+      const language = activeLanguageRef.current;
+      const current = outboxForLanguage(outboxRef.current, language);
+      const next = queue(current, s.user.id ?? null);
+      persistOutbox(setOutboxForLanguage(outboxRef.current, language, next));
       scheduleFlush(0);
     },
     [persistOutbox, scheduleFlush],
@@ -1229,11 +1599,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const prevState = stateRef.current;
         const nextState = mutate((s) => {
           const sameUser = s.user && me?.user && s.user.id === me.user.id;
-          const merged = applyServerSyncToState(s, sync, outboxRef.current, {
-            adoptSettings: opts.adoptSettings || !sameUser,
-            me,
-            onConflicts: (found) => conflicts.push(...found),
-          });
+          const language = activeLanguageRef.current;
+          const merged = applyServerSyncForLanguage(
+            s,
+            language,
+            language,
+            sync,
+            outboxForLanguage(outboxRef.current, language),
+            {
+              adoptSettings: opts.adoptSettings || !sameUser,
+              language,
+              me,
+              onConflicts: (found) => conflicts.push(...found),
+            },
+          );
           const lastMs = s.lastSyncedAt ? Date.parse(s.lastSyncedAt) : NaN;
           const stale = !Number.isFinite(lastMs) || nowMs - lastMs >= 60_000;
           if (merged === s && !stale) return s;
@@ -1243,19 +1622,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
           applyTheme(nextState.settings.theme);
         }
         if (conflicts.length > 0) reportSyncConflicts(conflicts);
-        const pending = hasPendingOutbox(outboxRef.current);
+        const pending = hasAnyPendingOutbox(outboxRef.current);
         const current = syncStatusRef.current;
         const syncedAt = nextState.lastSyncedAt ?? nowIso;
         if (current.status !== 'error') {
           patchSyncStatus({
             status: pending ? 'syncing' : 'synced',
-            pendingCount: pendingOutboxCount(outboxRef.current),
+            pendingCount: pendingOutboxCountAll(outboxRef.current),
             lastSyncedAt: syncedAt,
             lastError: null,
           });
         } else {
           patchSyncStatus({
-            pendingCount: pendingOutboxCount(outboxRef.current),
+            pendingCount: pendingOutboxCountAll(outboxRef.current),
             lastSyncedAt: syncedAt,
           });
         }
@@ -1285,10 +1664,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const conflicts: SyncConflict[] = [];
         const prevState = stateRef.current;
         const nextState = mutate((current) => {
-          const merged = applyServerSyncToState(current, sync, outboxRef.current, {
-            me,
-            onConflicts: (found) => conflicts.push(...found),
-          });
+          const language = activeLanguageRef.current;
+          const merged = applyServerSyncForLanguage(
+            current,
+            language,
+            language,
+            sync,
+            outboxForLanguage(outboxRef.current, language),
+            {
+              language,
+              me,
+              onConflicts: (found) => conflicts.push(...found),
+            },
+          );
           const lastMs = current.lastSyncedAt ? Date.parse(current.lastSyncedAt) : NaN;
           const stale = !Number.isFinite(lastMs) || nowMs - lastMs >= 60_000;
           if (merged === current && !stale) return current;
@@ -1298,7 +1686,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           applyTheme(nextState.settings.theme);
         }
         if (conflicts.length > 0) reportSyncConflicts(conflicts);
-        const pending = hasPendingOutbox(outboxRef.current);
+        const pending = hasAnyPendingOutbox(outboxRef.current);
         const currentStatus = syncStatusRef.current;
         const syncedAt = nextState.lastSyncedAt ?? nowIso;
         if (currentStatus.status !== 'error') {
@@ -1308,13 +1696,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
               : pending
                 ? 'syncing'
                 : 'synced',
-            pendingCount: pendingOutboxCount(outboxRef.current),
+            pendingCount: pendingOutboxCountAll(outboxRef.current),
             lastSyncedAt: syncedAt,
             lastError: null,
           });
         } else {
           patchSyncStatus({
-            pendingCount: pendingOutboxCount(outboxRef.current),
+            pendingCount: pendingOutboxCountAll(outboxRef.current),
             lastSyncedAt: syncedAt,
           });
         }
@@ -1342,24 +1730,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resolvedConflictSignaturesRef.current.add(syncConflictSignature(conflict));
       setSyncConflicts((prev) => prev.filter((item) => item.id !== conflictId));
       const userId = stateRef.current.user?.id ?? null;
+      const targetLanguage = conflict.language ?? activeLanguageRef.current;
+      const updateLocalRecord = (
+        field: 'wordProgress' | 'listeningMisses',
+        key: string,
+        value: any,
+      ) => {
+        mutate((current) => {
+          if (targetLanguage === activeLanguageRef.current) {
+            return {
+              ...current,
+              [field]: { ...current[field], [key]: value },
+            };
+          }
+          const bucket = current.languages[targetLanguage];
+          return {
+            ...current,
+            languages: {
+              ...current.languages,
+              [targetLanguage]: {
+                ...bucket,
+                [field]: { ...bucket[field], [key]: value },
+              },
+            },
+          };
+        });
+      };
       if (choice === 'mine') {
         const remoteMs = Date.parse(conflict.remoteUpdatedAt ?? '') || 0;
         const stamp = new Date(Math.max(Date.now(), remoteMs + 1)).toISOString();
         let local = conflict.local;
         if (conflict.recordType === 'wordProgress') {
           local = { ...local, updatedAt: stamp };
-          mutate((current) => ({
-            ...current,
-            wordProgress: { ...current.wordProgress, [conflict.key]: local },
-          }));
+          updateLocalRecord('wordProgress', conflict.key, local);
         } else if (conflict.recordType === 'listeningMiss') {
           local = { ...local, lastMissedAt: stamp };
-          mutate((current) => ({
-            ...current,
-            listeningMisses: { ...current.listeningMisses, [conflict.key]: local },
-          }));
+          updateLocalRecord('listeningMisses', conflict.key, local);
         }
-        let nextOutbox = outboxRef.current;
+        let nextOutbox = outboxForLanguage(outboxRef.current, targetLanguage);
         switch (conflict.recordType) {
           case 'settings':
             nextOutbox = enqueueSettings(nextOutbox, userId, local);
@@ -1374,28 +1782,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
             nextOutbox = enqueueListeningMiss(nextOutbox, userId, local);
             break;
         }
-        persistOutbox(nextOutbox);
+        persistOutbox(setOutboxForLanguage(outboxRef.current, targetLanguage, nextOutbox));
         scheduleFlush(0);
         return;
       }
       const nextOutbox = removeOutboxRecord(
-        outboxRef.current,
+        outboxForLanguage(outboxRef.current, targetLanguage),
         conflict.recordType,
         conflict.key,
       );
-      persistOutbox(nextOutbox);
+      persistOutbox(setOutboxForLanguage(outboxRef.current, targetLanguage, nextOutbox));
       mutate((current) => {
         switch (conflict.recordType) {
           case 'settings':
             return { ...current, settings: normalizeSettings(conflict.remote) };
-          case 'wordProgress':
+          case 'wordProgress': {
+            if (targetLanguage === activeLanguageRef.current) {
+              return {
+                ...current,
+                wordProgress: {
+                  ...current.wordProgress,
+                  [conflict.key]: conflict.remote,
+                },
+              };
+            }
+            const bucket = current.languages[targetLanguage];
             return {
               ...current,
-              wordProgress: {
-                ...current.wordProgress,
-                [conflict.key]: conflict.remote,
+              languages: {
+                ...current.languages,
+                [targetLanguage]: {
+                  ...bucket,
+                  wordProgress: { ...bucket.wordProgress, [conflict.key]: conflict.remote },
+                },
               },
             };
+          }
           case 'category': {
             const exists = current.categories.some(
               (category) => String(category.id) === conflict.key,
@@ -1411,14 +1833,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 : [...current.categories, conflict.remote],
             };
           }
-          case 'listeningMiss':
+          case 'listeningMiss': {
+            if (targetLanguage === activeLanguageRef.current) {
+              return {
+                ...current,
+                listeningMisses: {
+                  ...current.listeningMisses,
+                  [conflict.key]: conflict.remote,
+                },
+              };
+            }
+            const bucket = current.languages[targetLanguage];
             return {
               ...current,
-              listeningMisses: {
-                ...current.listeningMisses,
-                [conflict.key]: conflict.remote,
+              languages: {
+                ...current.languages,
+                [targetLanguage]: {
+                  ...bucket,
+                  listeningMisses: {
+                    ...bucket.listeningMisses,
+                    [conflict.key]: conflict.remote,
+                  },
+                },
               },
             };
+          }
           default:
             return current;
         }
@@ -1426,7 +1865,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (conflict.recordType === 'settings') {
         applyTheme(normalizeSettings(conflict.remote).theme);
       }
-      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+      if (hasAnyPendingOutbox(outboxRef.current)) scheduleFlush(0);
     },
     [applyTheme, mutate, persistOutbox, scheduleFlush, syncConflicts],
   );
@@ -1437,7 +1876,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!booted) return;
     if (!state.sessionToken || !state.user) return;
     if (!online) return;
-    if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+    if (hasAnyPendingOutbox(outboxRef.current)) scheduleFlush(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [booted, online, state.sessionToken, state.user?.id, scheduleFlush]);
 
@@ -1448,11 +1887,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!online) {
       patchSyncStatus({
         status: 'offline',
-        pendingCount: pendingOutboxCount(outboxRef.current),
+        pendingCount: pendingOutboxCountAll(outboxRef.current),
       });
     } else if (syncStatusRef.current.status === 'offline') {
       patchSyncStatus({
-        status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+        status: hasAnyPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
       });
     }
   }, [booted, online, state.sessionToken, state.user?.id, patchSyncStatus]);
@@ -1462,10 +1901,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (typeof document === 'undefined') return;
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+      if (hasAnyPendingOutbox(outboxRef.current)) scheduleFlush(0);
       const s = stateRef.current;
       if (s.retention.reminderEnabled) {
-        void rescheduleReminderIfNeeded(s.retention);
+        void rescheduleReminderIfNeeded(s.retention, new Date(), activeLanguageRef.current);
       }
       void refreshFromServer();
     };
@@ -1480,10 +1919,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let handle: { remove: () => void } | null = null;
     void CapApp.addListener('appStateChange', (appState) => {
       if (!appState?.isActive) return;
-      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+      if (hasAnyPendingOutbox(outboxRef.current)) scheduleFlush(0);
       const s = stateRef.current;
       if (s.retention.reminderEnabled) {
-        void rescheduleReminderIfNeeded(s.retention);
+        void rescheduleReminderIfNeeded(s.retention, new Date(), activeLanguageRef.current);
       }
       void refreshFromServer();
     })
@@ -1505,7 +1944,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!booted || !state.user) return;
     if (!state.retention.reminderEnabled) return;
-    void rescheduleReminderIfNeeded(state.retention);
+    void rescheduleReminderIfNeeded(state.retention, new Date(), activeLanguageRef.current);
   }, [
     booted,
     state.user?.id,
@@ -1528,12 +1967,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string) => {
       const res = await api.login({ username, password });
       setAuthToken(res.token);
-      persistOutbox(prepareOutbox(outboxRef.current, res.user.id ?? null));
+      persistOutbox({
+        version: 2,
+        languages: {
+          zh: prepareOutbox(outboxRef.current.languages.zh, res.user.id ?? null),
+          ru: prepareOutbox(outboxRef.current.languages.ru, res.user.id ?? null),
+        },
+      });
       setSyncConflicts([]);
       resolvedConflictSignaturesRef.current.clear();
       patchSyncStatus({
-        status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
-        pendingCount: pendingOutboxCount(outboxRef.current),
+        status: hasAnyPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+        pendingCount: pendingOutboxCountAll(outboxRef.current),
         lastError: null,
       });
       mutate((s) => ({ ...s, sessionToken: res.token, user: res.user }));
@@ -1557,12 +2002,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         password_confirmation: passwordConfirmation,
       });
       setAuthToken(res.token);
-      persistOutbox(prepareOutbox(outboxRef.current, res.user.id ?? null));
+      persistOutbox({
+        version: 2,
+        languages: {
+          zh: prepareOutbox(outboxRef.current.languages.zh, res.user.id ?? null),
+          ru: prepareOutbox(outboxRef.current.languages.ru, res.user.id ?? null),
+        },
+      });
       setSyncConflicts([]);
       resolvedConflictSignaturesRef.current.clear();
       patchSyncStatus({
-        status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
-        pendingCount: pendingOutboxCount(outboxRef.current),
+        status: hasAnyPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+        pendingCount: pendingOutboxCountAll(outboxRef.current),
         lastError: null,
       });
       mutate((s) => ({ ...s, sessionToken: res.token, user: res.user }));
@@ -1583,8 +2034,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
     }
-    persistOutbox(createEmptyOutbox());
+    persistOutbox(createEmptyMultiOutbox());
     void clearActivity();
+    setAllActivity([]);
     setSyncConflicts([]);
     resolvedConflictSignaturesRef.current.clear();
     patchSyncStatus({
@@ -1594,8 +2046,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lastError: null,
     });
     const fresh = defaultState();
+    fresh.preferredLanguage = stateRef.current.preferredLanguage;
+    fresh.languageChosen = stateRef.current.languageChosen;
     fresh.offline = stateRef.current.offline;
-    fresh.customDictionaryEntries = stateRef.current.customDictionaryEntries;
+    fresh.languages = {
+      zh: {
+        ...fresh.languages.zh,
+        customDictionaryEntries: stateRef.current.languages.zh?.customDictionaryEntries ?? [],
+      },
+      ru: {
+        ...fresh.languages.ru,
+        customDictionaryEntries: stateRef.current.languages.ru?.customDictionaryEntries ?? [],
+      },
+    };
+    const activeBucket = fresh.languages[activeLanguageRef.current];
+    fresh.customDictionaryEntries = activeBucket.customDictionaryEntries;
     persist(fresh);
     applyTheme(fresh.settings.theme);
   }, [applyTheme, patchSyncStatus, persist, persistOutbox]);
@@ -1609,8 +2074,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
     }
-    persistOutbox(createEmptyOutbox());
+    persistOutbox(createEmptyMultiOutbox());
     await Promise.all([clearActivity(), clearPacks(), cancelDailyReminder()]);
+    setAllActivity([]);
     setSyncConflicts([]);
     resolvedConflictSignaturesRef.current.clear();
     patchSyncStatus({
@@ -1620,6 +2086,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lastError: null,
     });
     const fresh = defaultState();
+    fresh.preferredLanguage = stateRef.current.preferredLanguage;
+    fresh.languageChosen = stateRef.current.languageChosen;
     persist(fresh);
     applyTheme(fresh.settings.theme);
   }, [applyTheme, patchSyncStatus, persist, persistOutbox]);
@@ -1642,6 +2110,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // -------------------------------------------------------------------------
   // Settings
   // -------------------------------------------------------------------------
+  const setLanguage = useCallback(
+    (language: unknown) => {
+      const code = normalizeLanguage(language);
+      if (!code) return;
+      mutate((s) => ({ ...s, preferredLanguage: code, languageChosen: true }));
+    },
+    [mutate],
+  );
+
+  const resetLanguage = useCallback(() => {
+    mutate((s) => ({ ...s, preferredLanguage: DEFAULT_LANGUAGE, languageChosen: false }));
+  }, [mutate]);
+
   const updateSettings = useCallback(
     (patch: Partial<UserSettings>, opts: { persist?: boolean } = {}) => {
       const next = mutate((s) => ({ ...s, settings: normalizeSettings({ ...s.settings, ...patch }) }));
@@ -1657,192 +2138,294 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const getBackupSnapshot = useCallback((): BackupSnapshot => {
     const s = stateRef.current;
+    const bucket = (lang: LanguageCode) => {
+      const data = s.languages[lang];
+      return {
+        wordProgress: data.wordProgress,
+        storyProgress: data.storyProgress,
+        customDictionaryEntries: data.customDictionaryEntries,
+        listeningMisses: data.listeningMisses,
+      };
+    };
     return {
       settings: s.settings,
-      wordProgress: s.wordProgress,
-      storyProgress: s.storyProgress,
       categories: s.categories,
-      customDictionaryEntries: s.customDictionaryEntries,
-      listeningMisses: s.listeningMisses,
       retention: s.retention,
+      languages: {
+        zh: bucket('zh'),
+        ru: bucket('ru'),
+      },
     };
   }, []);
 
   /**
-   * Applies a validated backup snapshot locally and keeps the sync outbox
-   * safe: replace clears pending backup-managed records before enqueueing the
-   * restored state; merge enqueues only records that actually changed.
+   * Applies a validated multi-language backup snapshot locally and keeps each
+   * language's sync outbox safe: replace clears pending backup-managed records
+   * for included languages before enqueueing the restored state; merge enqueues
+   * only records that actually changed.
    */
   const applyBackupImport = useCallback(
     (incoming: BackupSnapshot, mode: BackupMode): BackupApplySummary => {
       const prevState = stateRef.current;
-      const prevCustomIds = new Set(
+      const activeLanguage = activeLanguageRef.current;
+      const prevActiveCustomIds = new Set(
         prevState.customDictionaryEntries.map((entry) => entry.id),
       );
       const baseEntries = (dictionaryRef.current?.entries ?? []).filter(
-        (entry) => !prevCustomIds.has(entry.id),
+        (entry) => !prevActiveCustomIds.has(entry.id),
       );
-      const reservedIds = new Set(baseEntries.map((entry) => entry.id));
-      const collisions = findCustomEntryIdCollisions(
-        incoming.customDictionaryEntries,
-        reservedIds,
-      );
-      const sanitizedIncoming =
-        collisions.length > 0
-          ? {
-              ...incoming,
-              customDictionaryEntries: incoming.customDictionaryEntries.filter(
-                (entry) => !reservedIds.has(entry.id),
-              ),
-            }
-          : incoming;
+      const activeReservedIds = new Set(baseEntries.map((entry) => entry.id));
+
+      // Normalize legacy flat snapshots into a zh bucket before collision
+      // filtering so per-language validation sees every included language.
+      const incomingLanguages: Partial<Record<LanguageCode, any>> = incoming.languages
+        ? { ...incoming.languages }
+        : {
+            zh: {
+              wordProgress: incoming.wordProgress ?? {},
+              storyProgress: incoming.storyProgress ?? {},
+              customDictionaryEntries: incoming.customDictionaryEntries ?? [],
+              listeningMisses: incoming.listeningMisses ?? {},
+            },
+          };
+      const sanitizedLanguages: Partial<Record<LanguageCode, any>> = {};
+      const collisionCounts: Partial<Record<LanguageCode, number>> = {};
+      let totalCollisions = 0;
+      for (const code of ['zh', 'ru'] as const) {
+        const bucket = incomingLanguages[code];
+        if (!bucket) continue;
+        const reserved = code === activeLanguage ? activeReservedIds : null;
+        const isCollision = (entry: DictionaryEntry) =>
+          reserved ? reserved.has(entry.id) : entry.id < 10_000_000;
+        const collisions = (bucket.customDictionaryEntries ?? []).filter(isCollision);
+        if (collisions.length > 0) {
+          collisionCounts[code] = collisions.length;
+          totalCollisions += collisions.length;
+        }
+        sanitizedLanguages[code] = {
+          ...bucket,
+          customDictionaryEntries: (bucket.customDictionaryEntries ?? []).filter(
+            (entry: DictionaryEntry) => !isCollision(entry),
+          ),
+        };
+      }
+      const sanitizedIncoming: BackupSnapshot = {
+        ...incoming,
+        languages: sanitizedLanguages,
+        wordProgress: sanitizedLanguages.zh?.wordProgress ?? {},
+        storyProgress: sanitizedLanguages.zh?.storyProgress ?? {},
+        customDictionaryEntries: sanitizedLanguages.zh?.customDictionaryEntries ?? [],
+        listeningMisses: sanitizedLanguages.zh?.listeningMisses ?? {},
+      };
+
       let result: ReturnType<typeof applyBackup> | null = null;
       const next = mutate((s) => {
         result = applyBackup(
           {
             settings: s.settings,
-            wordProgress: s.wordProgress,
-            storyProgress: s.storyProgress,
             categories: s.categories,
-            customDictionaryEntries: s.customDictionaryEntries,
-            listeningMisses: s.listeningMisses,
             retention: s.retention,
+            languages: {
+              zh: {
+                wordProgress: s.languages.zh.wordProgress,
+                storyProgress: s.languages.zh.storyProgress,
+                customDictionaryEntries: s.languages.zh.customDictionaryEntries,
+                listeningMisses: s.languages.zh.listeningMisses,
+              },
+              ru: {
+                wordProgress: s.languages.ru.wordProgress,
+                storyProgress: s.languages.ru.storyProgress,
+                customDictionaryEntries: s.languages.ru.customDictionaryEntries,
+                listeningMisses: s.languages.ru.listeningMisses,
+              },
+            },
           },
           sanitizedIncoming,
           mode,
         );
+        const nextLanguages = { ...s.languages };
+        for (const code of ['zh', 'ru'] as const) {
+          const bucket = result.snapshot.languages?.[code];
+          if (!bucket) continue;
+          nextLanguages[code] = {
+            ...nextLanguages[code],
+            wordProgress: bucket.wordProgress,
+            storyProgress: bucket.storyProgress,
+            customDictionaryEntries: bucket.customDictionaryEntries,
+            listeningMisses: bucket.listeningMisses,
+          };
+        }
+        const activeBucket = nextLanguages[activeLanguage];
         return {
           ...s,
           settings: result.snapshot.settings,
-          wordProgress: result.snapshot.wordProgress,
-          storyProgress: result.snapshot.storyProgress,
-          categories: result.snapshot.categories,
-          customDictionaryEntries: result.snapshot.customDictionaryEntries,
-          listeningMisses: result.snapshot.listeningMisses,
           retention: result.snapshot.retention,
+          categories: result.snapshot.categories,
+          languages: nextLanguages,
+          wordProgress: activeBucket.wordProgress,
+          storyProgress: activeBucket.storyProgress,
+          customDictionaryEntries: activeBucket.customDictionaryEntries,
+          listeningMisses: activeBucket.listeningMisses,
         };
       });
-      if (!result) return {
-        wordProgress: { added: 0, updated: 0, skipped: 0, removed: 0 },
-        storyProgress: { added: 0, updated: 0, skipped: 0, removed: 0 },
-        categories: { added: 0, updated: 0, skipped: 0, removed: 0 },
-        customDictionaryEntries: { added: 0, updated: 0, skipped: 0, removed: 0 },
-        listeningMisses: { added: 0, updated: 0, skipped: 0, removed: 0 },
-        settingsChanged: false,
-        retentionChanged: false,
-      };
-      const applied = result as ReturnType<typeof applyBackup>;
-      if (collisions.length > 0) {
-        applied.summary.customDictionaryEntries.skipped += collisions.length;
+      if (!result) {
+        return {
+          wordProgress: { added: 0, updated: 0, skipped: 0, removed: 0 },
+          storyProgress: { added: 0, updated: 0, skipped: 0, removed: 0 },
+          categories: { added: 0, updated: 0, skipped: 0, removed: 0 },
+          customDictionaryEntries: { added: 0, updated: 0, skipped: 0, removed: 0 },
+          listeningMisses: { added: 0, updated: 0, skipped: 0, removed: 0 },
+          settingsChanged: false,
+          retentionChanged: false,
+          languages: {},
+        };
       }
+      const applied = result as ReturnType<typeof applyBackup>;
+      for (const code of ['zh', 'ru'] as const) {
+        const count = collisionCounts[code] ?? 0;
+        if (count > 0) {
+          const langSummary = applied.summary.languages?.[code];
+          if (langSummary) langSummary.customDictionaryEntries.skipped += count;
+        }
+      }
+      if (totalCollisions > 0) {
+        applied.summary.customDictionaryEntries.skipped += totalCollisions;
+      }
+      const stateAfter = next as PersistedState;
       if (next.settings.theme !== prevState.settings.theme) {
         applyTheme(next.settings.theme);
       }
       if (
         JSON.stringify(prevState.customDictionaryEntries) !==
-        JSON.stringify(next.customDictionaryEntries)
+          JSON.stringify(stateAfter.customDictionaryEntries)
       ) {
-        const nextCustomIds = new Set(next.customDictionaryEntries.map((entry) => entry.id));
-        const nextIndex = buildDictionaryIndex([
-          ...baseEntries.filter((entry) => !nextCustomIds.has(entry.id)),
-          ...next.customDictionaryEntries,
-        ]);
+        const nextCustomIds = new Set(
+          stateAfter.customDictionaryEntries.map((entry) => entry.id),
+        );
+        const nextIndex = buildDictionaryIndex(
+          [
+            ...baseEntries.filter((entry) => !nextCustomIds.has(entry.id)),
+            ...stateAfter.customDictionaryEntries,
+          ],
+          activeLanguage,
+        );
         dictionaryRef.current = nextIndex;
         setDictionary(nextIndex);
       }
 
-      if (next.sessionToken && next.user) {
-        const userId = next.user.id ?? null;
-        const outboxUserId = userId;
-        let nextOutbox = outboxRef.current;
+      if (stateAfter.sessionToken && stateAfter.user) {
+        const outboxUserId = stateAfter.user.id ?? null;
+        let multiOutbox = outboxRef.current;
+
+        // Settings/categories are server-global and enqueued from the active
+        // language outbox. Replace clears pending shared records first.
         if (mode === 'replace') {
-          // Keep unresolved remote-tombstone/deletion state so an earlier
-          // replace's removals are not forgotten before they reach the server.
-          // Incoming records cancel matching entries as they are enqueued.
-          nextOutbox = {
-            ...nextOutbox,
+          let activeOutbox = outboxForLanguage(multiOutbox, activeLanguage);
+          activeOutbox = {
+            ...activeOutbox,
             settings: null,
-            wordProgress: {},
             categories: {},
-            deletedCategories: { ...nextOutbox.deletedCategories },
-            storyProgress: {},
-            listeningMisses: {},
-            deletedListeningMisses: { ...nextOutbox.deletedListeningMisses },
-            suppressedWordProgress: { ...nextOutbox.suppressedWordProgress },
-            suppressedStoryProgress: { ...nextOutbox.suppressedStoryProgress },
+            deletedCategories: { ...activeOutbox.deletedCategories },
           };
-          nextOutbox = enqueueSettings(
-            nextOutbox,
+          activeOutbox = enqueueSettings(
+            activeOutbox,
             outboxUserId,
-            next.settings as unknown as Record<string, unknown>,
+            stateAfter.settings as unknown as Record<string, unknown>,
           );
-          for (const key of applied.removed.wordProgress) {
-            const id =
-              prevState.wordProgress[key]?.dictionaryEntryId ?? Number(key);
-            if (Number.isInteger(id)) {
-              nextOutbox = enqueueDeletedWordProgress(nextOutbox, outboxUserId, id);
-            }
-          }
-          for (const key of applied.removed.storyProgress) {
-            const id = prevState.storyProgress[key]?.storyId ?? Number(key);
-            if (Number.isInteger(id)) {
-              nextOutbox = enqueueDeletedStoryProgress(nextOutbox, outboxUserId, id);
-            }
-          }
           for (const categoryId of applied.removed.categories) {
-            const category = prevState.categories.find(
-              (item) => item.id === categoryId,
-            );
+            const category = prevState.categories.find((item) => item.id === categoryId);
             if (category) {
-              nextOutbox = enqueueDeletedCategory(nextOutbox, outboxUserId, category);
+              activeOutbox = enqueueDeletedCategory(activeOutbox, outboxUserId, category);
             }
           }
-          for (const key of applied.removed.listeningMisses) {
-            const id =
-              prevState.listeningMisses[key]?.sentenceId ?? Number(key);
-            if (Number.isInteger(id)) {
-              nextOutbox = enqueueDeletedListeningMiss(nextOutbox, outboxUserId, id);
+          for (const category of stateAfter.categories) {
+            activeOutbox = enqueueCategory(activeOutbox, outboxUserId, category);
+          }
+          multiOutbox = setOutboxForLanguage(multiOutbox, activeLanguage, activeOutbox);
+        } else {
+          let activeOutbox = outboxForLanguage(multiOutbox, activeLanguage);
+          if (applied.summary.settingsChanged) {
+            activeOutbox = enqueueSettings(
+              activeOutbox,
+              outboxUserId,
+              stateAfter.settings as unknown as Record<string, unknown>,
+            );
+          }
+          const categoryIds = applied.changed.categories;
+          for (const categoryId of categoryIds) {
+            const category = stateAfter.categories.find((item) => item.id === categoryId);
+            if (category) {
+              activeOutbox = enqueueCategory(activeOutbox, outboxUserId, category);
             }
           }
-        } else if (applied.summary.settingsChanged) {
-          nextOutbox = enqueueSettings(
-            nextOutbox,
-            outboxUserId,
-            next.settings as unknown as Record<string, unknown>,
-          );
+          multiOutbox = setOutboxForLanguage(multiOutbox, activeLanguage, activeOutbox);
         }
-        const wordKeys =
-          mode === 'replace' ? Object.keys(next.wordProgress) : applied.changed.wordProgress;
-        for (const key of wordKeys) {
-          const row = next.wordProgress[key];
-          if (row) nextOutbox = enqueueWordProgress(nextOutbox, outboxUserId, row);
+
+        // Per-language progress/misses enqueued into each language's outbox.
+        for (const code of ['zh', 'ru'] as const) {
+          const resultBucket = stateAfter.languages[code];
+          const included = !!sanitizedLanguages[code];
+          if (mode === 'replace' && !included) continue;
+          const changedForLang = applied.changed.languages?.[code] ?? applied.changed;
+          const removedForLang = applied.removed.languages?.[code] ?? applied.removed;
+          let langOutbox = outboxForLanguage(multiOutbox, code);
+          if (mode === 'replace') {
+            langOutbox = {
+              ...langOutbox,
+              wordProgress: {},
+              storyProgress: {},
+              listeningMisses: {},
+              suppressedWordProgress: { ...langOutbox.suppressedWordProgress },
+              suppressedStoryProgress: { ...langOutbox.suppressedStoryProgress },
+            };
+            const prevBucket = prevState.languages[code];
+            for (const key of removedForLang.wordProgress) {
+              const id = prevBucket.wordProgress[key]?.dictionaryEntryId ?? Number(key);
+              if (Number.isInteger(id)) {
+                langOutbox = enqueueDeletedWordProgress(langOutbox, outboxUserId, id);
+              }
+            }
+            for (const key of removedForLang.storyProgress) {
+              const id = prevBucket.storyProgress[key]?.storyId ?? Number(key);
+              if (Number.isInteger(id)) {
+                langOutbox = enqueueDeletedStoryProgress(langOutbox, outboxUserId, id);
+              }
+            }
+            for (const key of removedForLang.listeningMisses) {
+              const id = prevBucket.listeningMisses[key]?.sentenceId ?? Number(key);
+              if (Number.isInteger(id)) {
+                langOutbox = enqueueDeletedListeningMiss(langOutbox, outboxUserId, id);
+              }
+            }
+          }
+          const wordKeys =
+            mode === 'replace'
+              ? Object.keys(resultBucket.wordProgress)
+              : changedForLang.wordProgress;
+          for (const key of wordKeys) {
+            const row = resultBucket.wordProgress[key];
+            if (row) langOutbox = enqueueWordProgress(langOutbox, outboxUserId, row);
+          }
+          const storyKeys =
+            mode === 'replace'
+              ? Object.keys(resultBucket.storyProgress)
+              : changedForLang.storyProgress;
+          for (const key of storyKeys) {
+            const row = resultBucket.storyProgress[key];
+            if (row) langOutbox = enqueueStoryProgress(langOutbox, outboxUserId, row);
+          }
+          const missKeys =
+            mode === 'replace'
+              ? Object.keys(resultBucket.listeningMisses)
+              : changedForLang.listeningMisses;
+          for (const key of missKeys) {
+            const row = resultBucket.listeningMisses[key];
+            if (row) langOutbox = enqueueListeningMiss(langOutbox, outboxUserId, row);
+          }
+          multiOutbox = setOutboxForLanguage(multiOutbox, code, langOutbox);
         }
-        const storyKeys =
-          mode === 'replace'
-            ? Object.keys(next.storyProgress)
-            : applied.changed.storyProgress;
-        for (const key of storyKeys) {
-          const row = next.storyProgress[key];
-          if (row) nextOutbox = enqueueStoryProgress(nextOutbox, outboxUserId, row);
-        }
-        const missKeys =
-          mode === 'replace'
-            ? Object.keys(next.listeningMisses)
-            : applied.changed.listeningMisses;
-        for (const key of missKeys) {
-          const row = next.listeningMisses[key];
-          if (row) nextOutbox = enqueueListeningMiss(nextOutbox, outboxUserId, row);
-        }
-        const categoryIds =
-          mode === 'replace'
-            ? next.categories.map((category) => category.id)
-            : applied.changed.categories;
-        for (const categoryId of categoryIds) {
-          const category = next.categories.find((item) => item.id === categoryId);
-          if (category) nextOutbox = enqueueCategory(nextOutbox, outboxUserId, category);
-        }
-        persistOutbox(nextOutbox);
-        if (hasPendingOutbox(nextOutbox)) scheduleFlush(0);
+        persistOutbox(multiOutbox);
+        if (hasAnyPendingOutbox(outboxRef.current)) scheduleFlush(0);
       }
 
       return applied.summary;
@@ -1875,7 +2458,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (last !== undefined && now.getTime() - last < windowMs) return null;
         activityDedupeRef.current.set(opts.dedupeKey, now.getTime());
       }
-      const event = makeActivityEvent(input, now);
+      const event = makeActivityEvent(
+        { ...input, language: activeLanguageRef.current },
+        now,
+      );
       const cutoff = addDaysToKey(
         event.localDate,
         -RETENTION_EVENT_RETENTION_DAYS,
@@ -1886,6 +2472,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         stateRef.current = next;
         return next;
       });
+      setAllActivity((events) => pruneActivityEvents([...events, event], event.localDate));
       void addActivityEvent(event)
         .then(() => deleteActivityEventsBefore(cutoff))
         .catch((err) => console.warn('activity persist failed', err));
@@ -2055,37 +2642,62 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deleteCategory = useCallback(
     (categoryId: number): Category => {
       let removed: Category | null = null;
-      const changedProgress: WordProgress[] = [];
+      const changedByLanguage: Record<LanguageCode, WordProgress[]> = { zh: [], ru: [] };
       const nowIso = new Date().toISOString();
       mutate((s) => {
         const target = s.categories.find((category) => category.id === categoryId);
         if (!target) return s;
         removed = target;
-        const wp = { ...s.wordProgress };
-        for (const [key, progress] of Object.entries(wp)) {
-          if (progress.categoryId === categoryId) {
-            const next = { ...progress, categoryId: null, updatedAt: nowIso };
-            wp[key] = next;
-            changedProgress.push(next);
+        const nextLanguages = { ...s.languages };
+        for (const code of ['zh', 'ru'] as const) {
+          const bucket = s.languages[code];
+          const wp = { ...bucket.wordProgress };
+          for (const [key, progress] of Object.entries(wp)) {
+            if (progress.categoryId === categoryId) {
+              const next = { ...progress, categoryId: null, updatedAt: nowIso };
+              wp[key] = next;
+              changedByLanguage[code].push(next);
+            }
           }
+          nextLanguages[code] = { ...bucket, wordProgress: wp };
         }
+        const activeBucket = nextLanguages[activeLanguageRef.current];
         return {
           ...s,
           categories: s.categories.filter((category) => category.id !== categoryId),
-          wordProgress: wp,
+          languages: nextLanguages,
+          wordProgress: activeBucket.wordProgress,
         };
       });
       if (!removed) throw new Error('not_found');
       const deleted = removed as Category;
       enqueueSync((outbox, userId) => enqueueDeletedCategory(outbox, userId, deleted));
-      for (const changed of changedProgress) {
-        enqueueSync((outbox, userId) => enqueueWordProgress(outbox, userId, changed));
+      const current = stateRef.current;
+      if (current.sessionToken && current.user) {
+        const userId = current.user.id ?? null;
+        let multiOutbox = outboxRef.current;
+        let any = false;
+        for (const code of ['zh', 'ru'] as const) {
+          if (changedByLanguage[code].length === 0) continue;
+          // Reuse the active enqueue path for the active language's queued
+          // category deletion if it was just persisted; otherwise enqueue the
+          // changed rows directly into that language's outbox.
+          let languageOutbox = outboxForLanguage(outboxRef.current, code);
+          for (const changed of changedByLanguage[code]) {
+            languageOutbox = enqueueWordProgress(languageOutbox, userId, changed);
+          }
+          multiOutbox = setOutboxForLanguage(multiOutbox, code, languageOutbox);
+          any = true;
+        }
+        if (any) {
+          persistOutbox(multiOutbox);
+          scheduleFlush(0);
+        }
       }
       return deleted;
     },
-    [enqueueSync, mutate],
+    [enqueueSync, mutate, persistOutbox, scheduleFlush],
   );
-
   const importWords = useCallback(
     (
       input: string,
@@ -2101,7 +2713,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error('invalid_status');
       }
       const fillCategoryFirst = opts.fillCategoryFirst === true;
-      const tokens = parseImportTokens(input);
+      const language = activeLanguageRef.current;
+      const tokens = parseImportTokens(input, language);
       if (tokens.length === 0) {
         throw new Error('empty');
       }
@@ -2143,17 +2756,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let nextId = nextCustomEntryId(customEntries, Object.keys(wp));
 
         for (const token of tokens) {
-          if (!isValidImportToken(token)) {
+          if (!isValidImportToken(token, language)) {
             invalid.push(token);
             continue;
           }
           // Match exact simplified form only (never compounds/substrings).
+          // Russian additionally resolves inflected forms via forms.json.
           let entry: DictionaryEntry | null =
             dict?.bySimplified.get(token)?.[0] ||
             customEntries.find((item) => item.simplified === token) ||
             null;
+          if (!entry && language === 'ru') {
+            const formId = formsRef.current?.lookup(token) ?? null;
+            if (formId != null) entry = dict?.byId.get(formId) ?? null;
+          }
           if (!entry) {
-            entry = makeCustomDictionaryEntry(token, nextId);
+            entry = makeCustomDictionaryEntry(token, nextId, language);
             nextId += 1;
             customEntries.push(entry);
             addedEntries.push(entry);
@@ -2785,41 +3403,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.offline, dictionary, mediaVersion]);
 
   const activityEvents = state.activity;
+  const allActivityEvents = allActivity.length > 0 ? allActivity : activityEvents;
   // `clockTick` forces recomputation when the app returns to the foreground
   // or the local calendar day/timezone changes.
-  const todayKey = useMemo(() => localDateKey(), [clockTick, activityEvents, state.retention]);
+  const todayKey = useMemo(() => localDateKey(), [clockTick, allActivityEvents, state.retention]);
   const activeDays = useMemo(
     () =>
       Array.from(
-        new Set(activityEvents.map(eventDayKey).filter((key) => key.length > 0)),
+        new Set(allActivityEvents.map(eventDayKey).filter((key) => key.length > 0)),
       ).sort(),
-    [activityEvents],
+    [allActivityEvents],
   );
   const streak = useMemo(
     () => computeStreak(activeDays, todayKey, { graceDays: state.retention.graceDays }),
     [activeDays, todayKey, state.retention.graceDays],
   );
   const goalProgress = useMemo(
-    () => computeGoalProgress(activityEvents, todayKey, state.retention),
-    [activityEvents, todayKey, state.retention],
+    () => computeGoalProgress(allActivityEvents, todayKey, state.retention),
+    [allActivityEvents, todayKey, state.retention],
   );
   const last7Analytics = useMemo(
-    () => computeActivityAnalytics(activityEvents, { todayKey, rangeDays: 7 }),
-    [activityEvents, todayKey],
+    () => computeActivityAnalytics(activityEvents, { todayKey, rangeDays: 7, language: activeLanguage }),
+    [activityEvents, todayKey, activeLanguage],
   );
   const last30Analytics = useMemo(
-    () => computeActivityAnalytics(activityEvents, { todayKey, rangeDays: 30 }),
-    [activityEvents, todayKey],
+    () => computeActivityAnalytics(activityEvents, { todayKey, rangeDays: 30, language: activeLanguage }),
+    [activityEvents, todayKey, activeLanguage],
   );
   const activitySummary = useMemo(
     () => ({
       todayKey,
-      todayEvents: activityEvents.filter((event) => eventDayKey(event) === todayKey),
+      todayEvents: allActivityEvents.filter((event) => eventDayKey(event) === todayKey),
       activeDays,
       last7: last7Analytics,
       last30: last30Analytics,
     }),
-    [todayKey, activityEvents, activeDays, last7Analytics, last30Analytics],
+    [todayKey, allActivityEvents, activeDays, last7Analytics, last30Analytics],
   );
 
   const value = useMemo<AppContextValue | null>(() => {
@@ -2827,6 +3446,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return {
       booted,
       bootError,
+      language: activeLanguage,
+      languageConfig: languageConfig(activeLanguage),
+      features: languageConfig(activeLanguage).features,
+      preferredLanguage: state.preferredLanguage,
+      languageChosen: state.languageChosen,
+      setLanguage,
+      resetLanguage,
       catalog,
       dictionary,
       user: state.user,
@@ -2900,6 +3526,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [
     booted,
     bootError,
+    activeLanguage,
+    setLanguage,
+    resetLanguage,
     catalog,
     dictionary,
     state,
@@ -2989,6 +3618,10 @@ export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used within AppProvider');
   return ctx;
+}
+
+export function useOptionalApp(): AppContextValue | null {
+  return useContext(AppContext);
 }
 
 export { errorMessage };

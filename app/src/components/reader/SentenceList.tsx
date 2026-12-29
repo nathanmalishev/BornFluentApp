@@ -11,6 +11,7 @@ import type { WordStatus } from '../../lib/store';
 import type { ReaderSegment } from '../../lib/readerHelpers';
 import type { DictionaryIndex } from '../../lib/catalog';
 import { sentenceDisplay, tokenDisplay } from '../../lib/script';
+import type { LanguageCode } from '../../lib/languages';
 import type { SentenceView, TokenView } from './readerModel';
 
 export interface SentenceListProps {
@@ -24,6 +25,7 @@ export interface SentenceListProps {
   activeSentenceId?: number | null;
   onSentenceClick: (sentence: SentenceView) => void;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
+  language?: LanguageCode;
 }
 
 /** Port of `ReaderComponents.sentence_list/1` + `sentence_block/1`. */
@@ -38,6 +40,7 @@ export function SentenceList({
   activeSentenceId = currentSentenceId,
   onSentenceClick,
   onTokenClick,
+  language = 'zh',
 }: SentenceListProps) {
   return (
     <div id={id} className="space-y-2">
@@ -54,6 +57,7 @@ export function SentenceList({
           }
           onSentenceClick={onSentenceClick}
           onTokenClick={onTokenClick}
+          language={language}
         />
       ))}
     </div>
@@ -69,6 +73,7 @@ const SentenceBlock = memo(function SentenceBlock({
   activeTokenKey,
   onSentenceClick,
   onTokenClick,
+  language,
 }: {
   sentence: SentenceView;
   current: boolean;
@@ -78,6 +83,7 @@ const SentenceBlock = memo(function SentenceBlock({
   activeTokenKey: string | null;
   onSentenceClick: (sentence: SentenceView) => void;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
+  language: LanguageCode;
 }) {
   const groups = groupSegments(sentence.segments);
   const speaker = sentence.speaker || 'narrator';
@@ -130,6 +136,7 @@ const SentenceBlock = memo(function SentenceBlock({
                   statusForEntry={statusForEntry}
                   activeTokenKey={activeTokenKey}
                   onTokenClick={onTokenClick}
+                  language={language}
                 />
               ))}
             </span>
@@ -165,6 +172,7 @@ function SentenceSegment({
   statusForEntry,
   activeTokenKey,
   onTokenClick,
+  language,
 }: {
   segment: ReaderSegment<TokenView>;
   sentence: SentenceView;
@@ -173,6 +181,7 @@ function SentenceSegment({
   statusForEntry: (entryId: number | null) => WordStatus | 'new';
   activeTokenKey: string | null;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
+  language: LanguageCode;
 }) {
   if (segment.type === 'text') {
     return <span className="whitespace-pre font-cjk leading-[1.35]">{segment.text}</span>;
@@ -193,6 +202,7 @@ function SentenceSegment({
       status={statusForEntry(token.entryId)}
       active={activeTokenKey === token.key}
       onTokenClick={onTokenClick}
+      language={language}
     />
   );
 }
@@ -205,6 +215,7 @@ function TokenSpan({
   status,
   active,
   onTokenClick,
+  language,
 }: {
   token: TokenView;
   surface: string;
@@ -213,9 +224,11 @@ function TokenSpan({
   status: WordStatus | 'new';
   active: boolean;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
+  language: LanguageCode;
 }) {
   const showPinyin = showPinyinFor(settings.pinyinMode, status, token.pinyin);
-  const toneClassValue = settings.toneColors ? toneClass(token.tone) : null;
+  const toneClassValue =
+    settings.toneColors && language !== 'ru' ? toneClass(token.tone) : null;
 
   return (
     <button

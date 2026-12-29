@@ -8,6 +8,7 @@
  * native build at the local mock with `VITE_API_BASE_URL` at build time.
  */
 import { Capacitor } from '@capacitor/core';
+import { normalizeLanguage, type LanguageCode } from './languages';
 import type { ApiUser, Catalog, CommunityStory, DictionaryData, Story } from './types';
 
 export class ApiError extends Error {
@@ -47,9 +48,19 @@ function defaultBaseUrl(): string {
 }
 
 let apiBaseUrl = defaultBaseUrl();
+let apiLanguage: LanguageCode = 'zh';
 
 export function getApiBaseUrl(): string {
   return apiBaseUrl;
+}
+
+/** Active study language for `/api/v1` requests (`zh` omits the query param). */
+export function setApiLanguage(language: unknown): void {
+  apiLanguage = normalizeLanguage(language) ?? 'zh';
+}
+
+export function getApiLanguage(): LanguageCode {
+  return apiLanguage;
 }
 
 /** Test-only override for the API base URL. */
@@ -59,10 +70,35 @@ export function setApiBaseUrl(url: string): void {
 
 export function mediaUrl(key: string): string {
   const base = getApiBaseUrl();
+  // Media file URLs stay key-based (`ru/seed/...`); no language query.
   return `${base}/api/v1/media/${key}`;
 }
 export function apiUrl(path: string): string {
   return `${getApiBaseUrl()}${path}`;
+}
+
+/**
+ * Appends `language=ru` to `/api/v1` paths when Russian is active. Chinese
+ * omits the parameter to keep the default contract byte-compatible.
+ */
+export function withApiLanguage(path: string, language: LanguageCode = apiLanguage): string {
+  if (language !== 'ru') return path;
+  if (!path.startsWith('/api/v1/') && path !== '/api/v1') return path;
+  if (path.startsWith('/api/v1/media/')) return path;
+  const hashIndex = path.indexOf('#');
+  const hash = hashIndex >= 0 ? path.slice(hashIndex) : '';
+  const withoutHash = hashIndex >= 0 ? path.slice(0, hashIndex) : path;
+  const qIndex = withoutHash.indexOf('?');
+  const basePath = qIndex >= 0 ? withoutHash.slice(0, qIndex) : withoutHash;
+  const existing = qIndex >= 0 ? withoutHash.slice(qIndex + 1) : '';
+  const params = new URLSearchParams(existing);
+  params.set('language', 'ru');
+  return `${basePath}?${params.toString()}${hash}`;
+}
+
+/** Full request URL including the active language query param. */
+export function apiRequestUrl(path: string, language: LanguageCode = apiLanguage): string {
+  return apiUrl(withApiLanguage(path, language));
 }
 
 // ---------------------------------------------------------------------------
@@ -114,7 +150,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(apiUrl(path), { method, headers, body: payload, signal });
+    res = await fetch(apiRequestUrl(path), { method, headers, body: payload, signal });
   } catch (err: any) {
     throw new ApiError(0, 'network_error', err?.message || 'Network request failed');
   }
@@ -252,7 +288,7 @@ export const api = {
       if (opts.etag) headers['If-None-Match'] = opts.etag;
       let res: Response;
       try {
-        res = await fetch(apiUrl('/api/v1/media-manifest'), {
+        res = await fetch(apiRequestUrl('/api/v1/media-manifest'), {
           headers,
           signal: controller.signal,
         });

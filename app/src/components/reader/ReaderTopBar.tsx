@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
+import { useApp } from '../../lib/store';
+import { languagePath } from '../../lib/languages';
 
 export interface ReaderTopBarProps {
   chapterIndex: number;
@@ -19,6 +21,7 @@ export function ReaderTopBar({
   onNext,
   onOpenSettings,
 }: ReaderTopBarProps) {
+  const { language } = useApp();
   return (
     <header
       id="reader-top-bar"
@@ -26,7 +29,7 @@ export function ReaderTopBar({
     >
       <Link
         id="reader-back-link"
-        to="/"
+        to={languagePath(language, '/')}
         aria-label="Back to Library"
         className="flex size-9 shrink-0 items-center justify-center rounded-full text-base-content/70 transition-colors hover:bg-base-200/70 hover:text-base-content"
       >

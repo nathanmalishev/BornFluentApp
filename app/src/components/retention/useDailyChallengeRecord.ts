@@ -6,6 +6,7 @@ import {
   type DailyChallengeRecord,
   type DailyChallengeStore,
 } from '../../lib/dailyChallenge';
+import type { LanguageCode } from '../../lib/languages';
 
 export interface DailyChallengeStatus {
   dateKey: string;
@@ -22,6 +23,7 @@ export interface DailyChallengeStatus {
 export function useDailyChallengeRecord(
   userId: number | null | undefined,
   dateKey?: string,
+  language: LanguageCode = 'zh',
 ): DailyChallengeStatus {
   const todayKey = dateKey ?? localDateKey();
   const [store, setStore] = useState<DailyChallengeStore | null>(null);
@@ -29,7 +31,7 @@ export function useDailyChallengeRecord(
 
   useEffect(() => {
     let cancelled = false;
-    void loadDailyProgress()
+    void loadDailyProgress(language)
       .then((next) => {
         if (!cancelled) setStore(next);
       })
@@ -39,11 +41,11 @@ export function useDailyChallengeRecord(
     return () => {
       cancelled = true;
     };
-  }, [userId, todayKey, version]);
+  }, [userId, todayKey, version, language]);
 
   const reload = useCallback(() => setVersion((value) => value + 1), []);
 
-  const record = store ? getDailyRecord(store, userId ?? 0, todayKey) : null;
+  const record = store ? getDailyRecord(store, userId ?? 0, todayKey, language) : null;
   return {
     dateKey: todayKey,
     record,

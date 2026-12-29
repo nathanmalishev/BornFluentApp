@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { fireEvent } from '@testing-library/react';
+import {
+  defaultApiMock,
+  renderApp,
+  screen,
+  testDictionary,
+  testCatalog,
+  testRuCatalog,
+  testRuDictionary,
+  testRuDictionaryFile,
+  testRuForms,
+  waitFor,
+} from '../test/utils';
+
+const byId = (id: string) => document.getElementById(id);
+
+function ruRender(route: string, opts: Record<string, any> = {}) {
+  return renderApp({
+    route,
+    signedIn: true,
+    catalog: testCatalog,
+    dictionary: { schemaVersion: 1, entries: testDictionary },
+    ruCatalog: testRuCatalog,
+    ruDictionary: testRuDictionaryFile,
+    ruForms: testRuForms,
+    api: defaultApiMock({ signedIn: true }),
+    ...opts,
+  });
+}
+
+describe('Russian UI parity', () => {
+  it('renders onboarding cards, language section and Russian reading aid settings', async () => {
+    await renderApp({ route: '/', freshInstall: true });
+    expect(byId('welcome-language-zh')).toBeInTheDocument();
+    expect(byId('welcome-language-ru')).toBeInTheDocument();
+
+    await ruRender('/ru/settings');
+    await waitFor(() => expect(byId('settings-page')).toBeInTheDocument());
+    expect(byId('settings-language-section')).toBeInTheDocument();
+    expect(byId('settings-language-zh')).toHaveAttribute('aria-pressed', 'false');
+    expect(byId('settings-language-ru')).toHaveAttribute('aria-pressed', 'true');
+    expect(byId('settings-language-ru')).toHaveTextContent('Русский');
+    expect(byId('settings-language-ru')).toHaveTextContent('CEFR A1–C2 · Stress marks, Russian audio');
+    expect(byId('pinyin-mode-label')).toHaveTextContent('Stress marks mode');
+    expect(byId('pinyin-mode-off')).toHaveTextContent('No stress marks');
+    expect(byId('tone-colors-input')).toBeNull();
+    expect(byId('script-simplified')).toBeNull();
+    expect(byId('nav-practice')).toBeNull();
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/ru/vocab');
+
+    fireEvent.click(byId('settings-language-zh')!);
+    await waitFor(() => expect(byId('pinyin-mode-label')).toHaveTextContent('Pinyin mode'));
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/vocab');
+    expect(byId('tone-colors-input')).toBeInTheDocument();
+  });
+
+  it('renders Russian library greeting, CEFR filters, search copy and hides games', async () => {
+    await ruRender('/ru');
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('library-greeting')?.textContent).toBe('Привет, demo');
+    expect(byId('library-search-input')).toHaveAttribute(
+      'placeholder',
+      'Search English, stress marks, or Russian words…',
+    );
+    expect(byId('hsk-filters')).toBeInTheDocument();
+    expect(byId('filter-hsk-1')).toHaveTextContent('A1');
+    expect(byId('filter-hsk-6')).toHaveTextContent('C2');
+    expect(byId('library-tone-guess-link')).toBeNull();
+    expect(byId('library-listening-game-link')).toBeNull();
+    expect(byId('library-cloze-link')).toBeInTheDocument();
+    expect(byId('site-footer')).toHaveTextContent('Russian graded reader');
+  });
+
+  it('renders Russian reader word sheet with A1 badge and stress reading settings', async () => {
+    await ruRender('/ru/stories/1');
+    await waitFor(() => expect(byId('reader-page')).toBeInTheDocument());
+    const token = document.querySelector('[data-token-id]') as HTMLElement;
+    expect(token).toBeTruthy();
+    fireEvent.click(token);
+    await waitFor(() => expect(byId('word-sheet')).toBeInTheDocument());
+    expect(byId('word-sheet-hsk')?.textContent).toBe('A1');
+    expect(byId('word-sheet-pleco')).toBeNull();
+    fireEvent.click(byId('word-sheet-close')!);
+    fireEvent.click(byId('reader-settings-button')!);
+    await waitFor(() => expect(byId('reader-settings-sheet')).toBeInTheDocument());
+    expect(byId('reader-settings-sheet')).toHaveTextContent('Stress marks');
+    expect(byId('tone-colors-toggle')).toBeNull();
+    expect(byId('pinyin-mode-off')).toBeInTheDocument();
+  });
+
+  it('gates Chinese-only Russian routes and shows the reference flash copy', async () => {
+    await ruRender('/ru/vocab/tone-guess');
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('flash-group')).toHaveTextContent(
+      'This feature is not available for Russian yet.',
+    );
+
+    await ruRender('/ru/practice/setup');
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('flash-group')).toHaveTextContent(
+      'Pronunciation practice is not available for Russian yet.',
+    );
+
+    await ruRender('/ru/vocab/listen/numbers');
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('flash-group')).toHaveTextContent(
+      'Number games are not available for Russian yet.',
+    );
+  });
+
+  it('shows Russian vocab import copy and Cloze CEFR setup', async () => {
+    await ruRender('/ru/vocab');
+    await waitFor(() => expect(byId('vocab-page')).toBeInTheDocument());
+    expect(byId('tone-guess-link')).toBeNull();
+    expect(byId('listening-game-link')).toBeNull();
+    expect(byId('vocab-search')).toHaveAttribute(
+      'placeholder',
+      'Cyrillic, stress marks, or English',
+    );
+    fireEvent.click(byId('vocab-import-toggle')!);
+    expect(byId('vocab-import-panel')).toBeInTheDocument();
+    expect(byId('vocab-import-panel')).toHaveTextContent(
+      'Paste Russian words separated by commas and choose a category.',
+    );
+    expect(byId('vocab-import-words')).toHaveAttribute('placeholder', 'мама, папа, книга');
+
+    await ruRender('/ru/vocab/cloze');
+    await waitFor(() => expect(byId('cloze-setup')).toBeInTheDocument());
+    expect(byId('cloze-level-1')).toHaveTextContent('A1');
+    expect(byId('cloze-level-6')).toHaveTextContent('C2');
+    expect(byId('cloze-level-7')).toBeNull();
+    expect(byId('cloze-setup')).toHaveTextContent('CEFR level');
+  });
+
+  it('keeps Chinese screens unchanged', async () => {
+    await renderApp({ route: '/', signedIn: true, api: defaultApiMock({ signedIn: true }) });
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('library-greeting')?.textContent).toBe('你好，demo');
+    expect(byId('library-search-input')).toHaveAttribute(
+      'placeholder',
+      'Search English, pinyin, or Chinese characters…',
+    );
+    expect(byId('filter-hsk-1')).toHaveTextContent('HSK 1');
+    expect(byId('nav-practice')).toBeInTheDocument();
+    expect(byId('library-tone-guess-link')).toBeInTheDocument();
+    expect(byId('site-footer')).toHaveTextContent('Mandarin graded reader');
+  });
+});

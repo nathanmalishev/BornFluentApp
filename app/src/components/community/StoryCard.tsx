@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import type { CommunityStory } from '../../lib/types';
 import { Icon } from '../Icon';
 import { storeExternalStory } from './storyStorage';
+import { useApp } from '../../lib/store';
+import { languagePath, levelLabel } from '../../lib/languages';
 
 const LEVEL_GRADIENTS: Record<number, string> = {
   1: 'from-sky-500/80 to-emerald-500/70',
@@ -38,6 +40,7 @@ export function StoryCard({
   onReport?: (entry: CommunityStory) => void;
   onBlockAuthor?: (username: string) => void;
 }) {
+  const { language } = useApp();
   const story = entry.story;
   const id = story.id;
   const coverUrl = story.coverUrl && story.coverUrl.trim() ? story.coverUrl : null;
@@ -56,7 +59,7 @@ export function StoryCard({
     >
       <div className="flex gap-3 p-3">
         <Link
-          to={`/stories/${id}`}
+          to={languagePath(language, `/stories/${id}`)}
           state={{ story }}
           onClick={go}
           id={`${prefix}-cover-link-${id}`}
@@ -84,7 +87,7 @@ export function StoryCard({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5 text-[0.7rem]">
             <span className="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary">
-              HSK {story.hskLevel}
+              {levelLabel(language, story.hskLevel)}
             </span>
             <span id={`${prefix}-author-${id}`} className="text-base-content/55">
               by {author}
@@ -96,7 +99,7 @@ export function StoryCard({
             className="line-clamp-2 text-sm font-semibold leading-snug text-base-content transition-colors group-hover:text-primary sm:text-base"
           >
             <Link
-              to={`/stories/${id}`}
+              to={languagePath(language, `/stories/${id}`)}
               state={{ story }}
               onClick={go}
               id={`${prefix}-link-${id}`}

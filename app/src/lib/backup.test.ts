@@ -100,7 +100,7 @@ describe('backup envelope round-trip + privacy', () => {
     const now = new Date('2026-03-14T12:00:00.000Z');
     const envelope = createBackupEnvelope(snapshot(), { now });
     expect(envelope).toMatchObject({
-      version: 1,
+      version: 2,
       exportedAt: now.toISOString(),
       app: 'bornfluent',
     });
@@ -115,6 +115,14 @@ describe('backup envelope round-trip + privacy', () => {
       categories: 1,
       customDictionaryEntries: 1,
       listeningMisses: 1,
+      languages: {
+        zh: {
+          wordProgress: 2,
+          storyProgress: 1,
+          customDictionaryEntries: 1,
+          listeningMisses: 1,
+        },
+      },
     });
     expect(parsed.envelope.data.settings.script).toBe('traditional');
     expect(parsed.envelope.data.retention.graceDays).toBe(2);
@@ -157,7 +165,7 @@ describe('backup envelope round-trip + privacy', () => {
       ok: false,
       code: 'wrong_app',
     });
-    expect(validateBackupEnvelope({ version: 2, exportedAt: 'x', app: 'bornfluent', data: {} })).toMatchObject({
+    expect(validateBackupEnvelope({ version: 3, exportedAt: 'x', app: 'bornfluent', data: {} })).toMatchObject({
       ok: false,
       code: 'unsupported_version',
     });
@@ -307,7 +315,7 @@ describe('applyBackup merge/replace policies', () => {
     expect(JSON.stringify(incoming)).toBe(incomingBefore);
 
     const merged = applyBackup(local, incoming, 'merge');
-    expect(merged.removed).toEqual({
+    expect(merged.removed).toMatchObject({
       wordProgress: [],
       storyProgress: [],
       listeningMisses: [],

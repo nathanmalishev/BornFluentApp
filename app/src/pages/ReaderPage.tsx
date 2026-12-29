@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { languagePath } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp, type WordStatus } from '../lib/store';
@@ -121,7 +122,7 @@ export function ReaderPage() {
   const { id } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { catalog, pushFlash } = useApp();
+  const { catalog, pushFlash, language } = useApp();
   const numericId = typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : null;
 
   const locationStory = (location.state as { story?: unknown } | null)?.story;
@@ -183,7 +184,7 @@ export function ReaderPage() {
     if (missing && !redirectedRef.current) {
       redirectedRef.current = true;
       pushFlash('error', 'Story not found.');
-      navigate('/', { replace: true });
+      navigate(languagePath(language, '/'), { replace: true });
     }
   }, [missing, pushFlash, navigate]);
 
@@ -220,8 +221,7 @@ function ReaderScreen({ story }: { story: Story }) {
     markStoryListened,
     recordActivity,
     pushFlash,
-    refreshFromServer,
-  } = useApp();
+    refreshFromServer, language } = useApp();
 
   // Background refresh while reading: vocabulary marks and reading progress
   // may have changed on another device.
@@ -242,8 +242,8 @@ function ReaderScreen({ story }: { story: Story }) {
 
   const chapters = story.chapters ?? [];
   const chapterSections = useMemo(
-    () => buildChapterSections(chapters, dictionary),
-    [chapters, dictionary],
+    () => buildChapterSections(chapters, dictionary, language),
+    [chapters, dictionary, language],
   );
   const customStory = story.source === 'custom';
 
@@ -985,7 +985,7 @@ function ReaderScreen({ story }: { story: Story }) {
   // Document title (mirrors reference page_title assign).
   useEffect(() => {
     const previous = document.title;
-    document.title = storyPageTitle(story);
+    document.title = storyPageTitle(story, language);
     return () => {
       document.title = previous;
     };
@@ -1192,7 +1192,7 @@ function ReaderScreen({ story }: { story: Story }) {
       const displaySurface = tokenDisplay(
         { surface: token.surface, entryId: token.entryId },
         entry,
-        settings.script,
+        language === 'ru' ? 'simplified' : settings.script,
       );
       setWordSheet({
         tokenKey: token.key,
@@ -1205,7 +1205,7 @@ function ReaderScreen({ story }: { story: Story }) {
         definitions: token.definitions,
       });
     },
-    [dictionary, settings.script],
+    [dictionary, settings.script, language],
   );
 
   const handleMarkWord = useCallback(
@@ -1755,7 +1755,7 @@ function ReaderScreen({ story }: { story: Story }) {
               </p>
               <Link
                 id="reader-empty-back-link"
-                to="/"
+                to={languagePath(language, '/')}
                 className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-content"
               >
                 Back to Library
@@ -1822,6 +1822,7 @@ function ReaderScreen({ story }: { story: Story }) {
                           activeSentenceId={activeWord?.sentenceId ?? currentSentenceId}
                           onSentenceClick={handleSentenceClick}
                           onTokenClick={handleTokenClick}
+                          language={language}
                         />
                       )}
                     </div>
@@ -1873,6 +1874,7 @@ function ReaderScreen({ story }: { story: Story }) {
                     activeSentenceId={activeWord?.sentenceId ?? currentSentenceId}
                     onSentenceClick={handleSentenceClick}
                     onTokenClick={handleTokenClick}
+                    language={language}
                   />
                 )}
               </div>
@@ -1924,7 +1926,7 @@ function ReaderScreen({ story }: { story: Story }) {
                   I have read and agree to the{' '}
                   <a
                     id="reader-terms-link"
-                    href="/terms#custom-stories"
+                    href={languagePath(language, '/terms#custom-stories')}
                     target="_blank"
                     rel="noopener"
                     className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
@@ -1997,6 +1999,7 @@ function ReaderScreen({ story }: { story: Story }) {
         <SettingsSheet
           settings={settings}
           signedIn={signedIn}
+          language={language}
           shadowPauseCustom={shadowPauseCustom}
           repeatPauseCustom={repeatPauseCustom}
           onShadowPauseCustomChange={setShadowPauseCustom}

@@ -62,6 +62,78 @@ describe('dictionary loading', () => {
     expect(await loadServerDictionaryEntries()).toEqual([]);
   });
 
+  it('loads Russian content and forms with language-scoped caches and metadata', async () => {
+    const ruCatalog = {
+      schemaVersion: 1,
+      language: 'ru',
+      generatedAt: null,
+      stories: [
+        { id: 1, slug: 'ru1-1', titleZh: 'Моя семья', titleEn: 'My Family', chapters: [] },
+      ],
+    };
+    const ruDictionary = {
+      schemaVersion: 1,
+      language: 'ru',
+      entries: [
+        {
+          id: 1,
+          simplified: 'я',
+          traditional: null,
+          pinyin: 'я́',
+          definitions: ['I'],
+          hskLevel: 1,
+          pos: 'pronoun',
+          frequencyRank: 1,
+          audioKey: null,
+        },
+      ],
+    };
+    installFetchMock({
+      api: ({ path, query }) =>
+        path === '/api/v1/dictionary' && query.get('language') === 'ru'
+          ? { version: 'ru-v1', entries: [{ ...ruDictionary.entries[0], id: 999 }] }
+          : undefined,
+      ruCatalog,
+      ruDictionary,
+      ruForms: {
+        schemaVersion: 1,
+        forms: { 'меня': 1, 'по-русски': 2 },
+      },
+    });
+
+    const {
+      buildCatalogIndex,
+      buildDictionaryIndex,
+      loadCatalogJson,
+      loadDictionaryJson,
+      loadFormsIndex,
+      loadServerDictionaryEntries,
+    } = await import('./catalog');
+
+    const zhCatalog = await loadCatalogJson('zh');
+    const ruCatalogLoaded = await loadCatalogJson('ru');
+    expect(zhCatalog.stories[0].slug).not.toBe('ru1-1');
+    expect(ruCatalogLoaded.stories[0].slug).toBe('ru1-1');
+    expect(buildCatalogIndex(ruCatalogLoaded, 'ru').language).toBe('ru');
+    expect(buildCatalogIndex(zhCatalog, 'zh').language).toBe('zh');
+
+    const ruEntries = await loadDictionaryJson('ru');
+    expect(ruEntries[0].simplified).toBe('я');
+    expect(ruEntries[0].pinyin).toBe('я́');
+    expect(buildDictionaryIndex(ruEntries, 'ru').language).toBe('ru');
+
+    const forms = await loadFormsIndex('ru');
+    expect(forms.language).toBe('ru');
+    expect(forms.lookup('меня')).toBe(1);
+    expect(forms.lookup(' МЕНЯ ')).toBe(1);
+    expect(forms.lookup('по-русски')).toBe(2);
+    expect(forms.lookup('unknown')).toBeNull();
+
+    const server = await loadServerDictionaryEntries('ru');
+    expect(server?.[0].id).toBe(999);
+    expect(localStorage.getItem('bf:server-dictionary-etag:ru')).toBeNull();
+  });
+
   it('caches DB-only entries for offline/subsequent boots', async () => {
     const custom = {
       id: 1_000_070,

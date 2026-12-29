@@ -19,8 +19,24 @@ export async function waitForBoot(page: Page): Promise<void> {
   );
 }
 
-export async function login(page: Page, username = 'demo', password = 'password1234'): Promise<void> {
-  await page.goto('/users/log-in');
+export async function ensureLanguage(page: Page, language: 'zh' | 'ru' = 'zh'): Promise<void> {
+  await page.goto('/');
+  await waitForBoot(page);
+  const welcome = page.locator('#welcome-page');
+  if ((await welcome.count()) > 0) {
+    await page.click(`#welcome-language-${language}`);
+    await page.waitForTimeout(500);
+  }
+}
+
+export async function login(
+  page: Page,
+  username = 'demo',
+  password = 'password1234',
+  language: 'zh' | 'ru' = 'zh',
+): Promise<void> {
+  await ensureLanguage(page, language);
+  await page.goto(language === 'ru' ? '/ru/users/log-in' : '/users/log-in');
   await waitForBoot(page);
   await page.fill('#user_username', username);
   await page.fill('#user_password', password);

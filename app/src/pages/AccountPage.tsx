@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { languageConfig, languagePath, levelLabel } from '../lib/languages';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -63,9 +64,9 @@ export function AccountPage() {
     logout,
     deleteAccount,
     pushFlash,
-    refreshFromServer,
-  } = useApp();
+    refreshFromServer, language } = useApp();
   const navigate = useNavigate();
+  const config = languageConfig(language);
 
   // Background refresh: account stats reflect the latest server state.
   useEffect(() => {
@@ -124,7 +125,7 @@ export function AccountPage() {
   async function onLogout() {
     // Leave the protected route first (so RequireAuth doesn't redirect to login),
     // then clear the local session.
-    navigate('/', { replace: true });
+    navigate(languagePath(language, '/'), { replace: true });
     await logout();
   }
 
@@ -134,7 +135,7 @@ export function AccountPage() {
     setDeleteError(null);
     try {
       await deleteAccount();
-      navigate('/', { replace: true });
+      navigate(languagePath(language, '/'), { replace: true });
       pushFlash('info', 'Your account and data have been deleted.');
     } catch (err) {
       setDeleteError(errorMessage(err) || 'Could not delete your account. Please try again.');
@@ -236,7 +237,7 @@ export function AccountPage() {
           </p>
           <Link
             id="account-progress-link"
-            to="/progress"
+            to={languagePath(language, '/progress')}
             className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Icon name="hero-chart-bar" className="size-3.5" />
@@ -321,26 +322,30 @@ export function AccountPage() {
                         : 'No scores yet'
                     }`}
                   </p>
-                  <p id="account-analytics-practice-avg">
-                    {`Speaking practice average: ${
-                      analytics.scoreAverages.practice != null
-                        ? `${analytics.scoreAverages.practice} / 100`
-                        : 'No scores yet'
-                    }`}
-                  </p>
-                  <p id="account-analytics-tone-avg">
-                    {`Tone guess average: ${
-                      analytics.scoreAverages.toneGuess != null
-                        ? `${analytics.scoreAverages.toneGuess}%`
-                        : 'No scores yet'
-                    }`}
-                  </p>
+                  {config.features.assessment && (
+                    <p id="account-analytics-practice-avg">
+                      {`Speaking practice average: ${
+                        analytics.scoreAverages.practice != null
+                          ? `${analytics.scoreAverages.practice} / 100`
+                          : 'No scores yet'
+                      }`}
+                    </p>
+                  )}
+                  {config.features.toneGuesser && (
+                    <p id="account-analytics-tone-avg">
+                      {`Tone guess average: ${
+                        analytics.scoreAverages.toneGuess != null
+                          ? `${analytics.scoreAverages.toneGuess}%`
+                          : 'No scores yet'
+                      }`}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
                 <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
-                  Words by HSK level
+                  {language === 'ru' ? 'Words by CEFR level' : 'Words by HSK level'}
                 </p>
                 {hskWordStats.length === 0 ? (
                   <p className="mt-2 text-xs text-base-content/50">No vocabulary progress yet.</p>
@@ -352,7 +357,7 @@ export function AccountPage() {
                         id={`account-analytics-words-hsk-${item.level}`}
                         className="flex items-center justify-between gap-3 text-xs"
                       >
-                        <span className="font-medium text-base-content/70">{`HSK ${item.level}`}</span>
+                        <span className="font-medium text-base-content/70">{levelLabel(language, item.level)}</span>
                         <span className="tabular-nums text-base-content/55">
                           {`${item.known} known / ${item.total} saved`}
                         </span>
@@ -374,12 +379,12 @@ export function AccountPage() {
                   <ul className="mt-2 space-y-1 text-xs text-base-content/70">
                     {analytics.weakAreas.map((area) => (
                       <li key={`score-${area.hskLevel}`}>
-                        {`HSK ${area.hskLevel}: average score ${area.averageScore} / 100 (${area.samples} ${area.samples === 1 ? 'attempt' : 'attempts'})`}
+                        {`${levelLabel(language, area.hskLevel)}: average score ${area.averageScore} / 100 (${area.samples} ${area.samples === 1 ? 'attempt' : 'attempts'})`}
                       </li>
                     ))}
                     {weakWordAreas.map((area) => (
                       <li key={`words-${area.level}`}>
-                        {`HSK ${area.level}: ${area.known} known of ${area.total} saved words`}
+                        {`${levelLabel(language, area.level)}: ${area.known} known of ${area.total} saved words`}
                       </li>
                     ))}
                   </ul>
@@ -403,7 +408,7 @@ export function AccountPage() {
           <div className="grid gap-2 sm:grid-cols-2">
             <Link
               id="account-vocab-link"
-              to="/vocab"
+              to={languagePath(language, '/vocab')}
               className="flex min-h-14 items-center gap-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 transition-colors hover:border-primary/35 hover:bg-base-200/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -418,7 +423,7 @@ export function AccountPage() {
 
             <Link
               id="account-settings-link"
-              to="/settings"
+              to={languagePath(language, '/settings')}
               className="flex min-h-14 items-center gap-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 transition-colors hover:border-primary/35 hover:bg-base-200/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -427,7 +432,9 @@ export function AccountPage() {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">Settings</span>
                 <span className="block text-xs text-base-content/55">
-                  Pinyin, theme, font size, and audio
+                  {language === 'ru'
+                    ? 'Stress marks, theme, font size, and audio'
+                    : 'Pinyin, theme, font size, and audio'}
                 </span>
               </span>
               <Icon name="hero-chevron-right" className="size-4 shrink-0 text-base-content/35" />
@@ -489,7 +496,7 @@ export function AccountPage() {
           <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm shadow-sm">
             <p className="text-base-content/70">
               Need help, found a problem, or want to report content? Visit{' '}
-              <Link id="account-support-link" to="/support" className="font-medium text-primary underline underline-offset-2">
+              <Link id="account-support-link" to={languagePath(language, '/support')} className="font-medium text-primary underline underline-offset-2">
                 Support
               </Link>{' '}
               or email{' '}
@@ -500,15 +507,15 @@ export function AccountPage() {
             </p>
             <p className="mt-2 text-xs leading-relaxed text-base-content/55">
               You can also review our{' '}
-              <Link to="/privacy" className="font-medium text-primary underline underline-offset-2">
+              <Link to={languagePath(language, '/privacy')} className="font-medium text-primary underline underline-offset-2">
                 Privacy Policy
               </Link>
               ,{' '}
-              <Link to="/terms" className="font-medium text-primary underline underline-offset-2">
+              <Link to={languagePath(language, '/terms')} className="font-medium text-primary underline underline-offset-2">
                 Terms of Use
               </Link>
               , and{' '}
-              <Link to="/data-deletion" className="font-medium text-primary underline underline-offset-2">
+              <Link to={languagePath(language, '/data-deletion')} className="font-medium text-primary underline underline-offset-2">
                 data deletion instructions
               </Link>
               .

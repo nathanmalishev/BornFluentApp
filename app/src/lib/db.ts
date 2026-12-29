@@ -6,7 +6,7 @@ import { openDB, type IDBPDatabase } from 'idb';
 import type { ActivityEvent } from './activity';
 
 const DB_NAME = 'bornfluent';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export interface MediaIndexRecord {
   key: string;
@@ -51,7 +51,7 @@ function getDB(): Promise<IDBPDatabase | null> {
   if (!hasIDB()) return Promise.resolve(null);
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
-      upgrade(db, oldVersion) {
+      upgrade(db, oldVersion, _newVersion, transaction) {
         // v1 stores are preserved when upgrading an existing device database.
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
         if (!db.objectStoreNames.contains('media')) {
@@ -67,6 +67,14 @@ function getDB(): Promise<IDBPDatabase | null> {
           if (!db.objectStoreNames.contains('packs')) {
             db.createObjectStore('packs', { keyPath: 'packId' });
           }
+        }
+        if (oldVersion < 3 && db.objectStoreNames.contains('activity')) {
+          const activityStore = transaction.objectStore('activity');
+          if (!activityStore.indexNames.contains('language')) {
+            activityStore.createIndex('language', 'language');
+          }
+          // Legacy events without a language field are normalized to `zh`
+          // when read (see getAllActivityEvents).
         }
       },
     }).then((db) => {
@@ -201,15 +209,17 @@ export async function addActivityEvent(
     const id =
       typeof event.id === 'number' && event.id > 0 ? event.id : memoryActivityNextId++;
     if (id >= memoryActivityNextId) memoryActivityNextId = id + 1;
-    const record = { ...event, id };
+    const normalized = { ...event, language: event.language ?? 'zh' };
+    const record = { ...normalized, id };
     memoryActivity.set(id, record);
     return record;
   }
-  if (typeof event.id === 'number') {
-    await db.put('activity', event as ActivityEvent);
-    return event as ActivityEvent;
+  const normalized = { ...event, language: event.language ?? 'zh' };
+  if (typeof normalized.id === 'number') {
+    await db.put('activity', normalized as ActivityEvent);
+    return normalized as ActivityEvent;
   }
-  const { id: _ignored, ...rest } = event;
+  const { id: _ignored, ...rest } = normalized;
   const key = await db.add('activity', rest);
   return { ...rest, id: Number(key) } as ActivityEvent;
 }
@@ -224,12 +234,15 @@ export interface ActivityQuery {
   since?: string;
   until?: string;
   limit?: number;
+  language?: 'zh' | 'ru';
 }
 
 /** Returns activity events oldest-first, optionally filtered by local date/ISO. */
 export async function getActivityEvents(query: ActivityQuery = {}): Promise<ActivityEvent[]> {
   const all = await getAllActivityEvents();
-  let out = all;
+  let out = query.language
+    ? all.filter((event) => (event.language ?? 'zh') === query.language)
+    : all;
   if (query.since) {
     const since = query.since;
     const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(since);
@@ -252,11 +265,19 @@ export async function getActivityEvents(query: ActivityQuery = {}): Promise<Acti
   return out;
 }
 
-export async function getAllActivityEvents(): Promise<ActivityEvent[]> {
+export async function getAllActivityEvents(language?: 'zh' | 'ru'): Promise<ActivityEvent[]> {
   const db = await getDB();
-  if (!db) return Array.from(memoryActivity.values()).sort(compareActivity);
-  const rows = (await db.getAll('activity')) as ActivityEvent[];
-  return rows.sort(compareActivity);
+  const normalize = (event: ActivityEvent): ActivityEvent =>
+    event.language === 'ru' || event.language === 'zh'
+      ? event
+      : { ...event, language: 'zh' };
+  const rows = db
+    ? ((await db.getAll('activity')) as ActivityEvent[]).map(normalize)
+    : Array.from(memoryActivity.values()).map(normalize);
+  const filtered = language
+    ? rows.filter((event) => (event.language ?? 'zh') === language)
+    : rows;
+  return filtered.sort(compareActivity);
 }
 
 /** Deletes events older than `cutoff` (`YYYY-MM-DD` local date or ISO instant). */

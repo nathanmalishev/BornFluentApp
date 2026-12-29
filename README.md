@@ -271,3 +271,8 @@ is unreachable (API-backed screens show the reference error/retry states).
   downloads work. Local mock downloads are unaffected on all platforms.
 - Font rendering: bundled Inter / Noto Sans SC variable fonts are used on all platforms to maximise
   parity; hinting/antialiasing still differs by platform rasterizer as described above.
+
+
+## Russian language support
+
+Chinese (`zh`, default) and Russian (`ru`) are supported. Russian content is bundled under `app/public/content/ru/` and `app/public/covers/ru/`; audio lives in `content/ru/seed/` (`ru/seed/...` keys). Build with `node scripts/build-content.mjs --language ru|all` and validate with `node scripts/validate-content.mjs`. See [docs/RUSSIAN_LANGUAGE_SUPPORT.md](docs/RUSSIAN_LANGUAGE_SUPPORT.md) for routes/onboarding, feature matrix, state/sync/backup v2 semantics, content counts/known gaps, screenshot baselines, and intentional copy deviations.

@@ -9,7 +9,7 @@
  *   npm run test:contract
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { api, apiUrl, ApiError, mediaUrl, setApiBaseUrl, setAuthToken } from './api';
+import { api, apiUrl, ApiError, mediaUrl, setApiBaseUrl, setApiLanguage, setAuthToken } from './api';
 
 const BASE = process.env.API_BASE_URL || 'http://127.0.0.1:8787';
 const run = process.env.RUN_API_CONTRACT === '1';
@@ -245,6 +245,49 @@ describe.runIf(run)('mobile API contract', () => {
       unauth.append('audio', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 't.webm');
       const unauthRes = await fetch(apiUrl('/api/v1/practice/assess'), { method: 'POST', body: unauth });
       expect(unauthRes.status).toBe(401);
+    }
+  });
+
+  it('Russian language parameter: catalog, dictionary, manifest, listening, practice, sync', async () => {
+    setApiLanguage('ru');
+    try {
+      const catalog = await api.catalog();
+      expect(catalog.stories.length).toBe(23);
+      expect((catalog.stories[0] as any).language).toBe('ru');
+      expect(catalog.stories[0].hskLevel).toBe(1);
+
+      const dictionary = await api.dictionary();
+      expect(dictionary.entries.length).toBe(317);
+      expect(dictionary.entries[0].simplified).toBe('я');
+      expect(dictionary.entries[0].pinyin).toBe('я́');
+      expect(
+        dictionary.entries.every((e) => !e.audioKey || e.audioKey.startsWith('ru/seed/')),
+      ).toBe(true);
+
+      const manifest = await api.mediaManifest();
+      expect(manifest.manifest?.keys.length).toBe(992);
+      expect(manifest.manifest?.keys.every((k) => k.key.startsWith('ru/seed/'))).toBe(true);
+      // Media file URLs stay key-based without a language query.
+      expect(mediaUrl('ru/seed/covers/ru1-4.svg')).toContain('/api/v1/media/ru/seed/');
+      expect(mediaUrl('ru/seed/covers/ru1-4.svg')).not.toContain('language=');
+
+      const misses = await api.listeningMisses();
+      expect(Object.keys(misses.missed_counts).sort()).toEqual(['1', '2', '3', '4', '5', '6']);
+
+      const config = await api.practiceConfig();
+      expect(config.enabled).toBe(false);
+
+      const sync = await api.getSync();
+      expect(Array.isArray(sync.wordProgress)).toBe(true);
+      expect(Array.isArray(sync.storyProgress)).toBe(true);
+
+      const unknown = await fetch(apiUrl('/api/v1/catalog?language=xx'));
+      expect(unknown.status).toBe(422);
+      const unknownBody = await unknown.json();
+      expect(unknownBody.error.code).toBe('validation_error');
+      expect(unknownBody.error.fields.language).toBeTruthy();
+    } finally {
+      setApiLanguage('zh');
     }
   });
 

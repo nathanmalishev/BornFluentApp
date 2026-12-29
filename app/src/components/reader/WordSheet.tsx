@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../Icon';
 import { PlecoLink } from '../PlecoLink';
-import type { WordStatus } from '../../lib/store';
+import { useApp, type WordStatus } from '../../lib/store';
+import { languagePath, languageConfig } from '../../lib/languages';
 
 export interface WordSheetData {
   tokenKey: string;
@@ -52,6 +53,8 @@ export interface WordSheetProps {
 
 /** Port of `ReaderComponents.word_sheet/1` + `.WordMarking` hook behavior. */
 export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: WordSheetProps) {
+  const { language } = useApp();
+  const config = languageConfig(language);
   const hasEntry = wordSheet.entryId != null;
   const displaySurface = wordSheet.displaySurface || wordSheet.surface;
 
@@ -80,15 +83,19 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 id="word-sheet-surface" className="font-cjk text-3xl font-semibold leading-tight">
-                <PlecoLink
-                  id="word-sheet-pleco"
-                  word={wordSheet.surface}
-                  pinyin={wordSheet.pinyin}
-                  ariaLabel={`Open ${displaySurface} in Pleco`}
-                  className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  {displaySurface}
-                </PlecoLink>
+                {config.features.tones ? (
+                  <PlecoLink
+                    id="word-sheet-pleco"
+                    word={wordSheet.surface}
+                    pinyin={wordSheet.pinyin}
+                    ariaLabel={`Open ${displaySurface} in Pleco`}
+                    className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    {displaySurface}
+                  </PlecoLink>
+                ) : (
+                  displaySurface
+                )}
               </h2>
               <span id="word-sheet-pinyin" className="text-base text-base-content/65">
                 {wordSheet.pinyin}
@@ -98,7 +105,7 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
                   id="word-sheet-hsk"
                   className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary"
                 >
-                  HSK {wordSheet.hskLevel}
+                  {config.levelLabel(wordSheet.hskLevel)}
                 </span>
               )}
             </div>
@@ -203,7 +210,7 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
             </p>
             <Link
               id="word-sheet-sign-in-link"
-              to="/users/log-in"
+              to={languagePath(language, '/users/log-in')}
               className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-content transition-opacity hover:opacity-90"
             >
               Sign in

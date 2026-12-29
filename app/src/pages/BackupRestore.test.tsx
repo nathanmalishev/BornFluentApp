@@ -139,7 +139,7 @@ describe('BackupRestore', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.envelope.app).toBe('bornfluent');
-    expect(parsed.envelope.version).toBe(1);
+    expect(parsed.envelope.version).toBe(2);
     expect(parsed.envelope.data.settings.script).toBe('traditional');
     expect(parsed.preview.wordProgress).toBe(1);
     expect(text).not.toContain('sessionToken');

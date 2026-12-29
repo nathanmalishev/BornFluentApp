@@ -7,6 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { languagePath } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { formatDefinitions } from '../components/games/format';
@@ -170,7 +171,7 @@ function sentenceOptionClass(
 }
 
 export function ToneGuessPage() {
-  const { catalog, dictionary, wordProgress, recordActivity } = useApp();
+  const { catalog, dictionary, wordProgress, recordActivity, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -739,7 +740,7 @@ export function ToneGuessPage() {
           </div>
           <Link
             id="tone-guess-back-link"
-            to="/vocab"
+            to={languagePath(language, '/vocab')}
             aria-label="Back to vocabulary"
             className="flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
@@ -875,7 +876,7 @@ export function ToneGuessPage() {
               </button>
               <Link
                 id="tone-guess-empty-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />
@@ -922,7 +923,7 @@ export function ToneGuessPage() {
               </button>
               <Link
                 id="tone-guess-summary-back-link"
-                to="/vocab"
+                to={languagePath(language, '/vocab')}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-base-300 bg-base-100/50 px-5 py-2.5 text-sm font-medium text-base-content/80 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Icon name="hero-rectangle-stack" className="size-4" />

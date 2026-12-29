@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -51,9 +52,13 @@ interface CarCheckpoint {
   saved_at?: number;
 }
 
-function readCarCheckpoint(): CarCheckpoint | null {
+function checkpointKey(language: string): string {
+  return language === 'ru' ? `${CHECKPOINT_KEY}:ru` : CHECKPOINT_KEY;
+}
+
+function readCarCheckpoint(language: string = 'zh'): CarCheckpoint | null {
   try {
-    const raw = localStorage.getItem(CHECKPOINT_KEY);
+    const raw = localStorage.getItem(checkpointKey(language));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -70,7 +75,12 @@ function freshCheckpoint(cp: CarCheckpoint, now: number): boolean {
   return now - savedAt <= CHECKPOINT_MAX_AGE_MS;
 }
 
-function writeCarCheckpoint(meta: CarQueueMeta, positionMs: number, playing: boolean): void {
+function writeCarCheckpoint(
+  meta: CarQueueMeta,
+  positionMs: number,
+  playing: boolean,
+  language: string = 'zh',
+): void {
   try {
     const checkpoint = {
       chapter_id: String(meta.chapterId),
@@ -80,7 +90,7 @@ function writeCarCheckpoint(meta: CarQueueMeta, positionMs: number, playing: boo
       playing,
       saved_at: Date.now(),
     };
-    localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(checkpoint));
+    localStorage.setItem(checkpointKey(language), JSON.stringify(checkpoint));
   } catch {
     /* ignore storage failures */
   }
@@ -127,7 +137,7 @@ function sentenceTarget(
 }
 
 export function CarModePage() {
-  const { catalog, settings, user, markStoryListened } = useApp();
+  const { catalog, settings, user, markStoryListened, language } = useApp();
   const {
     snapshot,
     entries,
@@ -406,7 +416,7 @@ export function CarModePage() {
 
     // Resume checkpoint (localStorage) when the URL does not carry an explicit `t`.
     if (!fallback && initial.play.seekMs == null) {
-      const cp = readCarCheckpoint();
+      const cp = readCarCheckpoint(language);
       const now = Date.now();
       if (cp && freshCheckpoint(cp, now)) {
         const cpStoryMatches =
@@ -561,7 +571,7 @@ export function CarModePage() {
     if (shouldWriteCheckpoint) {
       lastCheckpointKeyRef.current = key;
       lastCheckpointWriteRef.current = now;
-      writeCarCheckpoint(meta, snapshot.positionMs, playing);
+      writeCarCheckpoint(meta, snapshot.positionMs, playing, language);
     }
 
     if (now - lastSeekProgressWriteRef.current >= 1000) {
@@ -877,7 +887,7 @@ export function CarModePage() {
           <div className="flex min-w-0 items-center gap-2">
             <Link
               id="car-mode-home-link"
-              to="/"
+              to={languagePath(language, '/')}
               className="flex size-10 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/60 text-base-content/70 transition-colors hover:bg-base-300 hover:text-base-content"
               aria-label="Back to library"
             >
@@ -896,6 +906,7 @@ export function CarModePage() {
 
         {step === 'select' && (
           <CarSelectStep
+                language={language}
             cards={availableCards}
             selectedIds={selectedIds}
             onToggleStory={handleToggleStory}
@@ -907,6 +918,7 @@ export function CarModePage() {
 
         {step === 'options' && (
           <CarOptionsStep
+                language={language}
             options={options}
             selectedCount={selectedIds.length}
             onBack={handleBackToSelect}

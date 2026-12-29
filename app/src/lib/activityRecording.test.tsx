@@ -58,8 +58,9 @@ describe('activity recording', () => {
     // No user text / sentence content is logged.
     expect(JSON.stringify(events[0])).not.toContain('苹果');
     expect(Object.keys(events[0]).sort()).toEqual(
-      ['count', 'hskLevel', 'id', 'localDate', 'occurredAt', 'type', 'tzOffsetMin'].sort(),
+      ['count', 'hskLevel', 'id', 'language', 'localDate', 'occurredAt', 'type', 'tzOffsetMin'].sort(),
     );
+    expect(events[0].language).toBe('zh');
 
     // State mirrors the activity log.
     await waitFor(async () => {

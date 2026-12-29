@@ -1,4 +1,5 @@
 /** URL-state helpers mirroring LibraryLive's param parsing/canonicalization. */
+import { parseLevel as parseLanguageLevel, type LanguageCode } from '../../lib/languages';
 
 export type LibraryCategory = 'all' | 'official' | 'community' | 'mine';
 
@@ -20,15 +21,13 @@ export function parseCategory(
   return 'all';
 }
 
-export function parseLevel(value: string | number | null | undefined): number | null {
+export function parseLevel(
+  value: string | number | null | undefined,
+  language: LanguageCode = 'zh',
+): number | null {
   if (value === 'all') return null;
-  if (typeof value === 'number') {
-    return Number.isInteger(value) && value >= 1 && value <= 9 ? value : null;
-  }
-  if (typeof value === 'string' && /^[0-9]+$/.test(value)) {
-    const parsed = Number(value);
-    return parsed >= 1 && parsed <= 9 ? parsed : null;
-  }
+  if (typeof value === 'number') return parseLanguageLevel(language, value);
+  if (typeof value === 'string') return parseLanguageLevel(language, value);
   return null;
 }
 

@@ -8,6 +8,7 @@
  */
 
 import type { DefinitionValue, DictionaryEntry, Token } from "./types";
+import { languageConfig, type LanguageCode } from "./languages";
 
 /** Token shape accepted by the reader helpers (catalog token or fixture). */
 export interface ReaderToken {
@@ -497,7 +498,10 @@ export function firstPresentParam(
   return null;
 }
 
-const SENTENCE_TERMINAL_PUNCTUATION = new Set(["。", "！", "？", "…"]);
+const SENTENCE_TERMINAL_PUNCTUATION_BY_LANGUAGE: Record<LanguageCode, Set<string>> = {
+  zh: new Set(["。", "！", "？", "…"]),
+  ru: new Set([".", "!", "?", "…"]),
+};
 const SENTENCE_CLOSING_QUOTES = new Set([
   "”",
   "’",
@@ -507,6 +511,8 @@ const SENTENCE_CLOSING_QUOTES = new Set([
   ")",
   '"',
   "'",
+  "»",
+  "«",
 ]);
 const SENTENCE_PAUSE_LEAD_MS = 120;
 
@@ -525,9 +531,9 @@ interface Boundary {
   final?: boolean;
 }
 
-function isSentenceEndGrapheme(char: string): boolean {
+function isSentenceEndGrapheme(char: string, language: LanguageCode = 'zh'): boolean {
   return (
-    SENTENCE_TERMINAL_PUNCTUATION.has(char) ||
+    SENTENCE_TERMINAL_PUNCTUATION_BY_LANGUAGE[language].has(char) ||
     SENTENCE_CLOSING_QUOTES.has(char)
   );
 }
@@ -536,12 +542,13 @@ function scanSentenceBoundaries(
   chars: string[],
   index: number,
   acc: Boundary[],
+  language: LanguageCode = 'zh',
 ): Boundary[] {
   if (index >= chars.length) return acc;
   const char = chars[index];
-  if (SENTENCE_TERMINAL_PUNCTUATION.has(char)) {
+  if (SENTENCE_TERMINAL_PUNCTUATION_BY_LANGUAGE[language].has(char)) {
     let end = index;
-    while (end < chars.length && isSentenceEndGrapheme(chars[end])) {
+    while (end < chars.length && isSentenceEndGrapheme(chars[end], language)) {
       end += 1;
     }
     const boundary: Boundary = {
@@ -549,13 +556,16 @@ function scanSentenceBoundaries(
       endIndex: end,
       fallback: false,
     };
-    return scanSentenceBoundaries(chars, end, [...acc, boundary]);
+    return scanSentenceBoundaries(chars, end, [...acc, boundary], language);
   }
-  return scanSentenceBoundaries(chars, index + 1, acc);
+  return scanSentenceBoundaries(chars, index + 1, acc, language);
 }
 
-function sentenceBoundaryIndexes(chars: string[]): Required<Boundary>[] {
-  let boundaries = scanSentenceBoundaries(chars, 0, []);
+function sentenceBoundaryIndexes(
+  chars: string[],
+  language: LanguageCode = 'zh',
+): Required<Boundary>[] {
+  let boundaries = scanSentenceBoundaries(chars, 0, [], language);
   const last = boundaries.length > 0 ? boundaries[boundaries.length - 1] : null;
   const trailing = last ? chars.slice(last.endIndex) : chars;
   if (trailing.join("").trim() !== "") {
@@ -736,6 +746,7 @@ export function sentencePauseSegments(
   tokens: unknown,
   startMsInput: unknown,
   endMsInput: unknown,
+  language: LanguageCode = 'zh',
 ): TimeSegment[] {
   if (typeof zhText !== "string") {
     const start = Number.isInteger(startMsInput)
@@ -756,7 +767,7 @@ export function sentencePauseSegments(
       : startMs + 1;
 
   const chars = graphemes(zhText);
-  const boundaries = sentenceBoundaryIndexes(chars);
+  const boundaries = sentenceBoundaryIndexes(chars, language);
   const timedTokens = normalizeTimedTokens(tokens);
 
   const segments: TimeSegment[] = [];
@@ -814,10 +825,38 @@ export function sentencePausePoints(
   tokens: unknown,
   startMs: unknown,
   endMs: unknown,
+  language: LanguageCode = 'zh',
 ): number[] {
-  return sentencePauseSegments(zhText, tokens, startMs, endMs).map(
+  return sentencePauseSegments(zhText, tokens, startMs, endMs, language).map(
     (segment) => segment.end_ms,
   );
+}
+
+/** Reading-aid helpers shared by reader/settings/flashcard/cloze views. */
+export function readingAidLabel(language: LanguageCode = 'zh'): string {
+  return languageConfig(language).features.readingAidLabel;
+}
+
+export function readingAidModes(language: LanguageCode = 'zh') {
+  return languageConfig(language).features.readingAidModes;
+}
+
+export function readingAidModeLabel(
+  language: LanguageCode,
+  mode: string,
+): string {
+  const labels = languageConfig(language).ui.readingAidModeLabels;
+  return labels[mode as keyof typeof labels] ?? mode;
+}
+
+/** Language-neutral alias for `showPinyin` (stress marks for Russian). */
+export function showReading(
+  mode: string | null | undefined,
+  status: string | null | undefined,
+  reading: string | null | undefined,
+  _language: LanguageCode = 'zh',
+): boolean {
+  return showPinyin(mode, status, reading);
 }
 
 function validatePauseSeconds(seconds: number): number | null {

@@ -6,7 +6,8 @@
  * `packs` store; media files remain in the standard media cache so playback
  * resolution works unchanged.
  */
-import { api } from './api';
+import { api, getApiLanguage } from './api';
+import { languageConfig, levelLabel } from './languages';
 import {
   deletePackRecord,
   getAllPackRecords,
@@ -91,15 +92,22 @@ const DEFAULT_MANIFEST_TTL_MS = 10 * 60_000;
 const PACK_ID_RE = /^[a-z0-9][a-z0-9-_]*$/i;
 const SHA256_RE = /^[a-f0-9]{32,64}$/i;
 
-let manifestCache: {
+function manifestCacheKey(language: string): string {
+  return language === 'ru' ? `${MANIFEST_CACHE_KEY}:ru` : MANIFEST_CACHE_KEY;
+}
+
+interface ManifestCacheEntry {
   manifest: MediaManifest;
   fetchedAt: number;
   etag: string | null;
-} | null = null;
+}
+
+const manifestCaches: Record<string, ManifestCacheEntry | null> = { zh: null, ru: null };
 
 /** Test helper: clears in-memory manifest cache. */
 export function __resetPacksForTests(): void {
-  manifestCache = null;
+  manifestCaches.zh = null;
+  manifestCaches.ru = null;
 }
 
 export function validateMediaManifest(raw: unknown): MediaManifest {
@@ -144,6 +152,9 @@ export async function getMediaManifest(
 ): Promise<MediaManifest | null> {
   const ttl = opts.ttlMs ?? DEFAULT_MANIFEST_TTL_MS;
   const now = opts.now ?? Date.now();
+  const language = getApiLanguage();
+  const cacheKey = manifestCacheKey(language);
+  let manifestCache = manifestCaches[language] ?? null;
   if (!opts.force && manifestCache && now - manifestCache.fetchedAt < ttl) {
     return manifestCache.manifest;
   }
@@ -153,13 +164,14 @@ export async function getMediaManifest(
         manifest: MediaManifest;
         fetchedAt: number;
         etag: string | null;
-      }>(MANIFEST_CACHE_KEY);
+      }>(cacheKey);
       if (cached?.manifest && now - cached.fetchedAt < ttl) {
         manifestCache = {
           manifest: validateMediaManifest(cached.manifest),
           fetchedAt: cached.fetchedAt,
           etag: cached.etag ?? null,
         };
+        manifestCaches[language] = manifestCache;
         return manifestCache.manifest;
       }
       if (cached?.etag) {
@@ -168,6 +180,7 @@ export async function getMediaManifest(
           fetchedAt: cached.fetchedAt ?? 0,
           etag: cached.etag,
         };
+        manifestCaches[language] = manifestCache;
       }
     } catch {
       /* ignore cache read errors */
@@ -180,13 +193,15 @@ export async function getMediaManifest(
     const result = await fetcher();
     if (result.notModified && manifestCache) {
       manifestCache = { ...manifestCache, fetchedAt: now };
+      manifestCaches[language] = manifestCache;
       return manifestCache.manifest;
     }
     if (!result.manifest) return manifestCache?.manifest ?? null;
     const validated = validateMediaManifest(result.manifest);
     manifestCache = { manifest: validated, fetchedAt: now, etag: result.etag ?? null };
+    manifestCaches[language] = manifestCache;
     try {
-      await kvSet(MANIFEST_CACHE_KEY, manifestCache);
+      await kvSet(cacheKey, manifestCache);
     } catch {
       /* best effort */
     }
@@ -289,19 +304,26 @@ export function communityStoryPackDescriptor(
   const keys = communityStoryPackKeys(story);
   const files = resolvePackFiles(keys, manifest);
   const totalBytes = files.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
-  const packId = `community-story-${story.id}`;
+  const language = getApiLanguage();
+  const packId =
+    language === 'ru' ? `community-story-ru-${story.id}` : `community-story-${story.id}`;
   const title = story.titleEn || story.titleZh || `Story ${story.id}`;
+  const label = levelLabel(language, story.hskLevel);
   return {
     packId,
     type: 'community-story',
     title,
-    subtitle: `Community story · HSK ${story.hskLevel}`,
+    subtitle:
+      language === 'ru'
+        ? `Community story · ${label}`
+        : `Community story · ${label}`,
     version: packVersion(packId, files),
     totalBytes,
     fileCount: files.length,
     files,
     meta: {
       storyId: story.id,
+      language,
       hskLevel: story.hskLevel,
       titleZh: story.titleZh,
       titleEn: story.titleEn,
@@ -319,7 +341,9 @@ export interface AvailablePacksOptions {
 
 export function listAvailablePacks(opts: AvailablePacksOptions = {}): PackDescriptor[] {
   const manifest = opts.manifest ?? null;
-  const packs: PackDescriptor[] = [numberPackDescriptor(manifest)];
+  // Number games/audio are Chinese-only; Russian has no number pack.
+  const packs: PackDescriptor[] =
+    getApiLanguage() === 'ru' ? [] : [numberPackDescriptor(manifest)];
   for (const entry of opts.stories || []) {
     if (!entry?.story) continue;
     if (!Number.isFinite(entry.story.id)) continue;
@@ -508,10 +532,12 @@ export async function removeOrphanedCommunityPacks(
   availableStoryIds: number[],
 ): Promise<string[]> {
   const allowed = new Set(availableStoryIds);
+  const language = getApiLanguage();
   const records = await getAllPackRecords();
   const removed: string[] = [];
   for (const record of records) {
     if (record.type !== 'community-story') continue;
+    if ((record.meta?.language || 'zh') !== language) continue;
     const storyId = Number(record.meta?.storyId);
     if (Number.isFinite(storyId) && !allowed.has(storyId)) {
       if (await removePack(record.packId)) removed.push(record.packId);

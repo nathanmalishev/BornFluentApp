@@ -7,8 +7,13 @@
  * reloads reproducible.
  */
 import type { Chapter, DictionaryEntry, Sentence, Story, Token } from './types';
+import { languageLevels, parseLevel, type LanguageCode } from './languages';
 
 export const CLOZE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+export function clozeLevels(language: LanguageCode = 'zh'): number[] {
+  return languageLevels(language);
+}
 export const DEFAULT_CLOZE_LIMIT = 10;
 export const CLOZE_MIN_OPTIONS = 3;
 export const CLOZE_MAX_OPTIONS = 4;
@@ -40,6 +45,7 @@ export interface ClozeBuildOptions {
   source?: ClozeSource;
   savedEntryIds?: number[] | null;
   limit?: number;
+  language?: LanguageCode;
 }
 
 // ---------------------------------------------------------------------------
@@ -99,12 +105,15 @@ function seededShuffle<T>(list: T[], rng: Rng): [T[], Rng] {
 // Validation helpers
 // ---------------------------------------------------------------------------
 
-export function parseClozeLevel(level: unknown): number | null {
-  if (typeof level === 'number' && Number.isInteger(level) && level >= 1 && level <= 9) {
-    return level;
+export function parseClozeLevel(
+  level: unknown,
+  language: LanguageCode = 'zh',
+): number | null {
+  if (typeof level === 'number') {
+    return parseLevel(language, level);
   }
-  if (typeof level === 'string' && /^[1-9]$/.test(level.trim())) {
-    return Number(level.trim());
+  if (typeof level === 'string') {
+    return parseLevel(language, level);
   }
   return null;
 }
@@ -282,6 +291,7 @@ function sentenceCandidates(
   sentence: Sentence,
   entriesById: Map<number, DictionaryEntry>,
   savedIds: Set<number> | null,
+  language: LanguageCode = 'zh',
 ): TokenCandidate[] {
   const sortedTokens = [...(sentence.tokens ?? [])].sort(
     (a, b) => tokenPosition(a) - tokenPosition(b),
@@ -297,13 +307,24 @@ function sentenceCandidates(
     if (typeof entry.simplified !== 'string' || entry.simplified === '') continue;
     // Keep blanks aligned with dictionary surfaces (skip fused tokenizations
     // such as 你好 -> 你 where the display word would not match the token).
-    if (tokenSurface(token) !== entry.simplified) continue;
+    // Russian tokens may be inflected: compare normalized surface/headword.
+    const surface = tokenSurface(token);
+    const matches =
+      language === 'ru'
+        ? surface.trim().toLowerCase() === entry.simplified.trim().toLowerCase() ||
+          normalizeRussianForm(surface) === normalizeRussianForm(entry.simplified)
+        : surface === entry.simplified;
+    if (!matches) continue;
     if (savedIds && !savedIds.has(entry.id)) continue;
     if (seen.has(entry.id)) continue;
     seen.add(entry.id);
     candidates.push({ token, entry });
   }
   return candidates;
+}
+
+function normalizeRussianForm(value: string): string {
+  return value.trim().toLowerCase().replace(/ё/g, 'е');
 }
 
 function numericField(token: Token, camel: 'charStart' | 'charEnd'): number | null {
@@ -325,6 +346,7 @@ function numericField(token: Token, camel: 'charStart' | 'charEnd'): number | nu
 export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
   const limit = normalizeLimit(opts.limit);
   if (limit === 0) return [];
+  const language = opts.language ?? 'zh';
   const entries = Array.isArray(opts.entries) ? opts.entries : [];
   const entriesById = new Map<number, DictionaryEntry>();
   for (const entry of entries) {
@@ -353,7 +375,7 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
   const usedQuestions = new Set<string>();
   for (const context of shuffledContexts) {
     if (rounds.length >= limit) break;
-    const candidates = sentenceCandidates(context.sentence, entriesById, savedIds);
+    const candidates = sentenceCandidates(context.sentence, entriesById, savedIds, language);
     if (candidates.length === 0) continue;
     let shuffledCandidates: TokenCandidate[];
     [shuffledCandidates, rng] = seededShuffle(candidates, rng);
@@ -541,6 +563,7 @@ export type ParsedClozeParams =
 
 export function parseClozeParams(
   params: Record<string, unknown> | URLSearchParams | null | undefined,
+  language: LanguageCode = 'zh',
 ): ParsedClozeParams {
   if (!params) return { kind: 'setup' };
   const get = (key: string): unknown => {
@@ -549,7 +572,7 @@ export function parseClozeParams(
     }
     return (params as Record<string, unknown>)[key];
   };
-  const level = parseClozeLevel(get('level'));
+  const level = parseClozeLevel(get('level'), language);
   const seed = parseNonNegativeInt(get('seed'));
   if (level === null || seed === null) return { kind: 'setup' };
   const source: ClozeSource = get('source') === 'my' ? 'my' : 'stories';

@@ -21,13 +21,49 @@ export const VOICES = [
 
 export const VOICE_IDS = new Set(VOICES.map((voice) => voice.id));
 
+export const RU_VOICES = [
+  { id: 'ru-RU-SvetlanaNeural', label: 'Svetlana · warm female' },
+  { id: 'ru-RU-DariyaNeural', label: 'Dariya · clear female' },
+  { id: 'ru-RU-DmitryNeural', label: 'Dmitry · male' },
+];
+
+export const RU_VOICE_IDS = new Set(RU_VOICES.map((voice) => voice.id));
+export const RU_DEFAULT_VOICE = 'ru-RU-SvetlanaNeural';
+
+export function voicesForLanguage(language) {
+  return language === 'ru' ? RU_VOICES : VOICES;
+}
+
+export function voiceIdsForLanguage(language) {
+  return language === 'ru' ? RU_VOICE_IDS : VOICE_IDS;
+}
+
+export function defaultVoiceForLanguage(language) {
+  return language === 'ru' ? RU_DEFAULT_VOICE : DEFAULT_VOICE;
+}
+
+export const WIRE_SETTINGS_KEYS = Object.freeze([
+  'pinyinMode',
+  'showEnglish',
+  'toneColors',
+  'theme',
+  'fontSize',
+  'playbackSpeed',
+  'autoScroll',
+  'continuousReading',
+  'flashcardMode',
+  'shadowReading',
+  'shadowPauseSeconds',
+  'repeatSentence',
+  'repeatPauseSeconds',
+]);
+
 export const DEFAULT_SETTINGS = Object.freeze({
   pinyinMode: 'smart',
   showEnglish: false,
   toneColors: true,
   theme: 'light',
   fontSize: 'medium',
-  script: 'simplified',
   playbackSpeed: 1.0,
   autoScroll: true,
   continuousReading: true,
@@ -175,14 +211,20 @@ export function createStore({ persist = true, dataFile } = {}) {
     };
   }
 
+  function pickWireSettings(settings) {
+    const out = {};
+    for (const key of WIRE_SETTINGS_KEYS) out[key] = settings?.[key] ?? DEFAULT_SETTINGS[key];
+    return out;
+  }
+
   function getUserSettings(userId) {
     const stored = data.settings[String(userId)];
-    return { ...DEFAULT_SETTINGS, ...(stored && typeof stored === 'object' ? stored : {}) };
+    return { ...DEFAULT_SETTINGS, ...(stored && typeof stored === 'object' ? pickWireSettings(stored) : {}) };
   }
 
   function setUserSettings(userId, patch) {
     const current = getUserSettings(userId);
-    const next = { ...current, ...(patch && typeof patch === 'object' ? patch : {}) };
+    const next = pickWireSettings({ ...current, ...(patch && typeof patch === 'object' ? patch : {}) });
     data.settings[String(userId)] = next;
     save();
     return next;

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { languageConfig, languagePath } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -64,16 +65,19 @@ const VocabCard = memo(function VocabCard({
   entry,
   categoryName,
   script,
+  language = 'zh',
   onMarkWord,
 }: {
   progress: WordProgress;
   entry: DictionaryEntry;
   categoryName: string | null;
   script: 'simplified' | 'traditional';
+  language?: 'zh' | 'ru';
   onMarkWord: (entryId: number, status: WordStatus) => void;
 }) {
   const interval = intervalLabel(progress);
-  const displayWord = entryDisplay(entry, script);
+  const config = languageConfig(language);
+  const displayWord = entryDisplay(entry, script, language);
   return (
     <article
       id={`vocab-word-${entry.id}`}
@@ -83,15 +87,19 @@ const VocabCard = memo(function VocabCard({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <h3 className="font-cjk text-2xl font-semibold leading-tight tracking-tight">
-              <PlecoLink
-                id={`vocab-pleco-${entry.id}`}
-                word={entry.simplified}
-                pinyin={entry.pinyin}
-                ariaLabel={`Open ${displayWord} in Pleco`}
-                className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                {displayWord}
-              </PlecoLink>
+              {config.features.tones ? (
+                <PlecoLink
+                  id={`vocab-pleco-${entry.id}`}
+                  word={entry.simplified}
+                  pinyin={entry.pinyin}
+                  ariaLabel={`Open ${displayWord} in Pleco`}
+                  className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  {displayWord}
+                </PlecoLink>
+              ) : (
+                displayWord
+              )}
             </h3>
             {entry.pinyin && entry.pinyin !== '' && (
               <span className="text-sm font-medium text-primary/90">{entry.pinyin}</span>
@@ -102,7 +110,7 @@ const VocabCard = memo(function VocabCard({
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <HskBadge level={entry.hskLevel} />
+          <HskBadge level={entry.hskLevel} language={language} />
           <StatusBadge status={progress.status} />
         </div>
       </div>
@@ -168,8 +176,8 @@ export function VocabPage() {
     importWords,
     dueCount,
     pushFlash,
-    refreshFromServer,
-  } = useApp();
+    refreshFromServer, language } = useApp();
+  const config = languageConfig(language);
 
   // Background refresh: pull the latest vocabulary/session state when the
   // Vocab section opens. Local state renders immediately; the merge happens
@@ -336,7 +344,10 @@ export function VocabPage() {
       ),
     );
     if (tokens.length === 0) {
-      const message = 'Enter at least one Chinese word separated by commas.';
+      const message =
+        language === 'ru'
+          ? 'Enter at least one Russian word separated by commas.'
+          : 'Enter at least one Chinese word separated by commas.';
       setImportError(message);
       pushFlash('error', message);
       return;
@@ -353,7 +364,10 @@ export function VocabPage() {
     } catch (err: any) {
       let message = 'Could not import those words. Please try again.';
       if (err?.message === 'empty') {
-        message = 'Enter at least one Chinese word separated by commas.';
+        message =
+          language === 'ru'
+            ? 'Enter at least one Russian word separated by commas.'
+            : 'Enter at least one Chinese word separated by commas.';
       } else if (err?.message === 'too_many') {
         message = 'Import at most 500 words at a time.';
       } else if (err?.message === 'invalid_status') {
@@ -375,7 +389,10 @@ export function VocabPage() {
       message = 'Those words are already in your vocabulary.';
       kind = 'info';
     } else if (report.invalid.length > 0) {
-      message = 'No words were imported. Make sure each entry contains Chinese characters.';
+      message =
+        language === 'ru'
+          ? 'No words were imported. Make sure each entry contains Cyrillic letters.'
+          : 'No words were imported. Make sure each entry contains Chinese characters.';
       kind = 'error';
     } else {
       message = 'No words were imported.';
@@ -414,7 +431,7 @@ export function VocabPage() {
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <Link
               id="vocab-manage-categories-link"
-              to="/vocab/categories"
+              to={languagePath(language, '/vocab/categories')}
               className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-base-300 bg-base-200/60 px-3.5 py-2 text-sm font-semibold text-base-content/80 transition-all duration-150 hover:border-primary/40 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <Icon name="hero-folder" className="size-4" />
@@ -448,7 +465,9 @@ export function VocabPage() {
               <div className="min-w-0">
                 <h2 className="text-base font-semibold tracking-tight">Import words</h2>
                 <p className="mt-0.5 text-sm text-base-content/65">
-                  Paste Chinese words separated by commas and choose a category.
+                  {language === 'ru'
+                    ? 'Paste Russian words separated by commas and choose a category.'
+                    : 'Paste Chinese words separated by commas and choose a category.'}
                 </p>
               </div>
             </div>
@@ -460,14 +479,16 @@ export function VocabPage() {
             >
               <div className="fieldset mb-2">
                 <label htmlFor="vocab-import-words">
-                  <span className="label mb-1">Chinese words</span>
+                  <span className="label mb-1">
+                    {language === 'ru' ? 'Russian words' : 'Chinese words'}
+                  </span>
                   <textarea
                     id="vocab-import-words"
                     name="import[words]"
                     rows={3}
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
-                    placeholder="苹果, 香蕉, 书"
+                    placeholder={language === 'ru' ? 'мама, папа, книга' : '苹果, 香蕉, 书'}
                     autoComplete="off"
                     className="w-full textarea bg-base-100/60"
                   />
@@ -637,28 +658,30 @@ export function VocabPage() {
           )}
         </section>
 
-        <Link
-          id="tone-guess-link"
-          to="/vocab/tone-guess"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <Icon name="hero-speaker-wave" className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight">Tone guess</p>
-              <p className="text-xs text-base-content/65">
-                Hear a word and swipe toward the tone you heard.
-              </p>
+        {config.features.toneGuesser && (
+          <Link
+            id="tone-guess-link"
+            to={languagePath(language, '/vocab/tone-guess')}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                <Icon name="hero-speaker-wave" className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold tracking-tight">Tone guess</p>
+                <p className="text-xs text-base-content/65">
+                  Hear a word and swipe toward the tone you heard.
+                </p>
+              </div>
             </div>
-          </div>
-          <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
-        </Link>
+            <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+          </Link>
+        )}
 
         <Link
           id="daily-challenge-link"
-          to="/vocab/daily"
+          to={languagePath(language, '/vocab/daily')}
           className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <div className="flex min-w-0 items-center gap-3">
@@ -677,7 +700,7 @@ export function VocabPage() {
 
         <Link
           id="cloze-link"
-          to="/vocab/cloze"
+          to={languagePath(language, '/vocab/cloze')}
           className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <div className="flex min-w-0 items-center gap-3">
@@ -694,24 +717,26 @@ export function VocabPage() {
           <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
         </Link>
 
-        <Link
-          id="listening-game-link"
-          to="/vocab/listen"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <Icon name="hero-language" className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight">Listening game</p>
-              <p className="text-xs text-base-content/65">
-                Hear a sentence and write what you understood.
-              </p>
+        {config.features.listeningGame && (
+          <Link
+            id="listening-game-link"
+            to={languagePath(language, '/vocab/listen')}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                <Icon name="hero-language" className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold tracking-tight">Listening game</p>
+                <p className="text-xs text-base-content/65">
+                  Hear a sentence and write what you understood.
+                </p>
+              </div>
             </div>
-          </div>
-          <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
-        </Link>
+            <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+          </Link>
+        )}
 
         <section id="vocab-stats" className="grid grid-cols-3 gap-3">
           <div
@@ -825,7 +850,11 @@ export function VocabPage() {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value.slice(0, 80))}
-                  placeholder="Hanzi, pinyin, or English"
+                  placeholder={
+                    language === 'ru'
+                      ? 'Cyrillic, stress marks, or English'
+                      : 'Hanzi, pinyin, or English'
+                  }
                   autoComplete="off"
                   className="w-full input bg-base-100/60"
                 />
@@ -841,7 +870,8 @@ export function VocabPage() {
               progress={progress}
               entry={entry}
               categoryName={categoryName}
-              script={settings.script}
+              script={language === 'ru' ? 'simplified' : settings.script}
+              language={language}
               onMarkWord={markWord}
             />
           ))}

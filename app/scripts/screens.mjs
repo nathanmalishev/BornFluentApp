@@ -20,6 +20,31 @@ export const SCREENS = [
   { name: '16-settings', route: '/settings', auth: true },
   { name: '17-account', route: '/account', auth: true },
   { name: '18-terms', route: '/terms', auth: false },
+
+  // Russian language screens (routes stay under /ru; zh screens above remain unchanged).
+  { name: '19-welcome-ru', route: '/welcome', auth: false, freshInstall: true, language: 'ru' },
+  { name: '20-library-ru-anon', route: '/ru', auth: false, language: 'ru' },
+  { name: '21-library-ru', route: '/ru', auth: true, language: 'ru' },
+  { name: '22-reader-ru', route: '/ru/stories/2', auth: true, language: 'ru' },
+  { name: '23-reader-ru-coverless', route: '/ru/stories/1', auth: true, language: 'ru' },
+  { name: '24-reader-ru-settings', route: '/ru/stories/2', auth: true, language: 'ru', actions: ['open-reader-settings'] },
+  { name: '25-reader-ru-word-sheet', route: '/ru/stories/2', auth: true, language: 'ru', actions: ['open-word-sheet'] },
+  { name: '26-vocab-ru', route: '/ru/vocab', auth: true, language: 'ru' },
+  { name: '27-vocab-ru-import', route: '/ru/vocab', auth: true, language: 'ru', actions: ['open-vocab-import'] },
+  { name: '28-flashcards-ru', route: '/ru/vocab/review', auth: true, language: 'ru' },
+  { name: '29-flashcards-ru-revealed', route: '/ru/vocab/review', auth: true, language: 'ru', actions: ['reveal-flashcard'] },
+  { name: '30-flashcards-ru-settings', route: '/ru/vocab/review', auth: true, language: 'ru', actions: ['open-deck-settings'] },
+  { name: '31-settings-ru', route: '/ru/settings', auth: true, language: 'ru' },
+  { name: '32-custom-ru-step1', route: '/ru/custom', auth: true, language: 'ru' },
+  { name: '33-custom-ru-prompt', route: '/ru/custom/new/prompt', auth: true, language: 'ru' },
+  { name: '34-custom-ru-wordlist', route: '/ru/custom/new/word_list', auth: true, language: 'ru' },
+  { name: '35-custom-ru-stories', route: '/ru/custom/stories', auth: true, language: 'ru' },
+  { name: '36-community-ru', route: '/ru/community', auth: true, language: 'ru' },
+  { name: '37-car-mode-ru-select', route: '/ru/car-mode', auth: true, language: 'ru' },
+  { name: '38-account-ru', route: '/ru/account', auth: true, language: 'ru' },
+  { name: '39-categories-ru', route: '/ru/vocab/categories', auth: true, language: 'ru' },
+  { name: '40-attribution', route: '/attribution', auth: false, language: 'ru' },
+  { name: '41-unsupported-route-redirect', route: '/ru/vocab/tone-guess', auth: true, language: 'ru' },
 ];
 
 export const VIEWPORT = { width: 393, height: 852, dpr: 3 };

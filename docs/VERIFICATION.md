@@ -80,3 +80,8 @@ The same React bundle and CSS render on all platforms. Remaining pixel differenc
 3. OS chrome masked out (status bar, cutout, home indicator, gesture bar); screenshots include native
    status bars (iOS: 9:41 override; Android: emulator time) outside the compared regions.
 4. Bottom-nav translucency over different underlying scroll content on long pages (informational).
+
+
+## Russian verification
+
+Russian tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.test.tsx`, `app/src/lib/russianDomain.test.ts`, `app/src/pages/russianUi.test.tsx`, `api-mock/test/russian.test.mjs`, `app/e2e/russian.spec.ts`. Content validation: `node scripts/validate-content.mjs`. Screenshot/reference comparison: `app/scripts/screenshots/compare-reference.mjs` + `screenshots/ru-intentional-deviations.json`.

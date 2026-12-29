@@ -32,14 +32,29 @@ const dictionary = JSON.parse(
   fs.readFileSync(path.join(appRoot, 'public/content/dictionary.json'), 'utf8'),
 );
 const dictionaryIds = dictionary.entries.map((entry) => entry.id);
+const ruDictionary = JSON.parse(
+  fs.readFileSync(path.join(appRoot, 'public/content/ru/dictionary.json'), 'utf8'),
+);
+const ruDictionaryIds = ruDictionary.entries.map((entry) => entry.id);
 
-const NAV_CASES = [
-  { name: 'Library', selector: '#nav-library', path: '/', ready: '#library-greeting' },
-  { name: 'Vocab', selector: '#nav-vocab', path: '/vocab', ready: '#vocab-page' },
-  { name: 'Practice', selector: '#nav-practice', path: '/practice', ready: '#practice-page' },
-  { name: 'Settings', selector: '#nav-settings', path: '/settings', ready: '#settings-page' },
-  { name: 'Account', selector: '#nav-account', path: '/account', ready: '#account-page' },
-];
+function navCasesFor(language) {
+  if (language === 'ru') {
+    return [
+      { name: 'Library', selector: '#nav-library', path: '/ru', ready: '#library-greeting' },
+      { name: 'Vocab', selector: '#nav-vocab', path: '/ru/vocab', ready: '#vocab-page' },
+      { name: 'Settings', selector: '#nav-settings', path: '/ru/settings', ready: '#settings-page' },
+      { name: 'Account', selector: '#nav-account', path: '/ru/account', ready: '#account-page' },
+    ];
+  }
+  return [
+    { name: 'Library', selector: '#nav-library', path: '/', ready: '#library-greeting' },
+    { name: 'Vocab', selector: '#nav-vocab', path: '/vocab', ready: '#vocab-page' },
+    { name: 'Practice', selector: '#nav-practice', path: '/practice', ready: '#practice-page' },
+    { name: 'Settings', selector: '#nav-settings', path: '/settings', ready: '#settings-page' },
+    { name: 'Account', selector: '#nav-account', path: '/account', ready: '#account-page' },
+  ];
+}
+const NAV_CASES = navCasesFor('zh');
 
 async function waitForUrl(url, timeoutMs = 20_000) {
   const start = Date.now();
@@ -99,7 +114,9 @@ function median(values) {
   return sorted.length % 2 === 0 ? Math.round((sorted[mid - 1] + sorted[mid]) / 2) : sorted[mid];
 }
 
-async function measureScenario(browser, { words, throttle, rounds }) {
+async function measureScenario(browser, { words, throttle, rounds, language = 'zh' }) {
+  const navCases = navCasesFor(language);
+  const ids = language === 'ru' ? ruDictionaryIds : dictionaryIds;
   const context = await browser.newContext({
     viewport: { width: 393, height: 852 },
     deviceScaleFactor: 3,
@@ -115,7 +132,7 @@ async function measureScenario(browser, { words, throttle, rounds }) {
   }
 
   let baseSync = null;
-  await page.route('**/api/v1/sync', async (route) => {
+  await page.route('**/api/v1/sync*', async (route) => {
     if (route.request().method() !== 'GET') {
       await route.continue();
       return;
@@ -128,7 +145,7 @@ async function measureScenario(browser, { words, throttle, rounds }) {
     const rows = [];
     for (let i = 0; i < words; i += 1) {
       rows.push({
-        dictionaryEntryId: dictionaryIds[i],
+        dictionaryEntryId: ids[i],
         status: i % 3 === 0 ? 'learning' : i % 3 === 1 ? 'known' : 'saved',
         dueAt: now,
         intervalDays: 1,
@@ -154,21 +171,30 @@ async function measureScenario(browser, { words, throttle, rounds }) {
       { timeout: 60_000 },
     );
 
-  await page.goto(`${WEB_BASE}/vocab`);
+  await page.goto(`${WEB_BASE}/`);
+  await boot();
+  await page.waitForSelector('#welcome-page, #library-page', { timeout: 15000 }).catch(() => undefined);
+  // Fresh install/screenshot bridge: choose the study language first.
+  const langButton = page.locator(`#welcome-language-${language}`);
+  if ((await langButton.count()) > 0) {
+    await langButton.click();
+    await page.waitForTimeout(700);
+  }
+  await page.goto(`${WEB_BASE}${language === 'ru' ? '/ru' : ''}/users/log-in`);
   await boot();
   await page.fill('#user_username', 'demo');
   await page.fill('#user_password', 'password1234');
   await page.click('#login-submit');
-  await page.waitForURL(/\/vocab$/);
+  await page.waitForURL(language === 'ru' ? /\/ru$/ : /\/$/);
   await page.waitForTimeout(900);
 
-  await page.goto(`${WEB_BASE}/`);
+  await page.goto(`${WEB_BASE}${language === 'ru' ? '/ru' : '/'}`);
   await boot();
   await page.waitForTimeout(1200);
 
-  const samples = new Map(NAV_CASES.map((item) => [item.name, []]));
+  const samples = new Map(navCases.map((item) => [item.name, []]));
   for (let round = 0; round < rounds; round += 1) {
-    for (const nav of NAV_CASES) {
+    for (const nav of navCases) {
       const result = await page.evaluate(async ({ selector, path, ready }) => {
         const link = document.querySelector(selector);
         if (!link) throw new Error(`missing ${selector}`);
@@ -226,7 +252,7 @@ async function measureScenario(browser, { words, throttle, rounds }) {
 
   return {
     nav: Object.fromEntries(
-      NAV_CASES.map((nav) => {
+      navCases.map((nav) => {
         const list = samples.get(nav.name);
         return [
           nav.name,
@@ -247,12 +273,14 @@ async function main() {
   const stopServers = await ensureServers();
   const browser = await chromium.launch();
   const scenarios = [
-    { words: 6, throttle: 1 },
-    { words: 6, throttle: 4 },
-    { words: 1000, throttle: 1 },
-    { words: 1000, throttle: 4 },
-    { words: 3000, throttle: 1 },
-    { words: 3000, throttle: 4 },
+    { words: 6, throttle: 1, language: 'zh' },
+    { words: 6, throttle: 4, language: 'zh' },
+    { words: 1000, throttle: 1, language: 'zh' },
+    { words: 1000, throttle: 4, language: 'zh' },
+    { words: 3000, throttle: 1, language: 'zh' },
+    { words: 3000, throttle: 4, language: 'zh' },
+    { words: 6, throttle: 1, language: 'ru' },
+    { words: 1000, throttle: 4, language: 'ru' },
   ];
   const results = [];
   let failures = 0;
@@ -272,14 +300,15 @@ async function main() {
   );
   console.log(
     '| Words | CPU | ' +
-      NAV_CASES.map((n) => `${n.name} ready/paint`).join(' | ') +
+      navCasesFor('zh').map((n) => `${n.name} ready/paint`).join(' | ') +
       ' |',
   );
   console.log(
-    '|---:|---:|' + NAV_CASES.map(() => '---|').join(''),
+    '|---:|---:|' + navCasesFor('zh').map(() => '---|').join(''),
   );
   for (const result of results) {
-    const cells = NAV_CASES.map((nav) => {
+    const cases = navCasesFor(result.language || 'zh');
+    const cells = cases.map((nav) => {
       const s = result.nav[nav.name];
       return `${Math.round(s.readyMs)} / ${Math.round(s.paintedMs)} (max ${s.paintedMaxMs})`;
     });
@@ -287,7 +316,7 @@ async function main() {
       `| ${result.words} | ${result.throttle}x | ${cells.join(' | ')} |`,
     );
     if (process.env.PERF_REPORT_ONLY === '1') continue;
-    for (const nav of NAV_CASES) {
+    for (const nav of navCasesFor(result.language || 'zh')) {
       const s = result.nav[nav.name];
       const budget = nav.name === 'Vocab' ? 100 : 200;
       const threshold = result.throttle > 1 ? budget : 100;

@@ -3,6 +3,7 @@
  * `LanguageApp.Vocabulary.import_words/3` in the reference Phoenix app.
  */
 import type { DictionaryEntry } from './types';
+import type { LanguageCode } from './languages';
 
 export const MAX_IMPORT_WORDS = 500;
 export const MAX_IMPORT_TOKEN_LENGTH = 16;
@@ -17,23 +18,34 @@ export const IMPORT_STATUSES = [
   'needs_practice',
 ] as const;
 
-/** Splits on ASCII/full-width commas, `、`, and newlines; trims + dedupes. */
-export function parseImportTokens(input: string): string[] {
+/** Splits on commas/newlines; trims + dedupes. Russian also accepts spaces. */
+export function parseImportTokens(input: string, language: LanguageCode = 'zh'): string[] {
+  const raw = String(input ?? '');
+  const parts =
+    language === 'ru'
+      ? raw.split(/[,，、\r\n;]+/u).flatMap((part) => part.trim().split(/\s+/))
+      : raw.split(/[,，、\r\n]+/u);
   return Array.from(
     new Set(
-      String(input ?? '')
-        .split(/[,，、\r\n]+/u)
+      parts
         .map((token) => token.trim())
         .filter((token) => token !== ''),
     ),
   );
 }
 
-/** Mirrors `valid_import_token?/1`: 1..16 chars and at least one Han char. */
-export function isValidImportToken(token: string): boolean {
+/** Mirrors `valid_import_token?/1`: 1..16 chars and at least one target-script char. */
+export function isValidImportToken(
+  token: string,
+  language: LanguageCode = 'zh',
+): boolean {
   if (typeof token !== 'string') return false;
   const length = Array.from(token).length;
   if (length < 1 || length > MAX_IMPORT_TOKEN_LENGTH) return false;
+  if (language === 'ru') {
+    if (!/\p{Script=Cyrillic}/u.test(token)) return false;
+    return /^[\p{Script=Cyrillic}\u0301\sёЁ-]+$/u.test(token);
+  }
   return /\p{Script=Han}/u.test(token);
 }
 
@@ -44,11 +56,12 @@ export function isValidImportStatus(status: unknown): status is (typeof IMPORT_S
 export function makeCustomDictionaryEntry(
   token: string,
   id: number,
+  language: LanguageCode = 'zh',
 ): DictionaryEntry {
   return {
     id,
     simplified: token,
-    traditional: token,
+    traditional: language === 'ru' ? null : token,
     pinyin: '',
     definitions: [],
     hskLevel: null,

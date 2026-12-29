@@ -1,11 +1,13 @@
 /**
- * Versioned local backup / restore.
+ * Versioned local backup / restore (schema v2, multi-language).
  *
- * Pure serialization, validation, normalization and merge helpers. The
- * envelope intentionally includes only learning data and preferences:
- * settings, wordProgress, storyProgress, categories, customDictionaryEntries,
- * listeningMisses and retention preferences. It never includes the session
- * token, user credentials, media blobs, sync server revision or outbox state.
+ * v2 envelope data contains shared settings/retention/categories plus
+ * `languages: { zh?, ru? }` buckets with per-language progress, listening
+ * misses and custom dictionary entries. Legacy v1 files (flat progress fields)
+ * import as Chinese (`zh`).
+ *
+ * Backups never include the session token, user credentials, media blobs,
+ * sync server revision, activity log or outbox state.
  */
 import {
   normalizeRetention,
@@ -18,18 +20,28 @@ import {
 } from './settings';
 import type { Category, ListeningMiss, StoryProgress, WordProgress } from './store';
 import type { DictionaryEntry, ProgressStatus } from './types';
+import type { LanguageCode } from './languages';
 
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 export const BACKUP_APP = 'bornfluent';
+
+export interface BackupLanguageData {
+  wordProgress: Record<string, WordProgress>;
+  storyProgress: Record<string, StoryProgress>;
+  customDictionaryEntries: DictionaryEntry[];
+  listeningMisses: Record<string, ListeningMiss>;
+}
 
 export interface BackupData {
   settings: UserSettings;
-  wordProgress: Record<string, WordProgress>;
-  storyProgress: Record<string, StoryProgress>;
   categories: Category[];
-  customDictionaryEntries: DictionaryEntry[];
-  listeningMisses: Record<string, ListeningMiss>;
   retention: RetentionPreferences;
+  languages: Partial<Record<LanguageCode, BackupLanguageData>>;
+  /** Back-compat flat mirrors (zh) accepted on input / present on results. */
+  wordProgress?: Record<string, WordProgress>;
+  storyProgress?: Record<string, StoryProgress>;
+  customDictionaryEntries?: DictionaryEntry[];
+  listeningMisses?: Record<string, ListeningMiss>;
 }
 
 export type BackupSnapshot = BackupData;
@@ -55,6 +67,13 @@ export interface BackupParseError {
   message: string;
 }
 
+export interface BackupLanguagePreview {
+  wordProgress: number;
+  storyProgress: number;
+  customDictionaryEntries: number;
+  listeningMisses: number;
+}
+
 export interface BackupPreview {
   exportedAt: string;
   wordProgress: number;
@@ -62,6 +81,7 @@ export interface BackupPreview {
   categories: number;
   customDictionaryEntries: number;
   listeningMisses: number;
+  languages: Partial<Record<LanguageCode, BackupLanguagePreview>>;
 }
 
 export interface BackupParseSuccess {
@@ -109,13 +129,9 @@ function positiveInt(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
 }
 
-function normalizeWordProgressRow(
-  key: string,
-  raw: unknown,
-): WordProgress | null {
+function normalizeWordProgressRow(key: string, raw: unknown): WordProgress | null {
   if (!isObject(raw)) return null;
-  const dictionaryEntryId =
-    positiveInt(raw.dictionaryEntryId) ?? positiveInt(Number(key));
+  const dictionaryEntryId = positiveInt(raw.dictionaryEntryId) ?? positiveInt(Number(key));
   if (dictionaryEntryId === null) return null;
   const status = PROGRESS_STATUSES.includes(raw.status as ProgressStatus)
     ? (raw.status as ProgressStatus)
@@ -136,10 +152,7 @@ function normalizeWordProgressRow(
   };
 }
 
-function normalizeStoryProgressRow(
-  key: string,
-  raw: unknown,
-): StoryProgress | null {
+function normalizeStoryProgressRow(key: string, raw: unknown): StoryProgress | null {
   if (!isObject(raw)) return null;
   const storyId = positiveInt(raw.storyId) ?? positiveInt(Number(key));
   if (storyId === null) return null;
@@ -181,9 +194,10 @@ function normalizeCustomEntry(raw: unknown): DictionaryEntry | null {
     traditional: stringOrNull(raw.traditional),
     pinyin: stringOr(raw.pinyin, ''),
     definitions,
-    hskLevel: typeof raw.hskLevel === 'number' && Number.isFinite(raw.hskLevel)
-      ? Math.round(raw.hskLevel)
-      : null,
+    hskLevel:
+      typeof raw.hskLevel === 'number' && Number.isFinite(raw.hskLevel)
+        ? Math.round(raw.hskLevel)
+        : null,
     pos: stringOrNull(raw.pos),
     frequencyRank:
       typeof raw.frequencyRank === 'number' && Number.isFinite(raw.frequencyRank)
@@ -193,10 +207,7 @@ function normalizeCustomEntry(raw: unknown): DictionaryEntry | null {
   };
 }
 
-function normalizeListeningMissRow(
-  key: string,
-  raw: unknown,
-): ListeningMiss | null {
+function normalizeListeningMissRow(key: string, raw: unknown): ListeningMiss | null {
   if (!isObject(raw)) return null;
   const sentenceId = positiveInt(raw.sentenceId) ?? positiveInt(Number(key));
   if (sentenceId === null) return null;
@@ -239,7 +250,37 @@ function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function normalizeBackupData(raw: unknown): BackupData | BackupParseError {
+function emptyLanguageData(): BackupLanguageData {
+  return {
+    wordProgress: {},
+    storyProgress: {},
+    customDictionaryEntries: [],
+    listeningMisses: {},
+  };
+}
+
+function normalizeLanguageBucket(raw: unknown): BackupLanguageData {
+  const source = isObject(raw) ? raw : {};
+  return {
+    wordProgress: normalizeRecordMap(source.wordProgress, normalizeWordProgressRow),
+    storyProgress: normalizeRecordMap(source.storyProgress, normalizeStoryProgressRow),
+    customDictionaryEntries: normalizeList(
+      source.customDictionaryEntries,
+      normalizeCustomEntry,
+      (entry) => entry.id,
+    ),
+    listeningMisses: normalizeRecordMap(source.listeningMisses, normalizeListeningMissRow),
+  };
+}
+
+interface NormalizedBackup {
+  settings: UserSettings;
+  categories: Category[];
+  retention: RetentionPreferences;
+  languages: Partial<Record<LanguageCode, BackupLanguageData>>;
+}
+
+function normalizeBackup(raw: unknown): NormalizedBackup | BackupParseError {
   if (!isObject(raw)) {
     return {
       ok: false,
@@ -265,27 +306,20 @@ function normalizeBackupData(raw: unknown): BackupData | BackupParseError {
       };
     }
   }
-  const wordProgress = normalizeRecordMap(raw.wordProgress, normalizeWordProgressRow);
-  const storyProgress = normalizeRecordMap(raw.storyProgress, normalizeStoryProgressRow);
   const categories = normalizeList(raw.categories, normalizeCategoryRow, (c) => c.id);
-  const customDictionaryEntries = normalizeList(
-    raw.customDictionaryEntries,
-    normalizeCustomEntry,
-    (e) => e.id,
-  );
-  const listeningMisses = normalizeRecordMap(
-    raw.listeningMisses,
-    normalizeListeningMissRow,
-  );
-  return {
-    settings,
-    wordProgress,
-    storyProgress,
-    categories,
-    customDictionaryEntries,
-    listeningMisses,
-    retention: normalizeRetention(raw.retention),
-  };
+  const retention = normalizeRetention(raw.retention);
+  const languages: Partial<Record<LanguageCode, BackupLanguageData>> = {};
+  if (isObject(raw.languages)) {
+    for (const code of ['zh', 'ru'] as const) {
+      if (isObject(raw.languages[code])) {
+        languages[code] = normalizeLanguageBucket(raw.languages[code]);
+      }
+    }
+  } else {
+    // Legacy v1: flat progress fields belong to Chinese.
+    languages.zh = normalizeLanguageBucket(raw);
+  }
+  return { settings, categories, retention, languages };
 }
 
 export function validateBackupEnvelope(input: unknown): BackupParseResult {
@@ -310,7 +344,7 @@ export function validateBackupEnvelope(input: unknown): BackupParseResult {
       message: 'Backup version is missing or invalid.',
     };
   }
-  if (input.version !== BACKUP_VERSION) {
+  if (input.version !== 1 && input.version !== BACKUP_VERSION) {
     return {
       ok: false,
       code: 'unsupported_version',
@@ -331,62 +365,78 @@ export function validateBackupEnvelope(input: unknown): BackupParseResult {
       message: 'Backup exportedAt timestamp is missing or invalid.',
     };
   }
-  const data = normalizeBackupData(input.data);
-  if ('ok' in data) return data;
+  const normalized = normalizeBackup(input.data);
+  if ('ok' in normalized) return normalized;
+  const data: BackupData = {
+    settings: normalized.settings,
+    categories: normalized.categories,
+    retention: normalized.retention,
+    languages: normalized.languages,
+  };
   const envelope: BackupEnvelope = {
     version: BACKUP_VERSION,
     exportedAt: input.exportedAt,
     app: BACKUP_APP,
     data,
   };
+  const languagePreview: Partial<Record<LanguageCode, BackupLanguagePreview>> = {};
+  for (const code of ['zh', 'ru'] as const) {
+    const bucket = normalized.languages[code];
+    if (!bucket) continue;
+    languagePreview[code] = {
+      wordProgress: Object.keys(bucket.wordProgress).length,
+      storyProgress: Object.keys(bucket.storyProgress).length,
+      customDictionaryEntries: bucket.customDictionaryEntries.length,
+      listeningMisses: Object.keys(bucket.listeningMisses).length,
+    };
+  }
   return {
     ok: true,
     envelope,
     preview: {
       exportedAt: envelope.exportedAt,
-      wordProgress: Object.keys(data.wordProgress).length,
-      storyProgress: Object.keys(data.storyProgress).length,
+      wordProgress: Object.values(languagePreview).reduce((n, p) => n + (p?.wordProgress ?? 0), 0),
+      storyProgress: Object.values(languagePreview).reduce((n, p) => n + (p?.storyProgress ?? 0), 0),
       categories: data.categories.length,
-      customDictionaryEntries: data.customDictionaryEntries.length,
-      listeningMisses: Object.keys(data.listeningMisses).length,
+      customDictionaryEntries: Object.values(languagePreview).reduce(
+        (n, p) => n + (p?.customDictionaryEntries ?? 0),
+        0,
+      ),
+      listeningMisses: Object.values(languagePreview).reduce(
+        (n, p) => n + (p?.listeningMisses ?? 0),
+        0,
+      ),
+      languages: languagePreview,
     },
   };
 }
 
-/** Builds a clean envelope containing only whitelisted backup fields. */
+/** Builds a clean v2 envelope containing only whitelisted backup fields. */
 export function createBackupEnvelope(
   snapshot: BackupSnapshot,
   opts: { now?: Date } = {},
 ): BackupEnvelope {
   const exportedAt = (opts.now ?? new Date()).toISOString();
-  const data: BackupData = {
-    settings: normalizeSettings(snapshot.settings),
-    wordProgress: normalizeRecordMap(snapshot.wordProgress, normalizeWordProgressRow),
-    storyProgress: normalizeRecordMap(snapshot.storyProgress, normalizeStoryProgressRow),
-    categories: normalizeList(snapshot.categories, normalizeCategoryRow, (c) => c.id),
-    customDictionaryEntries: normalizeList(
-      snapshot.customDictionaryEntries,
-      normalizeCustomEntry,
-      (e) => e.id,
-    ),
-    listeningMisses: normalizeRecordMap(
-      snapshot.listeningMisses,
-      normalizeListeningMissRow,
-    ),
-    retention: normalizeRetention(snapshot.retention),
-  };
+  const normalized = normalizeBackup(snapshot);
+  const base: NormalizedBackup =
+    'ok' in normalized
+      ? { settings: normalizeSettings(undefined), categories: [], retention: normalizeRetention(undefined), languages: {} }
+      : normalized;
+  const data: BackupData = deepClone({
+    settings: base.settings,
+    categories: base.categories,
+    retention: base.retention,
+    languages: base.languages,
+  });
   return {
     version: BACKUP_VERSION,
     exportedAt,
     app: BACKUP_APP,
-    data: deepClone(data),
+    data,
   };
 }
 
-export function serializeBackup(
-  snapshot: BackupSnapshot,
-  opts: { now?: Date } = {},
-): string {
+export function serializeBackup(snapshot: BackupSnapshot, opts: { now?: Date } = {}): string {
   return JSON.stringify(createBackupEnvelope(snapshot, opts), null, 2);
 }
 
@@ -404,10 +454,6 @@ export function parseBackupJson(text: string): BackupParseResult {
   return validateBackupEnvelope(parsed);
 }
 
-export interface BackupImportOptions {
-  mode: BackupMode;
-}
-
 export type BackupMode = 'replace' | 'merge';
 
 export interface EntityChangeSummary {
@@ -415,6 +461,13 @@ export interface EntityChangeSummary {
   updated: number;
   skipped: number;
   removed: number;
+}
+
+export interface BackupLanguageSummary {
+  wordProgress: EntityChangeSummary;
+  storyProgress: EntityChangeSummary;
+  customDictionaryEntries: EntityChangeSummary;
+  listeningMisses: EntityChangeSummary;
 }
 
 export interface BackupApplySummary {
@@ -425,6 +478,7 @@ export interface BackupApplySummary {
   listeningMisses: EntityChangeSummary;
   settingsChanged: boolean;
   retentionChanged: boolean;
+  languages: Partial<Record<LanguageCode, BackupLanguageSummary>>;
 }
 
 export interface BackupChangedKeys {
@@ -434,16 +488,33 @@ export interface BackupChangedKeys {
   categories: number[];
 }
 
+export interface BackupChangedByLanguage {
+  zh?: BackupChangedKeys;
+  ru?: BackupChangedKeys;
+}
+
 export interface ApplyBackupResult {
   snapshot: BackupSnapshot;
   summary: BackupApplySummary;
-  changed: BackupChangedKeys;
-  /** Keys removed from the local snapshot by replace mode. */
-  removed: BackupChangedKeys;
+  changed: BackupChangedKeys & { languages?: BackupChangedByLanguage };
+  removed: BackupChangedKeys & { languages?: BackupChangedByLanguage };
 }
 
 function emptySummary(): EntityChangeSummary {
   return { added: 0, updated: 0, skipped: 0, removed: 0 };
+}
+
+function emptyChanged(): BackupChangedKeys {
+  return { wordProgress: [], storyProgress: [], listeningMisses: [], categories: [] };
+}
+
+function emptyLanguageSummary(): BackupLanguageSummary {
+  return {
+    wordProgress: emptySummary(),
+    storyProgress: emptySummary(),
+    customDictionaryEntries: emptySummary(),
+    listeningMisses: emptySummary(),
+  };
 }
 
 function timeMs(value: string | null | undefined): number {
@@ -453,14 +524,19 @@ function timeMs(value: string | null | undefined): number {
 }
 
 function cloneSnapshot(snapshot: BackupSnapshot): BackupSnapshot {
-  return createBackupEnvelope(snapshot, { now: new Date(0) }).data;
+  const data = createBackupEnvelope(snapshot, { now: new Date(0) }).data;
+  return {
+    ...data,
+    ...(data.languages.zh ?? {}),
+    languages: data.languages,
+  } as BackupSnapshot;
 }
 
 function mergeTimestampMap<T>(
   current: Record<string, T>,
   incoming: Record<string, T>,
   getUpdatedAt: (value: T) => string | null | undefined,
-): { map: Record<string, T>; summary: EntityChangeSummary; changedKeys: string[]; removed: number } {
+): { map: Record<string, T>; summary: EntityChangeSummary; changedKeys: string[] } {
   const map: Record<string, T> = { ...current };
   const summary = emptySummary();
   const changedKeys: string[] = [];
@@ -472,9 +548,7 @@ function mergeTimestampMap<T>(
       changedKeys.push(key);
       continue;
     }
-    if (
-      timeMs(getUpdatedAt(incomingValue)) >= timeMs(getUpdatedAt(currentValue))
-    ) {
+    if (timeMs(getUpdatedAt(incomingValue)) >= timeMs(getUpdatedAt(currentValue))) {
       map[key] = incomingValue;
       summary.updated += 1;
       changedKeys.push(key);
@@ -482,11 +556,10 @@ function mergeTimestampMap<T>(
       summary.skipped += 1;
     }
   }
-  return { map, summary, changedKeys, removed: 0 };
+  return { map, summary, changedKeys };
 }
 
-/** Merges by numeric id, with incoming overriding same-id entries. */
-function mergeIdList<T extends { id?: number; storyId?: number }>(
+function mergeIdList<T extends { id?: number }>(
   current: T[],
   incoming: T[],
   keyOf: (value: T) => number,
@@ -514,11 +587,123 @@ function mergeIdList<T extends { id?: number; storyId?: number }>(
   return { list, summary, changed };
 }
 
+function applyLanguageReplace(
+  base: BackupLanguageData,
+  next: BackupLanguageData,
+): { bucket: BackupLanguageData; summary: BackupLanguageSummary; changed: BackupChangedKeys; removed: BackupChangedKeys } {
+  const summary = emptyLanguageSummary();
+  const changed = emptyChanged();
+  const removed = emptyChanged();
+  for (const [key] of Object.entries(next.wordProgress)) {
+    if (base.wordProgress[key]) summary.wordProgress.updated += 1;
+    else summary.wordProgress.added += 1;
+    changed.wordProgress.push(key);
+  }
+  removed.wordProgress = Object.keys(base.wordProgress).filter((key) => !next.wordProgress[key]);
+  summary.wordProgress.removed = removed.wordProgress.length;
+
+  for (const [key] of Object.entries(next.storyProgress)) {
+    if (base.storyProgress[key]) summary.storyProgress.updated += 1;
+    else summary.storyProgress.added += 1;
+    changed.storyProgress.push(key);
+  }
+  removed.storyProgress = Object.keys(base.storyProgress).filter((key) => !next.storyProgress[key]);
+  summary.storyProgress.removed = removed.storyProgress.length;
+
+  for (const [key] of Object.entries(next.listeningMisses)) {
+    if (base.listeningMisses[key]) summary.listeningMisses.updated += 1;
+    else summary.listeningMisses.added += 1;
+    changed.listeningMisses.push(key);
+  }
+  removed.listeningMisses = Object.keys(base.listeningMisses).filter(
+    (key) => !next.listeningMisses[key],
+  );
+  summary.listeningMisses.removed = removed.listeningMisses.length;
+
+  for (const entry of next.customDictionaryEntries) {
+    if (base.customDictionaryEntries.some((item) => item.id === entry.id)) {
+      summary.customDictionaryEntries.updated += 1;
+    } else {
+      summary.customDictionaryEntries.added += 1;
+    }
+  }
+  summary.customDictionaryEntries.removed = base.customDictionaryEntries.filter(
+    (item) => !next.customDictionaryEntries.some((other) => other.id === item.id),
+  ).length;
+  return { bucket: deepClone(next), summary, changed, removed };
+}
+
+function applyLanguageMerge(
+  base: BackupLanguageData,
+  incoming: BackupLanguageData,
+): { bucket: BackupLanguageData; summary: BackupLanguageSummary; changed: BackupChangedKeys } {
+  const words = mergeTimestampMap(base.wordProgress, incoming.wordProgress, (v) => v.updatedAt);
+  const stories = mergeTimestampMap(base.storyProgress, incoming.storyProgress, (v) => v.updatedAt);
+  const misses = mergeTimestampMap(
+    base.listeningMisses,
+    incoming.listeningMisses,
+    (v) => v.lastMissedAt,
+  );
+  const customEntries = mergeIdList(
+    base.customDictionaryEntries,
+    incoming.customDictionaryEntries,
+    (item) => item.id,
+  );
+  return {
+    bucket: {
+      wordProgress: words.map,
+      storyProgress: stories.map,
+      customDictionaryEntries: customEntries.list,
+      listeningMisses: misses.map,
+    },
+    summary: {
+      wordProgress: words.summary,
+      storyProgress: stories.summary,
+      customDictionaryEntries: customEntries.summary,
+      listeningMisses: misses.summary,
+    },
+    changed: {
+      wordProgress: words.changedKeys,
+      storyProgress: stories.changedKeys,
+      listeningMisses: misses.changedKeys,
+      categories: [],
+    },
+  };
+}
+
+function combineSummaries(
+  perLanguage: Partial<Record<LanguageCode, BackupLanguageSummary>>,
+  field: keyof BackupLanguageSummary,
+): EntityChangeSummary {
+  const out = emptySummary();
+  for (const summary of Object.values(perLanguage)) {
+    const item = summary?.[field];
+    if (!item) continue;
+    out.added += item.added;
+    out.updated += item.updated;
+    out.skipped += item.skipped;
+    out.removed += item.removed;
+  }
+  return out;
+}
+
+function combineChanged(
+  perLanguage: Partial<Record<LanguageCode, BackupChangedKeys>>,
+  field: 'wordProgress' | 'storyProgress' | 'listeningMisses',
+): string[] {
+  const keys = new Set<string>();
+  for (const changed of Object.values(perLanguage)) {
+    for (const key of changed?.[field] ?? []) keys.add(key);
+  }
+  return Array.from(keys);
+}
+
 /**
- * Applies an imported backup snapshot using either:
- * - replace: all managed local data is replaced by the backup.
- * - merge: per-record last-write-wins by updatedAt (word/story/listening),
- *   incoming wins for same-id categories/custom entries, settings/retention.
+ * Applies an imported backup snapshot.
+ * - replace: each language included in the backup replaces that local language
+ *   bucket; languages absent from the backup stay untouched.
+ * - merge: per-language last-write-wins by updatedAt; categories/custom entries
+ *   and settings/retention follow the same policies as v1.
  */
 export function applyBackup(
   current: BackupSnapshot,
@@ -527,144 +712,110 @@ export function applyBackup(
 ): ApplyBackupResult {
   const base = cloneSnapshot(current);
   const next = cloneSnapshot(incoming);
-  const summary: BackupApplySummary = {
-    wordProgress: emptySummary(),
-    storyProgress: emptySummary(),
-    categories: emptySummary(),
-    customDictionaryEntries: emptySummary(),
-    listeningMisses: emptySummary(),
-    settingsChanged: JSON.stringify(base.settings) !== JSON.stringify(next.settings),
-    retentionChanged: JSON.stringify(base.retention) !== JSON.stringify(next.retention),
-  };
-  const changed: BackupChangedKeys = {
-    wordProgress: [],
-    storyProgress: [],
-    listeningMisses: [],
-    categories: [],
-  };
-  const removed: BackupChangedKeys = {
-    wordProgress: [],
-    storyProgress: [],
-    listeningMisses: [],
-    categories: [],
-  };
+  const baseLanguages = base.languages ?? {};
+  const nextLanguages = next.languages ?? {};
 
-  if (mode === 'replace') {
-    for (const [key] of Object.entries(next.wordProgress)) {
-      if (base.wordProgress[key]) summary.wordProgress.updated += 1;
-      else summary.wordProgress.added += 1;
-      changed.wordProgress.push(key);
+  const resultLanguages: Partial<Record<LanguageCode, BackupLanguageData>> = {};
+  const languageSummaries: Partial<Record<LanguageCode, BackupLanguageSummary>> = {};
+  const languageChanged: Partial<Record<LanguageCode, BackupChangedKeys>> = {};
+  const languageRemoved: Partial<Record<LanguageCode, BackupChangedKeys>> = {};
+
+  // Preserve local languages that are not part of the incoming backup.
+  for (const code of ['zh', 'ru'] as const) {
+    if (baseLanguages[code] && !(mode === 'replace' && nextLanguages[code])) {
+      if (!nextLanguages[code]) resultLanguages[code] = deepClone(baseLanguages[code]);
     }
-    removed.wordProgress = Object.keys(base.wordProgress).filter(
-      (key) => !next.wordProgress[key],
-    );
-    summary.wordProgress.removed = removed.wordProgress.length;
-
-    for (const [key] of Object.entries(next.storyProgress)) {
-      if (base.storyProgress[key]) summary.storyProgress.updated += 1;
-      else summary.storyProgress.added += 1;
-      changed.storyProgress.push(key);
-    }
-    removed.storyProgress = Object.keys(base.storyProgress).filter(
-      (key) => !next.storyProgress[key],
-    );
-    summary.storyProgress.removed = removed.storyProgress.length;
-
-    for (const [key] of Object.entries(next.listeningMisses)) {
-      if (base.listeningMisses[key]) summary.listeningMisses.updated += 1;
-      else summary.listeningMisses.added += 1;
-      changed.listeningMisses.push(key);
-    }
-    removed.listeningMisses = Object.keys(base.listeningMisses).filter(
-      (key) => !next.listeningMisses[key],
-    );
-    summary.listeningMisses.removed = removed.listeningMisses.length;
-
-    for (const category of next.categories) {
-      if (base.categories.some((item) => item.id === category.id)) {
-        summary.categories.updated += 1;
-      } else {
-        summary.categories.added += 1;
-      }
-      changed.categories.push(category.id);
-    }
-    removed.categories = base.categories
-      .filter((item) => !next.categories.some((other) => other.id === item.id))
-      .map((item) => item.id);
-    summary.categories.removed = removed.categories.length;
-
-    for (const entry of next.customDictionaryEntries) {
-      if (base.customDictionaryEntries.some((item) => item.id === entry.id)) {
-        summary.customDictionaryEntries.updated += 1;
-      } else {
-        summary.customDictionaryEntries.added += 1;
-      }
-    }
-    summary.customDictionaryEntries.removed = base.customDictionaryEntries.filter(
-      (item) => !next.customDictionaryEntries.some((other) => other.id === item.id),
-    ).length;
-
-    return {
-      snapshot: {
-        settings: next.settings,
-        wordProgress: next.wordProgress,
-        storyProgress: next.storyProgress,
-        categories: next.categories,
-        customDictionaryEntries: next.customDictionaryEntries,
-        listeningMisses: next.listeningMisses,
-        retention: next.retention,
-      },
-      summary,
-      changed,
-      removed,
-    };
   }
 
-  // Merge mode.
-  const words = mergeTimestampMap(
-    base.wordProgress,
-    next.wordProgress,
-    (value) => value.updatedAt,
-  );
-  summary.wordProgress = words.summary;
-  changed.wordProgress = words.changedKeys;
+  if (mode === 'replace') {
+    for (const code of ['zh', 'ru'] as const) {
+      const incomingBucket = nextLanguages[code];
+      if (!incomingBucket) continue;
+      const baseBucket = baseLanguages[code] ?? emptyLanguageData();
+      const applied = applyLanguageReplace(baseBucket, incomingBucket);
+      resultLanguages[code] = applied.bucket;
+      languageSummaries[code] = applied.summary;
+      languageChanged[code] = applied.changed;
+      languageRemoved[code] = applied.removed;
+    }
+  } else {
+    for (const code of ['zh', 'ru'] as const) {
+      const incomingBucket = nextLanguages[code];
+      const baseBucket = baseLanguages[code] ?? emptyLanguageData();
+      if (!incomingBucket) {
+        if (baseLanguages[code]) resultLanguages[code] = deepClone(baseBucket);
+        continue;
+      }
+      const applied = applyLanguageMerge(baseBucket, incomingBucket);
+      resultLanguages[code] = applied.bucket;
+      languageSummaries[code] = applied.summary;
+      languageChanged[code] = applied.changed;
+      languageRemoved[code] = emptyChanged();
+    }
+  }
 
-  const stories = mergeTimestampMap(
-    base.storyProgress,
-    next.storyProgress,
-    (value) => value.updatedAt,
-  );
-  summary.storyProgress = stories.summary;
-  changed.storyProgress = stories.changedKeys;
+  // Shared categories.
+  let categories: Category[];
+  const categorySummary = emptySummary();
+  const changedCategories: number[] = [];
+  const removedCategories: number[] = [];
+  if (mode === 'replace') {
+    categories = deepClone(next.categories);
+    for (const category of categories) {
+      if (base.categories.some((item) => item.id === category.id)) categorySummary.updated += 1;
+      else categorySummary.added += 1;
+      changedCategories.push(category.id);
+    }
+    removedCategories.push(
+      ...base.categories
+        .filter((item) => !categories.some((other) => other.id === item.id))
+        .map((item) => item.id),
+    );
+    categorySummary.removed = removedCategories.length;
+  } else {
+    const merged = mergeIdList(base.categories, next.categories, (item) => item.id);
+    categories = merged.list;
+    Object.assign(categorySummary, merged.summary);
+    changedCategories.push(...merged.changed);
+  }
 
-  const misses = mergeTimestampMap(
-    base.listeningMisses,
-    next.listeningMisses,
-    (value) => value.lastMissedAt,
-  );
-  summary.listeningMisses = misses.summary;
-  changed.listeningMisses = misses.changedKeys;
+  const summary: BackupApplySummary = {
+    wordProgress: combineSummaries(languageSummaries, 'wordProgress'),
+    storyProgress: combineSummaries(languageSummaries, 'storyProgress'),
+    customDictionaryEntries: combineSummaries(languageSummaries, 'customDictionaryEntries'),
+    listeningMisses: combineSummaries(languageSummaries, 'listeningMisses'),
+    categories: categorySummary,
+    settingsChanged: JSON.stringify(base.settings) !== JSON.stringify(next.settings),
+    retentionChanged: JSON.stringify(base.retention) !== JSON.stringify(next.retention),
+    languages: languageSummaries,
+  };
 
-  const categories = mergeIdList(base.categories, next.categories, (item) => item.id);
-  summary.categories = categories.summary;
-  changed.categories = categories.changed;
+  const changed: BackupChangedKeys & { languages?: BackupChangedByLanguage } = {
+    wordProgress: combineChanged(languageChanged, 'wordProgress'),
+    storyProgress: combineChanged(languageChanged, 'storyProgress'),
+    listeningMisses: combineChanged(languageChanged, 'listeningMisses'),
+    categories: changedCategories,
+    languages: languageChanged,
+  };
+  const removed: BackupChangedKeys & { languages?: BackupChangedByLanguage } = {
+    wordProgress: combineChanged(languageRemoved, 'wordProgress'),
+    storyProgress: combineChanged(languageRemoved, 'storyProgress'),
+    listeningMisses: combineChanged(languageRemoved, 'listeningMisses'),
+    categories: removedCategories,
+    languages: languageRemoved,
+  };
 
-  const customEntries = mergeIdList(
-    base.customDictionaryEntries,
-    next.customDictionaryEntries,
-    (item) => item.id,
-  );
-  summary.customDictionaryEntries = customEntries.summary;
-
+  const zh = resultLanguages.zh;
   return {
     snapshot: {
-      settings: next.settings,
-      wordProgress: words.map,
-      storyProgress: stories.map,
-      categories: categories.list,
-      customDictionaryEntries: customEntries.list,
-      listeningMisses: misses.map,
-      retention: next.retention,
+      settings: deepClone(next.settings),
+      retention: deepClone(next.retention),
+      categories,
+      languages: resultLanguages,
+      wordProgress: zh?.wordProgress ?? {},
+      storyProgress: zh?.storyProgress ?? {},
+      customDictionaryEntries: zh?.customDictionaryEntries ?? [],
+      listeningMisses: zh?.listeningMisses ?? {},
     },
     summary,
     changed,

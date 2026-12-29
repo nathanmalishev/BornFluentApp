@@ -1,4 +1,5 @@
 import type { DefinitionValue, DictionaryEntry, ProgressStatus } from '../../lib/types';
+import { levelLabel, type LanguageCode } from '../../lib/languages';
 
 /** Port of `format_definitions/2` from vocab_components.ex. */
 export function formatDefinitions(definitions: DefinitionValue, limit = 2): string {
@@ -36,9 +37,12 @@ function definitionText(value: unknown): string {
   return '';
 }
 
-export function hskLabel(level: number | null | undefined): string {
-  if (level === null || level === undefined) return 'HSK –';
-  return `HSK ${level}`;
+export function hskLabel(
+  level: number | null | undefined,
+  language: LanguageCode = 'zh',
+): string {
+  if (level === null || level === undefined) return language === 'ru' ? '–' : 'HSK –';
+  return levelLabel(language, level);
 }
 
 export function hskLevelClass(level: number | null | undefined): string {
@@ -66,12 +70,18 @@ export function hskLevelClass(level: number | null | undefined): string {
   }
 }
 
-export function HskBadge({ level }: { level: number | null | undefined }) {
+export function HskBadge({
+  level,
+  language = 'zh',
+}: {
+  level: number | null | undefined;
+  language?: LanguageCode;
+}) {
   return (
     <span
       className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider ${hskLevelClass(level)}`}
     >
-      {hskLabel(level)}
+      {hskLabel(level, language)}
     </span>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -26,8 +27,7 @@ export function CategoriesPage() {
     updateCategory,
     deleteCategory,
     pushFlash,
-    refreshFromServer,
-  } = useApp();
+    refreshFromServer, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -179,7 +179,7 @@ export function CategoriesPage() {
           </div>
           <Link
             id="categories-back-link"
-            to="/vocab"
+            to={languagePath(language, '/vocab')}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-base-300 bg-base-200/60 px-3.5 py-2 text-sm font-semibold text-base-content/80 transition-all duration-150 hover:border-primary/40 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Icon name="hero-arrow-left" className="size-4" />

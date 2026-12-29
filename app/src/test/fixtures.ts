@@ -235,3 +235,215 @@ export function entry(entryIdOrSimplified: number | string): DictionaryEntry {
   }
   return testDictionary.find((e) => e.simplified === entryIdOrSimplified)!;
 }
+
+// ---------------------------------------------------------------------------
+// Russian test fixtures (language-scoped IDs collide with Chinese on purpose).
+// ---------------------------------------------------------------------------
+
+function ruEntry(
+  id: number,
+  simplified: string,
+  pinyin: string,
+  definitions: string[],
+  hskLevel: number,
+  audioKey: string | null = null,
+): DictionaryEntry {
+  return {
+    id,
+    simplified,
+    traditional: null,
+    pinyin,
+    definitions,
+    hskLevel,
+    pos: null,
+    frequencyRank: id,
+    audioKey,
+  };
+}
+
+export const testRuDictionary: DictionaryEntry[] = [
+  ruEntry(1, 'я', 'я́', ['I'], 1, null),
+  ruEntry(2, 'мама', 'ма́ма', ['mother', 'mom'], 1, 'ru/seed/audio/words/test-mama.mp3'),
+  ruEntry(3, 'дом', 'до́м', ['house', 'home'], 1, null),
+  ruEntry(4, 'друг', 'дру́г', ['friend'], 2, 'ru/seed/audio/words/test-drug.mp3'),
+  ruEntry(5, 'по-русски', 'по-ру́сски', ['in Russian'], 2, null),
+  ruEntry(6, 'история', 'исто́рия', ['story'], 3, null),
+  ruEntry(7, 'путешествие', 'путеше́ствие', ['journey'], 4, null),
+  ruEntry(8, 'вдохновение', 'вдохнове́ние', ['inspiration'], 5, null),
+  ruEntry(9, 'уверенность', 'уве́ренность', ['confidence'], 6, null),
+];
+
+export const testRuDictionaryFile: DictionaryFile = {
+  schemaVersion: 1,
+  entries: testRuDictionary,
+};
+
+export const testRuForms = {
+  schemaVersion: 1,
+  language: 'ru',
+  forms: {
+    'я': 1,
+    'меня': 1,
+    'мне': 1,
+    'мной': 1,
+    'мама': 2,
+    'мамы': 2,
+    'маме': 2,
+    'дом': 3,
+    'дома': 3,
+    'дому': 3,
+    'друг': 4,
+    'друга': 4,
+    'другу': 4,
+    'по-русски': 5,
+    'история': 6,
+    'истории': 6,
+    'путешествие': 7,
+    'вдохновение': 8,
+    'уверенность': 9,
+  },
+};
+
+interface RuTokenSpec {
+  surface: string;
+  pinyin: string;
+  entryId: number | null;
+  charStart: number;
+  charEnd: number;
+}
+
+interface RuSentenceSpec {
+  zh: string;
+  pinyin: string;
+  en: string;
+  tokens: RuTokenSpec[];
+  audio?: boolean;
+}
+
+function ruSentence(
+  id: number,
+  position: number,
+  spec: RuSentenceSpec,
+  slug: string,
+  audio: boolean,
+): Sentence {
+  const prefix = audio ? `ru/seed/audio/${slug}/chapter-1/` : '';
+  return {
+    id,
+    position,
+    zhText: spec.zh,
+    pinyin: spec.pinyin,
+    enText: spec.en,
+    speaker: 'narrator',
+    audioKey: audio ? `${prefix}sentence-${position + 1}.mp3` : null,
+    englishAudioKey: audio ? `${prefix}sentence-${position + 1}-en.mp3` : null,
+    audioStartMs: audio ? 50 + position * 1200 : 0,
+    audioEndMs: audio ? 900 + position * 1200 : 0,
+    tokens: spec.tokens.map((token, idx) => ({
+      position: idx,
+      surface: token.surface,
+      pinyin: token.pinyin,
+      hskLevel:
+        token.entryId != null
+          ? testRuDictionary.find((entry) => entry.id === token.entryId)?.hskLevel ?? null
+          : null,
+      charStart: token.charStart,
+      charEnd: token.charEnd,
+      startMs: audio ? 50 + position * 1200 + idx * 300 : 0,
+      endMs: audio ? 350 + position * 1200 + idx * 300 : 0,
+      dictionaryEntryId: token.entryId,
+    })),
+  };
+}
+
+function makeRuStory(
+  id: number,
+  slug: string,
+  titleZh: string,
+  titleEn: string,
+  hskLevel: number,
+  opts: { audio?: boolean; cover?: boolean; duplicateTitle?: boolean } = {},
+): Story {
+  const withAudio = opts.audio === true;
+  const withCover = opts.cover === true;
+  const sentenceSpecs: RuSentenceSpec[] = [
+    {
+      zh: 'Это мой дом.',
+      pinyin: 'Э́то мой дом.',
+      en: 'This is my house.',
+      tokens: [
+        { surface: 'Это', pinyin: 'э́тот', entryId: 3, charStart: 0, charEnd: 3 },
+        { surface: 'мой', pinyin: 'мо́й', entryId: null, charStart: 4, charEnd: 7 },
+        { surface: 'дом', pinyin: 'до́м', entryId: 3, charStart: 8, charEnd: 11 },
+      ],
+    },
+    {
+      zh: 'Привет, мама!',
+      pinyin: 'Приве́т, ма́ма!',
+      en: 'Hello, mom!',
+      tokens: [
+        { surface: 'Привет', pinyin: 'приве́т', entryId: null, charStart: 0, charEnd: 6 },
+        { surface: 'мама', pinyin: 'ма́ма', entryId: 2, charStart: 8, charEnd: 12 },
+      ],
+    },
+  ];
+  const chapterId = id * 100 + 1;
+  return {
+    id,
+    slug,
+    titleZh,
+    titleEn,
+    description: `${titleEn} — a Russian graded story.`,
+    hskLevel,
+    source: 'seed',
+    status: 'published',
+    publishedAt: '2026-01-01T00:00:00Z',
+    cast: null,
+    coverKey: withCover ? `ru/seed/covers/${slug}.svg` : null,
+    coverUrl: withCover ? `/covers/ru/${slug}.svg` : null,
+    language: 'ru',
+    chapters: [
+      {
+        id: chapterId,
+        position: 0,
+        titleZh: 'Часть 1',
+        titleEn: 'Chapter 1',
+        audioKey: withAudio ? `ru/seed/audio/${slug}/chapter-1.mp3` : null,
+        audioDurationMs: withAudio ? 4000 : null,
+        sentences: sentenceSpecs.map((spec, index) =>
+          ruSentence(chapterId * 1000 + index + 1, index, spec, slug, withAudio),
+        ),
+      },
+    ],
+  };
+}
+
+export const testRuStories: Story[] = [
+  // Coverless, text-only story (null cover/audio/timings).
+  makeRuStory(1, 'ru1-1', 'Мой день', 'My Day', 1),
+  // Duplicate title at the same level, with cover + audio.
+  makeRuStory(2, 'ru1-2', 'Мой день', 'My Day Again', 1, { audio: true, cover: true }),
+  makeRuStory(3, 'ru2-1', 'Новый друг', 'A New Friend', 2, { audio: true, cover: true }),
+  makeRuStory(4, 'ru3-1', 'История', 'A Story', 3, { audio: true, cover: true }),
+  makeRuStory(5, 'ru4-1', 'Путешествие', 'A Journey', 4, { audio: true, cover: true }),
+  makeRuStory(6, 'ru5-1', 'Вдохновение', 'Inspiration', 5, { audio: true, cover: true }),
+  makeRuStory(7, 'ru6-1', 'Уверенность', 'Confidence', 6, { audio: true, cover: true }),
+];
+
+export const testRuCatalog: Catalog = {
+  schemaVersion: 1,
+  language: 'ru',
+  generatedAt: '2026-01-01T00:00:00Z',
+  stories: testRuStories,
+};
+
+export const testRuCommunityStories = [
+  {
+    story: { ...testRuStories[2], id: 9101, source: 'custom' },
+    author_username: 'ru_author',
+    word_list: ['мама', 'дом'],
+    upvotes_count: 2,
+    upvoted: false,
+    created_at: '2026-01-04T10:00:00Z',
+  },
+];
