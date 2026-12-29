@@ -12,28 +12,29 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { VocabPage } from './pages/VocabPage';
+import { PracticePage } from './pages/PracticePage';
+import { SettingsPage } from './pages/SettingsPage';
+import { AccountPage } from './pages/AccountPage';
 
-// Route-level code splitting keeps the initial native/web bundle focused on the
-// library; heavy screens (reader, practice, tone guess, listening) load on
-// demand. Vocab is imported eagerly so tapping the bottom-nav button switches
-// screens immediately; its data refresh runs in the background.
+// Route-level code splitting keeps secondary screens (reader, tone guess,
+// listening, custom stories...) off the initial parse path. Every bottom-nav
+// destination (Library, Vocab, Practice, Settings, Account) is imported
+// eagerly so tapping a bottom-nav button never waits on a chunk fetch or a
+// Suspense fallback; their data refreshes run in the background.
 const routeLoaders = {
   reader: () => import('./pages/ReaderPage').then((m) => ({ default: m.ReaderPage })),
   carMode: () => import('./pages/CarModePage').then((m) => ({ default: m.CarModePage })),
   categories: () => import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
   flashcards: () => import('./pages/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage })),
   toneGuess: () => import('./pages/ToneGuessPage').then((m) => ({ default: m.ToneGuessPage })),
+  practiceSetup: () =>
+    import('./pages/PracticeSetupPage').then((m) => ({ default: m.PracticeSetupPage })),
   listening: () =>
     import('./pages/ListeningGamePage').then((m) => ({ default: m.ListeningGamePage })),
   numberListen: () =>
     import('./pages/NumberListeningPage').then((m) => ({ default: m.NumberListeningPage })),
   numberSpot: () =>
     import('./pages/NumberSpotPage').then((m) => ({ default: m.NumberSpotPage })),
-  practice: () => import('./pages/PracticePage').then((m) => ({ default: m.PracticePage })),
-  practiceSetup: () =>
-    import('./pages/PracticeSetupPage').then((m) => ({ default: m.PracticeSetupPage })),
-  settings: () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
-  account: () => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })),
   customNew: () => import('./pages/CustomNewPage').then((m) => ({ default: m.CustomNewPage })),
   customDetails: () =>
     import('./pages/CustomDetailsPage').then((m) => ({ default: m.CustomDetailsPage })),
@@ -55,10 +56,7 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/vocab/listen') return 'listening';
   if (pathname === '/vocab/listen/numbers') return 'numberListen';
   if (pathname === '/vocab/listen/numbers/spot') return 'numberSpot';
-  if (pathname === '/practice') return 'practice';
   if (pathname === '/practice/setup') return 'practiceSetup';
-  if (pathname === '/settings') return 'settings';
-  if (pathname === '/account') return 'account';
   if (pathname === '/custom') return 'customNew';
   if (pathname.startsWith('/custom/new/')) return 'customDetails';
   if (pathname === '/custom/stories') return 'customStories';
@@ -88,10 +86,7 @@ const ToneGuessPage = lazy(routeLoaders.toneGuess);
 const ListeningGamePage = lazy(routeLoaders.listening);
 const NumberListeningPage = lazy(routeLoaders.numberListen);
 const NumberSpotPage = lazy(routeLoaders.numberSpot);
-const PracticePage = lazy(routeLoaders.practice);
 const PracticeSetupPage = lazy(routeLoaders.practiceSetup);
-const SettingsPage = lazy(routeLoaders.settings);
-const AccountPage = lazy(routeLoaders.account);
 const CustomNewPage = lazy(routeLoaders.customNew);
 const CustomDetailsPage = lazy(routeLoaders.customDetails);
 const CustomStoriesPage = lazy(routeLoaders.customStories);

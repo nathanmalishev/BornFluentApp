@@ -21,7 +21,8 @@
     "screens:web": "node scripts/screenshots/capture-web.mjs",
     "screens:ios": "node scripts/screenshots/capture-ios.mjs",
     "screens:android": "node scripts/screenshots/capture-android.mjs",
-    "screens:compare": "node scripts/screenshots/compare.mjs"
+    "screens:compare": "node scripts/screenshots/compare.mjs",
+    "perf:nav": "node scripts/perf-bottom-nav.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",

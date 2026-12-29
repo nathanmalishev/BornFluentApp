@@ -136,6 +136,18 @@ describe('mergeByUpdatedAt', () => {
     expect(merged['1'].status).toBe('known');
   });
 
+  it('keeps local identity when the server returns identical records', () => {
+    const local = {
+      '1': { status: 'known', updatedAt: '2026-01-01T00:00:00.000Z' },
+    };
+    const remote = {
+      '1': { status: 'known', updatedAt: '2026-01-01T00:00:00.000Z' },
+    };
+    const merged = mergeByUpdatedAt(local, remote);
+    expect(merged).toBe(local);
+    expect(merged['1']).toBe(local['1']);
+  });
+
   it('does not let timestamp-less seed records overwrite newer local records', () => {
     const local = {
       '1': { status: 'known', updatedAt: '2026-01-01T00:00:00.000Z' },

@@ -408,6 +408,26 @@ export interface MergeOptions<T> {
  * Merges server records into local records with last-write-wins per key.
  * Pending local records always win so unsent edits are never clobbered.
  */
+/** Shallow record equality used to keep local object identity on no-op pulls. */
+function shallowRecordEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+  const ak = Object.keys(a as Record<string, unknown>);
+  const bk = Object.keys(b as Record<string, unknown>);
+  if (ak.length !== bk.length) return false;
+  for (const key of ak) {
+    if ((a as any)[key] !== (b as any)[key]) return false;
+  }
+  return true;
+}
+
 export function mergeByUpdatedAt<T>(
   local: Record<string, T>,
   remote: Record<string, T>,
@@ -415,17 +435,24 @@ export function mergeByUpdatedAt<T>(
 ): Record<string, T> {
   const pending = opts.pendingKeys ?? new Set<string>();
   const getUpdatedAt = opts.getUpdatedAt ?? ((value: T) => (value as any)?.updatedAt);
-  const out: Record<string, T> = { ...local };
+  // Copy-on-write: when the server has nothing newer (the common case on every
+  // navigation refresh) return the exact same local map so React/IndexedDB
+  // skip a full-state re-render and persist.
+  let out: Record<string, T> = local;
   for (const [key, remoteValue] of Object.entries(remote)) {
     if (pending.has(key)) continue;
     const localValue = out[key];
     if (localValue === undefined) {
+      if (out === local) out = { ...local };
       out[key] = remoteValue;
       continue;
     }
     const remoteTime = timestampMs(getUpdatedAt(remoteValue));
     const localTime = timestampMs(getUpdatedAt(localValue));
-    if (remoteTime >= localTime) out[key] = remoteValue;
+    if (remoteTime > localTime || (remoteTime === localTime && !shallowRecordEqual(localValue, remoteValue))) {
+      if (out === local) out = { ...local };
+      out[key] = remoteValue;
+    }
   }
   return out;
 }

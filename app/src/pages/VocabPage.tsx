@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -33,6 +33,10 @@ interface VocabRow {
   searchHaystack: string;
 }
 
+/** Cards rendered per batch. Keeps the initial Vocab paint tiny even for
+ * accounts with thousands of saved words. */
+const VOCAB_PAGE_SIZE = 12;
+
 function importSuccessMessage(report: ImportResult): string {
   const moved = report.moved ?? 0;
   const total = report.imported + moved;
@@ -53,6 +57,101 @@ function importSuccessMessage(report: ImportResult): string {
   }
   return message;
 }
+
+const VocabCard = memo(function VocabCard({
+  progress,
+  entry,
+  categoryName,
+  onMarkWord,
+}: {
+  progress: WordProgress;
+  entry: DictionaryEntry;
+  categoryName: string | null;
+  onMarkWord: (entryId: number, status: WordStatus) => void;
+}) {
+  const interval = intervalLabel(progress);
+  return (
+    <article
+      id={`vocab-word-${entry.id}`}
+      className="vocab-card group rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm transition-colors duration-150 hover:border-primary/35 hover:bg-base-200/80"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h3 className="font-cjk text-2xl font-semibold leading-tight tracking-tight">
+              <PlecoLink
+                id={`vocab-pleco-${entry.id}`}
+                word={entry.simplified}
+                pinyin={entry.pinyin}
+                className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                {entry.simplified}
+              </PlecoLink>
+            </h3>
+            {entry.pinyin && entry.pinyin !== '' && (
+              <span className="text-sm font-medium text-primary/90">{entry.pinyin}</span>
+            )}
+          </div>
+          <p className="line-clamp-2 text-sm leading-relaxed text-base-content/75">
+            {formatDefinitions(entry.definitions)}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <HskBadge level={entry.hskLevel} />
+          <StatusBadge status={progress.status} />
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-base-300/50 pt-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60">
+          <span className="inline-flex items-center gap-1">
+            <Icon name="hero-clock" className="size-3.5" />
+            {dueLabel(progress as unknown as Partial<FlashcardProgress>)}
+          </span>
+          {interval && (
+            <span className="inline-flex items-center gap-1">
+              <Icon name="hero-arrow-path" className="size-3.5" />
+              {interval}
+            </span>
+          )}
+          {categoryName && (
+            <span
+              id={`vocab-category-${entry.id}`}
+              className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[0.65rem] font-semibold text-violet-700 dark:text-violet-300"
+            >
+              <Icon name="hero-folder" className="size-3" />
+              {categoryName}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {progress.status !== 'known' && (
+            <button
+              id={`mark-known-${entry.id}`}
+              type="button"
+              onClick={() => onMarkWord(entry.id, 'known')}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 dark:text-emerald-300"
+            >
+              <Icon name="hero-check" className="size-3.5" />
+              Known
+            </button>
+          )}
+          {progress.status !== 'needs_practice' && (
+            <button
+              id={`mark-practice-${entry.id}`}
+              type="button"
+              onClick={() => onMarkWord(entry.id, 'needs_practice')}
+              className="inline-flex min-h-11 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 dark:text-amber-300"
+            >
+              <Icon name="hero-arrow-path" className="size-3.5" />
+              Practice
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+});
 
 export function VocabPage() {
   const {
@@ -168,6 +267,46 @@ export function VocabPage() {
       return true;
     });
   }, [allRows, filter, categoryScope, needle]);
+
+  // Incremental rendering: only mount a small batch of cards initially and
+  // append more as the list scrolls, so navigation stays instant with large
+  // vocabularies (thousands of saved words).
+  const listResetKey = `${filter}|${categoryScope}|${needle}`;
+  const [limitState, setLimitState] = useState({
+    key: listResetKey,
+    limit: VOCAB_PAGE_SIZE,
+  });
+  // Derived (not effect-synced) so filtering never paints a frame with the
+  // previous, possibly huge, visible limit.
+  const visibleLimit = limitState.key === listResetKey ? limitState.limit : VOCAB_PAGE_SIZE;
+  const visibleRows = useMemo(
+    () => filteredRows.slice(0, visibleLimit),
+    [filteredRows, visibleLimit],
+  );
+  const hasMoreRows = visibleRows.length < filteredRows.length;
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRows = useCallback(() => {
+    setLimitState((prev) => ({
+      key: listResetKey,
+      limit: Math.min(
+        (prev.key === listResetKey ? prev.limit : VOCAB_PAGE_SIZE) + VOCAB_PAGE_SIZE,
+        filteredRows.length,
+      ),
+    }));
+  }, [filteredRows.length, listResetKey]);
+  useEffect(() => {
+    if (!hasMoreRows) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMoreRows();
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreRows, loadMoreRows, visibleLimit]);
 
   const wordsEmpty = filteredRows.length === 0;
   const hasSavedWords = counts.all > 0;
@@ -652,92 +791,33 @@ export function VocabPage() {
         </div>
 
         <div id="vocab-list" className="space-y-3">
-          {filteredRows.map(({ progress, entry, categoryName }) => {
-            const interval = intervalLabel(progress);
-            return (
-              <article
-                key={entry.id}
-                id={`vocab-word-${entry.id}`}
-                className="group rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm transition-colors duration-150 hover:border-primary/35 hover:bg-base-200/80"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                      <h3 className="font-cjk text-2xl font-semibold leading-tight tracking-tight">
-                        <PlecoLink
-                          id={`vocab-pleco-${entry.id}`}
-                          word={entry.simplified}
-                          pinyin={entry.pinyin}
-                          className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                        >
-                          {entry.simplified}
-                        </PlecoLink>
-                      </h3>
-                      {entry.pinyin && entry.pinyin !== '' && (
-                        <span className="text-sm font-medium text-primary/90">{entry.pinyin}</span>
-                      )}
-                    </div>
-                    <p className="line-clamp-2 text-sm leading-relaxed text-base-content/75">
-                      {formatDefinitions(entry.definitions)}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <HskBadge level={entry.hskLevel} />
-                    <StatusBadge status={progress.status} />
-                  </div>
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-base-300/50 pt-3">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60">
-                    <span className="inline-flex items-center gap-1">
-                      <Icon name="hero-clock" className="size-3.5" />
-                      {dueLabel(progress as unknown as Partial<FlashcardProgress>)}
-                    </span>
-                    {interval && (
-                      <span className="inline-flex items-center gap-1">
-                        <Icon name="hero-arrow-path" className="size-3.5" />
-                        {interval}
-                      </span>
-                    )}
-                    {categoryName && (
-                      <span
-                        id={`vocab-category-${entry.id}`}
-                        className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[0.65rem] font-semibold text-violet-700 dark:text-violet-300"
-                      >
-                        <Icon name="hero-folder" className="size-3" />
-                        {categoryName}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {progress.status !== 'known' && (
-                      <button
-                        id={`mark-known-${entry.id}`}
-                        type="button"
-                        onClick={() => markWord(entry.id, 'known')}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 dark:text-emerald-300"
-                      >
-                        <Icon name="hero-check" className="size-3.5" />
-                        Known
-                      </button>
-                    )}
-                    {progress.status !== 'needs_practice' && (
-                      <button
-                        id={`mark-practice-${entry.id}`}
-                        type="button"
-                        onClick={() => markWord(entry.id, 'needs_practice')}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 dark:text-amber-300"
-                      >
-                        <Icon name="hero-arrow-path" className="size-3.5" />
-                        Practice
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+          {visibleRows.map(({ progress, entry, categoryName }) => (
+            <VocabCard
+              key={entry.id}
+              progress={progress}
+              entry={entry}
+              categoryName={categoryName}
+              onMarkWord={markWord}
+            />
+          ))}
         </div>
+
+        {hasMoreRows && (
+          <div className="space-y-2 pt-1 text-center">
+            <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />
+            <button
+              id="vocab-load-more"
+              type="button"
+              onClick={loadMoreRows}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-base-300 bg-base-200/50 px-4 py-2 text-sm font-medium text-base-content/75 transition-colors hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              Show more words
+              <span className="text-xs text-base-content/50 tabular-nums">
+                ({filteredRows.length - visibleRows.length} remaining)
+              </span>
+            </button>
+          </div>
+        )}
 
         {wordsEmpty && (
           <div

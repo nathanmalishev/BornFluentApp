@@ -497,3 +497,10 @@ button, a, input, select, textarea, label {
 .bf-media-enter {
   animation: bf-media-in 0.2s ease-out;
 }
+
+/* Vocab list cards can be tall; skip layout/paint work for off-screen cards
+   while keeping them in the DOM for scroll/search. */
+.vocab-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 9rem;
+}

@@ -430,6 +430,30 @@ describe('VocabPage', () => {
     expect(screen.getByText('Imported 1 word into Animals')).toBeInTheDocument();
   });
 
+  it('renders large vocabularies incrementally and loads more on demand', async () => {
+    const rows: Record<string, ReturnType<typeof wordProgress>> = {};
+    for (let id = 1; id <= 24; id += 1) {
+      rows[String(id)] = wordProgress(id, 'known');
+    }
+
+    await renderApp({
+      route: '/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: { wordProgress: rows },
+    });
+
+    expect(byId('saved-count')?.textContent).toBe('24');
+    expect(document.querySelectorAll('#vocab-list article').length).toBe(12);
+    const loadMore = byId('vocab-load-more');
+    expect(loadMore).not.toBeNull();
+    expect(loadMore?.textContent).toContain('12 remaining');
+
+    fireEvent.click(loadMore!);
+    expect(document.querySelectorAll('#vocab-list article').length).toBe(24);
+    expect(byId('vocab-load-more')).toBeNull();
+  });
+
   it('shows the empty state and disabled review CTA when no words are saved', async () => {
     await renderApp({
       route: '/vocab',

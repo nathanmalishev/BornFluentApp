@@ -119,7 +119,7 @@ function NavLink({
       to={href}
       aria-current={active ? 'page' : undefined}
       className={[
-        'flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1 py-2 text-[0.64rem] font-semibold tracking-tight transition-all duration-200 active:scale-95',
+        'touch-manipulation flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1 py-2 text-[0.64rem] font-semibold tracking-tight transition-all duration-100 active:scale-95',
         active
           ? 'bg-primary text-primary-content shadow-md shadow-primary/25'
           : 'text-base-content/55 hover:bg-base-200/60 hover:text-base-content',

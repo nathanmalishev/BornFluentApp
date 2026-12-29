@@ -420,6 +420,34 @@ function serverCategoriesToLocal(rows: any[]): Category[] {
   return out;
 }
 
+function shallowEqualValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!shallowEqualValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const ak = Object.keys(a as Record<string, unknown>);
+  const bk = Object.keys(b as Record<string, unknown>);
+  if (ak.length !== bk.length) return false;
+  for (const key of ak) {
+    if (!shallowEqualValue((a as any)[key], (b as any)[key])) return false;
+  }
+  return true;
+}
+
+function sameArrayContents<T>(a: T[], b: T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 interface MergeServerOptions {
   adoptSettings?: boolean;
   me?: { user?: ApiUser; settings?: Record<string, unknown> | null } | null;
@@ -432,17 +460,28 @@ function applyServerSyncToState(
   outbox: SyncOutbox,
   opts: MergeServerOptions = {},
 ): PersistedState {
-  let next: PersistedState = { ...current };
-  if (opts.me?.user) next.user = opts.me.user;
+  let next = current;
+  const setField = <K extends keyof PersistedState>(key: K, value: PersistedState[K]) => {
+    if (next[key] === value) return;
+    if (next === current) next = { ...current };
+    next[key] = value;
+  };
+
+  if (opts.me?.user && !shallowEqualValue(current.user, opts.me.user)) {
+    setField('user', opts.me.user);
+  }
 
   const remoteSettings = sync?.settings ?? opts.me?.settings ?? null;
   if (remoteSettings && (opts.adoptSettings || !outbox.settings)) {
-    next.settings = normalizeSettings(remoteSettings as any);
+    const normalized = normalizeSettings(remoteSettings as any);
+    if (!shallowEqualValue(current.settings, normalized)) {
+      setField('settings', normalized);
+    }
   }
 
   if (sync) {
-    if (typeof sync.revision === 'number') {
-      next.serverRevision = Math.max(current.serverRevision || 0, sync.revision);
+    if (typeof sync.revision === 'number' && sync.revision > (current.serverRevision || 0)) {
+      setField('serverRevision', sync.revision);
     }
     const remoteCategories = serverCategoriesToLocal(sync.categories || []);
     const categoryIdMap = new Map<number, number | null>();
@@ -487,7 +526,10 @@ function applyServerSyncToState(
         byName.set(nameKey, remote);
         categoryIdMap.set(remote.id, remote.id);
       }
-      next.categories = Array.from(byId.values());
+      const nextCategories = Array.from(byId.values());
+      if (!sameArrayContents(current.categories, nextCategories)) {
+        setField('categories', nextCategories);
+      }
     }
     const remoteWords = serverWordProgressToLocal(sync.wordProgress || [], categoryIdMap);
     const remoteStories = serverStoryProgressToLocal(sync.storyProgress || []);
@@ -504,16 +546,25 @@ function applyServerSyncToState(
       remoteListeningMisses: remoteMisses,
     });
     if (conflicts.length > 0) opts.onConflicts?.(conflicts);
-    next.wordProgress = mergeByUpdatedAt(current.wordProgress, remoteWords, {
-      pendingKeys: pendingWordKeys(outbox),
-    });
-    next.storyProgress = mergeByUpdatedAt(current.storyProgress, remoteStories, {
-      pendingKeys: pendingStoryKeys(outbox),
-    });
-    next.listeningMisses = mergeByUpdatedAt(current.listeningMisses, remoteMisses, {
-      pendingKeys: pendingListeningKeys(outbox),
-      getUpdatedAt: (miss) => miss.lastMissedAt,
-    });
+    setField(
+      'wordProgress',
+      mergeByUpdatedAt(current.wordProgress, remoteWords, {
+        pendingKeys: pendingWordKeys(outbox),
+      }),
+    );
+    setField(
+      'storyProgress',
+      mergeByUpdatedAt(current.storyProgress, remoteStories, {
+        pendingKeys: pendingStoryKeys(outbox),
+      }),
+    );
+    setField(
+      'listeningMisses',
+      mergeByUpdatedAt(current.listeningMisses, remoteMisses, {
+        pendingKeys: pendingListeningKeys(outbox),
+        getUpdatedAt: (miss) => miss.lastMissedAt,
+      }),
+    );
   }
 
   return next;
@@ -694,6 +745,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (patch: Partial<SyncStatusState> | ((prev: SyncStatusState) => SyncStatusState)) => {
       setSyncStatus((prev) => {
         const next = typeof patch === 'function' ? patch(prev) : { ...prev, ...patch };
+        if (
+          prev.status === next.status &&
+          prev.pendingCount === next.pendingCount &&
+          prev.lastSyncedAt === next.lastSyncedAt &&
+          prev.lastError === next.lastError
+        ) {
+          return prev;
+        }
         syncStatusRef.current = next;
         return next;
       });
@@ -721,7 +780,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const mutate = useCallback(
     (fn: (s: PersistedState) => PersistedState) => {
-      const next = fn(stateRef.current);
+      const current = stateRef.current;
+      const next = fn(current);
+      if (next === current) return current;
       persist(next);
       return next;
     },
@@ -1142,8 +1203,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           api.getSync().catch(() => null),
         ]);
         if (!me && !sync) return;
-        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
         const conflicts: SyncConflict[] = [];
+        const prevState = stateRef.current;
         const nextState = mutate((s) => {
           const sameUser = s.user && me?.user && s.user.id === me.user.id;
           const merged = applyServerSyncToState(s, sync, outboxRef.current, {
@@ -1151,23 +1214,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
             me,
             onConflicts: (found) => conflicts.push(...found),
           });
+          const lastMs = s.lastSyncedAt ? Date.parse(s.lastSyncedAt) : NaN;
+          const stale = !Number.isFinite(lastMs) || nowMs - lastMs >= 60_000;
+          if (merged === s && !stale) return s;
           return { ...merged, lastSyncedAt: nowIso };
         });
-        applyTheme(nextState.settings.theme);
+        if (nextState.settings.theme !== prevState.settings.theme) {
+          applyTheme(nextState.settings.theme);
+        }
         if (conflicts.length > 0) reportSyncConflicts(conflicts);
         const pending = hasPendingOutbox(outboxRef.current);
         const current = syncStatusRef.current;
+        const syncedAt = nextState.lastSyncedAt ?? nowIso;
         if (current.status !== 'error') {
           patchSyncStatus({
             status: pending ? 'syncing' : 'synced',
             pendingCount: pendingOutboxCount(outboxRef.current),
-            lastSyncedAt: nowIso,
+            lastSyncedAt: syncedAt,
             lastError: null,
           });
         } else {
           patchSyncStatus({
             pendingCount: pendingOutboxCount(outboxRef.current),
-            lastSyncedAt: nowIso,
+            lastSyncedAt: syncedAt,
           });
         }
       } catch {
@@ -1191,36 +1260,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ]);
         if (!me && !sync) return;
         if (unmountedRef.current) return;
-        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
         const conflicts: SyncConflict[] = [];
+        const prevState = stateRef.current;
         const nextState = mutate((current) => {
           const merged = applyServerSyncToState(current, sync, outboxRef.current, {
             me,
             onConflicts: (found) => conflicts.push(...found),
           });
+          const lastMs = current.lastSyncedAt ? Date.parse(current.lastSyncedAt) : NaN;
+          const stale = !Number.isFinite(lastMs) || nowMs - lastMs >= 60_000;
+          if (merged === current && !stale) return current;
           return { ...merged, lastSyncedAt: nowIso };
         });
-        applyTheme(nextState.settings.theme);
+        if (nextState.settings.theme !== prevState.settings.theme) {
+          applyTheme(nextState.settings.theme);
+        }
         if (conflicts.length > 0) reportSyncConflicts(conflicts);
         const pending = hasPendingOutbox(outboxRef.current);
         const currentStatus = syncStatusRef.current;
+        const syncedAt = nextState.lastSyncedAt ?? nowIso;
         if (currentStatus.status !== 'error') {
           patchSyncStatus({
             status: !onlineRef.current
               ? 'offline'
               : pending
-                ? flushInFlightRef.current
-                  ? 'syncing'
-                  : 'syncing'
+                ? 'syncing'
                 : 'synced',
             pendingCount: pendingOutboxCount(outboxRef.current),
-            lastSyncedAt: nowIso,
+            lastSyncedAt: syncedAt,
             lastError: null,
           });
         } else {
           patchSyncStatus({
             pendingCount: pendingOutboxCount(outboxRef.current),
-            lastSyncedAt: nowIso,
+            lastSyncedAt: syncedAt,
           });
         }
       } catch {
