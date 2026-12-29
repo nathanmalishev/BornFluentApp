@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Icon } from './Icon';
 import { FlashGroup } from './FlashGroup';
 import { GlobalMediaBar } from './GlobalMediaBar';
+import { SyncConflictDialog } from './SyncConflictDialog';
 import { useApp } from '../lib/store';
 import { usePlayer } from '../lib/audio/PlayerProvider';
 
@@ -93,6 +94,7 @@ export function AppShell({
         )}
       </div>
 
+      <SyncConflictDialog />
       <FlashGroup />
     </div>
   );

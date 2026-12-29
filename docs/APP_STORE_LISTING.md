@@ -12,7 +12,8 @@ Current app facts assumed by this document:
   mode, vocabulary SRS/flashcards, tone guesser, sentence & number listening games, speaking
   practice (microphone), community/custom AI stories with upvotes, username/password accounts,
   local-first sync.
-- No ads, no analytics SDK, no third-party login, no in-app purchasing flow today.
+- No ads, no analytics SDK, no third-party login, no in-app purchasing flow today. Progress
+  analytics/streaks/goals are local-only (stored on device, never transmitted).
 - Privacy policy and terms exist in-app; app is not directed to children under 13.
 
 ---
@@ -179,7 +180,20 @@ to 17+.
     account data per policy); document providers in privacy policy.
   - Data encrypted in transit (HTTPS); deletion request path available.
   - No ads/analytics SDKs currently; do not declare tracking.
-- [x] Removed unused `POST_NOTIFICATIONS` permission (notifications are not implemented).
+  - **Local-only analytics/streaks/goals/reminders:** the activity log, goals, streak grace
+    days, and reminder schedules stay in app-private/IndexedDB storage on the device and are
+    never uploaded. Answer Apple App Privacy / Play Data safety as no analytics data collected
+    unless a future opt-in sync/export is added.
+  - **Notifications:** local review reminders only (no push/APNs/FCM). Android declares
+    `POST_NOTIFICATIONS` and requests it in context only when the user enables reminders;
+    iOS needs no Info.plist key or Push capability. Do **not** declare `SCHEDULE_EXACT_ALARM` or
+    `USE_EXACT_ALARM` (reminders are inexact/best-effort).
+  - **Offline packs:** media is stored in the app-private media directory (`Directory.Data` /
+    Android internal files, never Documents/ExternalStorage), excluded from iCloud backup via
+    `excludeMediaFromBackup` (`isExcludedFromBackup`) and from Android Auto Backup/device
+    transfer via `backup_rules.xml` + `data_extraction_rules.xml` (both exclude `media/`).
+- [x] `POST_NOTIFICATIONS` declared in Android manifest and requested only when reminders are
+  enabled (local notifications only; no exact-alarm permissions).
 - [ ] Play Console foreground-service declaration for `mediaPlayback`
   (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`) — explain reader/Car Mode background
   playback; keep demo/instruction for reviewers.
@@ -271,7 +285,7 @@ to 17+.
 | Release cleartext HTTP disabled | Done — cleartext moved to debug manifest overlay; release manifest verified clean |
 | Privacy Manifest (`PrivacyInfo.xcprivacy`) | Added and bundled in iOS app target |
 | Release signing / AAB | Gradle signing config reads `app/android/keystore.properties`; example added; generate upload keystore + signed AAB |
-| Ads/analytics declarations | No ads/analytics SDKs |
+| Ads/analytics declarations | No ads/analytics SDKs; local-only analytics/streaks/goals never transmitted |
 
 
 ---

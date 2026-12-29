@@ -62,7 +62,7 @@ function attemptMatchesItem(
 }
 
 export function PracticePage() {
-  const { catalog, dictionary, settings, offline, online } = useApp();
+  const { catalog, dictionary, settings, offline, online, recordActivity } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const offlineSpeakingUnavailable = offline.offlineMode || !online;
 
@@ -270,6 +270,16 @@ export function PracticePage() {
   function handleAttempt(attemptIdValue: number, resultValue: PracticeResult) {
     if (currentKey === null || currentItemId === null) return;
     setAttemptState({ key: currentKey, attemptId: attemptIdValue, result: resultValue });
+    const overall =
+      typeof resultValue.scores?.overall === 'number'
+        ? resultValue.scores.overall
+        : typeof resultValue.summary?.scores?.overall === 'number'
+          ? resultValue.summary.scores.overall
+          : undefined;
+    recordActivity(
+      { type: 'practice_assessed', score: overall, hskLevel: level },
+      { dedupeKey: `practice:${attemptIdValue}`, dedupeWindowMs: 24 * 60 * 60_000 },
+    );
     setInvalidAttempt(null);
     setContour(null);
     setSearchParams(

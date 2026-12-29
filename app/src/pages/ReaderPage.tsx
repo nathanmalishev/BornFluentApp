@@ -212,6 +212,7 @@ function ReaderScreen({ story }: { story: Story }) {
     updateStoryProgress,
     getStoryProgress,
     markStoryListened,
+    recordActivity,
     pushFlash,
     refreshFromServer,
   } = useApp();
@@ -327,6 +328,10 @@ function ReaderScreen({ story }: { story: Story }) {
   const upvotePendingRef = useRef(false);
   const markStoryListenedRef = useRef(markStoryListened);
   markStoryListenedRef.current = markStoryListened;
+  const recordActivityRef = useRef(recordActivity);
+  recordActivityRef.current = recordActivity;
+  const storyReadRecordedRef = useRef(false);
+  const storyCompletedRecordedRef = useRef(false);
 
   const chapterCount = chapters.length;
   const chapter = chapters[chapterIndex] ?? null;
@@ -421,6 +426,34 @@ function ReaderScreen({ story }: { story: Story }) {
       };
       if (percent >= 100) attrs.completedAt = now;
       updateStoryProgressRef.current(currentStory.id, attrs);
+      if (!storyReadRecordedRef.current) {
+        storyReadRecordedRef.current = true;
+        recordActivityRef.current(
+          {
+            type: 'story_read',
+            storyId: currentStory.id,
+            hskLevel: currentStory.hskLevel,
+          },
+          {
+            dedupeKey: `story_read:${currentStory.id}`,
+            dedupeWindowMs: 30 * 60_000,
+          },
+        );
+      }
+      if (percent >= 100 && !storyCompletedRecordedRef.current) {
+        storyCompletedRecordedRef.current = true;
+        recordActivityRef.current(
+          {
+            type: 'story_completed',
+            storyId: currentStory.id,
+            hskLevel: currentStory.hskLevel,
+          },
+          {
+            dedupeKey: `story_completed:${currentStory.id}`,
+            dedupeWindowMs: 60 * 60_000,
+          },
+        );
+      }
     },
     [],
   );
@@ -780,7 +813,23 @@ function ReaderScreen({ story }: { story: Story }) {
     setSeekMs(0);
     resetShadowState();
     if (target > prevChapterIdx) {
-      markStoryListenedRef.current(storyRef.current.id);
+      const prevSection = sectionsRef.current[prevChapterIdx];
+      const prevStory = storyRef.current;
+      if (prevSection) {
+        recordActivityRef.current(
+          {
+            type: 'chapter_listened',
+            storyId: prevStory.id,
+            hskLevel: prevStory.hskLevel,
+            durationMs: prevSection.chapter.audioDurationMs ?? undefined,
+          },
+          {
+            dedupeKey: `chapter_listened:${prevStory.id}:${prevSection.chapter.id}`,
+            dedupeWindowMs: 10 * 60_000,
+          },
+        );
+      }
+      markStoryListenedRef.current(prevStory.id);
     }
     persistProgressRef.current(
       targetSection.chapter.id,
@@ -811,7 +860,20 @@ function ReaderScreen({ story }: { story: Story }) {
     setWordSheet(null);
     const sentence = lastSection.sentences[lastSentenceIdx] ?? null;
     persistProgressRef.current(lastSection.chapter.id, sentence?.id ?? null);
-    markStoryListenedRef.current(storyRef.current.id);
+    const endedStory = storyRef.current;
+    recordActivityRef.current(
+      {
+        type: 'chapter_listened',
+        storyId: endedStory.id,
+        hskLevel: endedStory.hskLevel,
+        durationMs: lastSection.chapter.audioDurationMs ?? undefined,
+      },
+      {
+        dedupeKey: `chapter_listened:${endedStory.id}:${lastSection.chapter.id}`,
+        dedupeWindowMs: 10 * 60_000,
+      },
+    );
+    markStoryListenedRef.current(endedStory.id);
   }, [snapshot.ended, entries.length, setChapterIdx, setSentenceIdx]);
 
   useEffect(() => {

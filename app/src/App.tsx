@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { AppProvider, useApp } from './lib/store';
 import { PlayerProvider } from './lib/audio/PlayerProvider';
 import { RequireAuth } from './components/AuthGuard';
@@ -150,6 +151,18 @@ function DeepLinkHandler() {
     const handle = CapApp.addListener('appUrlOpen', (event) => {
       if (event.url) parseAndNavigate(event.url);
     });
+    // Notification taps navigate to the route stored in `extra.route`
+    // (works for warm and cold starts; the app deep link is the fallback).
+    const notificationHandle = LocalNotifications.addListener(
+      'localNotificationActionPerformed',
+      (event) => {
+        const extra = event?.notification?.extra as { route?: unknown } | undefined;
+        const route = typeof extra?.route === 'string' ? extra.route : null;
+        if (route && route.startsWith('/')) {
+          navigateRef.current(route);
+        }
+      },
+    );
     // Handle the URL that launched the app (cold start).
     void CapApp.getLaunchUrl()
       .then((res) => {
@@ -158,6 +171,7 @@ function DeepLinkHandler() {
       .catch(() => undefined);
     return () => {
       void handle.then((h) => h.remove()).catch(() => undefined);
+      void notificationHandle.then((h) => h.remove()).catch(() => undefined);
     };
   }, []);
   return null;

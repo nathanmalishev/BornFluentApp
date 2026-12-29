@@ -16,6 +16,31 @@ The two reference web games that were missing from the mobile app are now implem
 - Pre-generated number audio clips added to the local mock/seed content; deterministic audio
   keys match `NumberAudio.key/1`.
 
+## Retention, offline packs, and sync UX (added now)
+
+- **Local progress analytics** — an on-device activity log (no free-form text/audio, no network
+  telemetry) powers weekly/30-day study minutes, review counts, HSK word breakdown, score
+  averages, and weak-area summaries in Account.
+- **Daily streaks / goals** — a signed-in Library streak/goal card with longest streak, grace
+  days (0–2), daily review/minute goals, 7-day strip, goal-complete state, and local-only
+  analytics toggle.
+- **Local review reminders** — optional device-local daily notifications (Capacitor 7
+  `@capacitor/local-notifications@^7`, off by default, permission requested only when enabled,
+  Android `daily_review` channel, no exact-alarm permissions, no push/APNs capability). Tapping a
+  reminder routes to `/vocab/review`; logout/delete cancels schedules.
+- **Offline packs** — explicit per-pack install/update/remove for number listening audio
+  (Easy/Medium/Hard, 667 clips) and community stories, backed by `/api/v1/media-manifest`
+  (ETag/TTL, validation, fallback). Includes size/count estimates, download progress/cancel,
+  storage quota preflight (`navigator.storage.estimate/persist` + `QuotaExceededError`), community
+  moderation cleanup, and backup exclusion (iOS `isExcludedFromBackup`; Android backup and
+  data-extraction rules exclude `media/`). No packs download automatically in offline mode.
+- **Sync status + conflict UX** — visible sync status (`Synced just now`, `Syncing…`,
+  `Offline · N changes waiting`, `Couldn't sync · Retry`), manual Sync now/Retry, no automatic
+  retry for 4xx validation/unauthorized failures, exponential backoff for network/5xx, app
+  foreground triggers, and conflict dialogs for pending local edits vs newer remote records
+  (Keep mine / Use other device's version) while preserving tombstones and LWW for story
+  progress.
+
 ## Future ideas (not implemented yet)
 
 ### Practice & games to consider
@@ -33,24 +58,15 @@ The two reference web games that were missing from the mobile app are now implem
 - **Vocabulary matching/memory games** — Hanzi → pinyin, Hanzi → meaning, character pairs,
   timed match-up or memory flip using saved words.
 - **Picture/audio word quiz** — image choice or audio choice for HSK 1–3 vocabulary.
-- **Daily challenge / streak-safe mini game** — one short mixed quiz per day using due words.
+- **Daily challenge mini game** — one short mixed quiz per day using due words.
 
 ### Learning UX & retention
 
-- **Daily streaks / goals / review reminders** — local notifications on iOS/Android, daily
-  goal ring, streak freeze/skip, and a "today" plan.
-- **Progress analytics** — study time, words mastered by HSK level, listening/practice score
-  trends, streak history, and weak-area recommendations.
 - **Traditional Chinese display** — currently marked “Phase 2” in Settings; add character
   conversion preference for reader/tokens/vocab.
 - **Handwriting/character input** — as an alternative to typing pinyin/English.
 - **Phrasebook / favorite sentences** — save sentences and export/share notes, in addition
   to vocabulary categories.
-- **Offline packs for community/number audio** — optional explicit download packs (community
-  stories and number clips currently require network on first play).
-- **Notification/reminder scheduling** — native local notifications for reviews and streaks.
-- **Improved sync/merge UX** — visible sync status, conflict surfacing for settings/story
-  progress, and optional manual sync/backup export.
 
 ### Platform & accessibility
 

@@ -392,12 +392,16 @@ export function FlashcardsPage() {
   });
 
   // Canonicalise the URL (missing defaults, invalid params, random seed).
-  // A user action patches canonical params itself; skip the pending mount
-  // canonicalisation in that case so a stale render cannot overwrite it.
-  const skipCanonicalRef = useRef(false);
+  // A user action patches canonical params itself; hold canonicalisation until
+  // the router search params catch up so extra state renders (word progress,
+  // activity/sync status) cannot overwrite the new URL with a stale session.
+  const pendingParamsRef = useRef<Record<string, string> | null>(null);
   useEffect(() => {
-    if (skipCanonicalRef.current) {
-      skipCanonicalRef.current = false;
+    const pending = pendingParamsRef.current;
+    if (pending) {
+      if (paramsEqual(searchParams, pending)) {
+        pendingParamsRef.current = null;
+      }
       return;
     }
     const expected = buildSessionParams(session);
@@ -467,7 +471,7 @@ export function FlashcardsPage() {
   }, [showSettings]);
 
   function patchParams(params: Record<string, string>) {
-    skipCanonicalRef.current = true;
+    pendingParamsRef.current = params;
     setSearchParams(params, { replace: true });
   }
 

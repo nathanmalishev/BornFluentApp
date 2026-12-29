@@ -1,0 +1,3 @@
+- For vocab add the ability to review an entire category, even if they are not on cooldown/interval
+- after revealing the word during the flashcard/vocab practice also add to open the word in pleco
+- practice mode for saying vocab doesn't work when "offline" mode is toggled on- but all this means is it should download vocab to be offline. It should not restrict API calls etc

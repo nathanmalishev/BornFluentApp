@@ -14,6 +14,7 @@ import {
   type NumberRound,
 } from '../lib/numbers';
 import { numberAudioUrl } from '../lib/numberAudio';
+import { useApp } from '../lib/store';
 
 const LISTEN_URL_KEYS = ['level', 'seed', 'q', 'a', 's', 'r', 'o', 'e'] as const;
 
@@ -108,6 +109,7 @@ function paramsMatch(
 }
 
 export function NumberListeningPage() {
+  const { recordActivity } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -169,6 +171,17 @@ export function NumberListeningPage() {
   const audioBlocked =
     hasSession && !unavailable && !summary && current !== null && (!audioUrl || playbackFailed);
   const passedCount = history.filter((value) => value >= 80).length;
+  const listenRecordedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!graded || score === null || !current || level === null || parsedSeed === null) return;
+    const key = `${level}:${parsedSeed}:${qIndex}:${current.id}`;
+    if (listenRecordedRef.current === key) return;
+    listenRecordedRef.current = key;
+    recordActivity(
+      { type: 'number_game', score },
+      { dedupeKey: `number_listen:${key}`, dedupeWindowMs: 6 * 60 * 60_000 },
+    );
+  }, [graded, score, current, level, parsedSeed, qIndex, recordActivity]);
 
   const expectedParams = useMemo(() => {
     if (!hasSession || level === null || parsedSeed === null) return {} as Record<string, string>;
@@ -395,6 +408,14 @@ export function NumberListeningPage() {
                 pinyin are accepted.
               </p>
             </section>
+            <Link
+              id="numbers-offline-pack-link"
+              to="/settings#offline-packs-section"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-200/50 px-3 py-1.5 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
+            >
+              <Icon name="hero-arrow-down-tray" className="size-4" />
+              Download number audio for offline
+            </Link>
             <div id="numbers-levels" className="grid gap-2 sm:grid-cols-3">
               {NUMBER_LEVELS.map((levelOption) => (
                 <button

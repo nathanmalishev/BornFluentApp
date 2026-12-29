@@ -83,13 +83,34 @@ function Privacy({ date }: { date: string }) {
           <li>
             Local browser storage: your selected theme may be kept in localStorage on your device.
           </li>
+          <li>
+            Local-only progress analytics: an activity history (activity type, local date/time,
+            duration, HSK level, and scores — never prompt text, saved sentences, or audio) is
+            kept in your device&apos;s app storage to show streaks, daily goals, weekly/30-day
+            progress, and weak areas. It is not uploaded to our servers, not shared, and not used
+            for tracking. You can turn local analytics off in Settings or clear it by deleting
+            your account/clearing app data.
+          </li>
+          <li>
+            Review reminders: if you turn reminders on, the app schedules a local notification on
+            your device (time, quiet hours, and enabled state are stored locally). No push
+            notification service or remote messaging is used. Notification permission is
+            requested only when you turn reminders on and can be revoked in system settings.
+            Reminders are never used to infer streak activity.
+          </li>
+          <li>
+            Offline packs: downloaded media is stored in the app&apos;s private media cache on your
+            device and excluded from cloud backups where supported (iOS backup exclusion and
+            Android backup/device-transfer rules).
+          </li>
         </ul>
 
         <h2 className="text-base font-semibold text-base-content">How we use it</h2>
         <p>
           We use this data only to operate your account, save your reading and vocabulary progress,
-          and display the app in your preferred theme. We do not sell personal data, run advertising,
-          or use third-party analytics trackers.
+          and display the app in your preferred theme. Local-only activity analytics, streaks,
+          goals, and reminders stay on your device and are not transmitted to us. We do not sell
+          personal data, run advertising, or use third-party analytics trackers.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Service providers</h2>

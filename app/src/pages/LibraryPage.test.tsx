@@ -447,3 +447,36 @@ describe('LibraryPage', () => {
     expect(document.title).toContain('My First Day');
   });
 });
+
+describe('LibraryPage streak / goal card', () => {
+  it('hides the streak card for signed-out readers', async () => {
+    await renderApp({ route: '/', signedIn: false });
+    expect(document.getElementById('library-page')).toBeInTheDocument();
+    expect(document.getElementById('streak-card')).toBeNull();
+  });
+
+  it('shows the streak card for signed-in readers with local activity', async () => {
+    const today = new Date();
+    const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    await renderApp({
+      route: '/',
+      signedIn: true,
+      state: {
+        activity: [
+          {
+            occurredAt: today.toISOString(),
+            localDate: key,
+            tzOffsetMin: -today.getTimezoneOffset(),
+            type: 'word_reviewed',
+            count: 2,
+          },
+        ],
+      },
+    });
+    const card = document.getElementById('streak-card');
+    expect(card).toBeInTheDocument();
+    expect(document.getElementById('streak-count')).toHaveTextContent('1');
+    expect(document.getElementById('daily-goal-progress')).toHaveTextContent('2 / 5 reviews');
+    expect(card?.getAttribute('href')).toBe('/account');
+  });
+});

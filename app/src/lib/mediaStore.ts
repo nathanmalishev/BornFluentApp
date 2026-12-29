@@ -9,7 +9,7 @@
  * Object keys are the stable storage keys from the content catalog, e.g.
  * `seed/audio/hsk1-1/chapter-1.mp3` or `seed/audio/words/<hash>.mp3`.
  */
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { mediaUrl } from './api';
 import {
@@ -211,6 +211,13 @@ async function getWebBlob(key: string): Promise<Blob | null> {
   return (await getBlob(key)) || null;
 }
 
+function isQuotaExceeded(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as any).name;
+  const message = String((err as any).message || '');
+  return name === 'QuotaExceededError' || name === 'NSFileWriteOutOfSpaceError' || /quota/i.test(message);
+}
+
 async function putWebBlob(key: string, blob: Blob): Promise<void> {
   if (isWebCachesAvailable()) {
     try {
@@ -220,7 +227,9 @@ async function putWebBlob(key: string, blob: Blob): Promise<void> {
         new Response(blob, { headers: { 'Content-Type': mimeForKey(key) } }),
       );
       return;
-    } catch {
+    } catch (err) {
+      // Storage quota failures must surface instead of silently retrying IDB.
+      if (isQuotaExceeded(err)) throw err;
       /* fall through to IDB */
     }
   }
@@ -673,8 +682,215 @@ export async function downloadOfflineLibrary(
   return snapshot();
 }
 
+// ---------------------------------------------------------------------------
+// Pack install helpers (progress/bytes, cancel, quota, backup exclusion)
+// ---------------------------------------------------------------------------
+export interface MediaDownloadProgress {
+  downloaded: number;
+  failed: number;
+  total: number;
+  bytes: number;
+}
+
+export interface MediaDownloadResult extends MediaDownloadProgress {
+  aborted: boolean;
+  error?: string;
+  quotaExceeded?: boolean;
+}
+
+export interface StorageQuotaCheck {
+  ok: boolean;
+  availableBytes: number | null;
+  usageBytes?: number;
+  quotaBytes?: number;
+  reason?: 'quota';
+}
+
+export interface StorageQuotaOptions {
+  /** Extra headroom multiplier (default 1.3). */
+  margin?: number;
+}
+
+/** Web storage quota preflight; native is treated as available. */
+export async function checkStorageQuota(
+  requiredBytes: number,
+  opts: StorageQuotaOptions = {},
+): Promise<StorageQuotaCheck> {
+  if (isNative()) return { ok: true, availableBytes: null };
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+    return { ok: true, availableBytes: null };
+  }
+  try {
+    const estimate = await navigator.storage.estimate();
+    const quota = typeof estimate.quota === 'number' ? estimate.quota : 0;
+    const usage = typeof estimate.usage === 'number' ? estimate.usage : 0;
+    if (quota <= 0) return { ok: true, availableBytes: null };
+    const available = Math.max(0, quota - usage);
+    const margin = opts.margin ?? 1.3;
+    const needed = Math.max(0, requiredBytes) * margin;
+    const ok = available >= needed;
+    return {
+      ok,
+      availableBytes: available,
+      usageBytes: usage,
+      quotaBytes: quota,
+      ...(ok ? {} : { reason: 'quota' as const }),
+    };
+  } catch {
+    return { ok: true, availableBytes: null };
+  }
+}
+
+/** Best-effort web persistent-storage request (native returns false). */
+export async function requestPersistentStorage(): Promise<boolean> {
+  if (isNative()) return false;
+  if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
+  try {
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+let backupExclusionImpl: (() => Promise<boolean>) | null = null;
+
+async function defaultExcludePackMediaFromBackup(): Promise<boolean> {
+  if (!isNative()) return false;
+  try {
+    const plugin = registerPlugin<{
+      excludeMediaFromBackup?: () => Promise<{ excluded?: boolean }>;
+    }>('BornFluentAudio');
+    if (typeof plugin.excludeMediaFromBackup !== 'function') return false;
+    const res = await plugin.excludeMediaFromBackup();
+    return res?.excluded !== false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks the native media directory as excluded from cloud backups (iOS
+ * `isExcludedFromBackup`; Android backup rules exclude `media/`). Safe no-op
+ * on web or when the native method is missing.
+ */
+export async function excludePackMediaFromBackup(): Promise<boolean> {
+  const impl = backupExclusionImpl ?? defaultExcludePackMediaFromBackup;
+  try {
+    return await impl();
+  } catch {
+    return false;
+  }
+}
+
+/** Test helper: override backup-exclusion hook. */
+export function __setBackupExclusionImplForTests(impl: (() => Promise<boolean>) | null): void {
+  backupExclusionImpl = impl;
+}
+
+export function cachedKeysForPack(keys: string[]): string[] {
+  return Array.from(new Set(keys.filter(Boolean))).filter((key) => index.has(key));
+}
+
+export function cachedBytesForKeys(keys: string[]): number {
+  let total = 0;
+  for (const key of new Set(keys)) total += index.get(key)?.size || 0;
+  return total;
+}
+
+export async function removeKeysFromCache(keys: string[]): Promise<number> {
+  await initMediaStore();
+  let removed = 0;
+  for (const key of Array.from(new Set(keys.filter(Boolean)))) {
+    if (!index.has(key)) continue;
+    await removeCached(key);
+    removed += 1;
+  }
+  return removed;
+}
+
+/**
+ * Downloads a set of media keys (for offline packs) with progress in bytes,
+ * cancellation, resume of already-cached keys, and quota-error reporting.
+ */
+export async function downloadMediaKeys(
+  keys: string[],
+  opts: {
+    signal?: AbortSignal;
+    concurrency?: number;
+    onProgress?: (progress: MediaDownloadProgress) => void;
+    onRecord?: (rec: MediaIndexRecord) => void;
+  } = {},
+): Promise<MediaDownloadResult> {
+  await initMediaStore();
+  const unique = Array.from(new Set(keys.filter(Boolean)));
+  const pending = unique.filter((key) => !index.has(key));
+  const total = unique.length;
+  let downloaded = total - pending.length;
+  let bytes = 0;
+  for (const key of unique) {
+    if (index.has(key)) bytes += index.get(key)?.size || 0;
+  }
+  let failed = 0;
+  let cursor = 0;
+  let aborted = false;
+  let quotaExceeded = false;
+  let consecutiveFailures = 0;
+  let systemicError: string | null = null;
+  let quotaError: string | null = null;
+  opts.onProgress?.({ downloaded, failed, total, bytes });
+  const concurrency = opts.concurrency ?? 4;
+  const batcher = createMediaIndexBatcher();
+  async function worker() {
+    while (cursor < pending.length) {
+      if (opts.signal?.aborted) {
+        aborted = true;
+        return;
+      }
+      if (systemicError || quotaExceeded) return;
+      const key = pending[cursor++];
+      try {
+        const rec = await fetchAndCache(key, { signal: opts.signal, persistIndex: false });
+        await batcher.add(rec);
+        opts.onRecord?.(rec);
+        downloaded += 1;
+        bytes += rec.size || 0;
+        consecutiveFailures = 0;
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || opts.signal?.aborted) {
+          aborted = true;
+          return;
+        }
+        if (isQuotaExceeded(err)) {
+          quotaExceeded = true;
+          quotaError = 'Not enough storage space on this device.';
+          return;
+        }
+        failed += 1;
+        consecutiveFailures += 1;
+        if (downloaded === 0 && consecutiveFailures >= SYSTEMIC_FAILURE_THRESHOLD) {
+          systemicError = DOWNLOAD_BLOCKED_MESSAGE;
+        }
+      }
+      opts.onProgress?.({ downloaded, failed, total, bytes });
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
+  await batcher.flush();
+  opts.onProgress?.({ downloaded, failed, total, bytes });
+  return {
+    downloaded,
+    failed,
+    total,
+    bytes,
+    aborted,
+    quotaExceeded,
+    error: quotaError || systemicError || undefined,
+  };
+}
+
 /** Test helper. */
 export function __resetMediaStoreForTests(): void {
+  backupExclusionImpl = null;
   index = new Map();
   initialized = false;
   for (const u of objectUrls.values()) URL.revokeObjectURL(u);

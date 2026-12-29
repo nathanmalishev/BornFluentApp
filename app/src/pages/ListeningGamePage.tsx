@@ -184,7 +184,8 @@ function resultClass(passed: boolean): string {
 }
 
 export function ListeningGamePage() {
-  const { catalog, user, listeningMisses, recordListeningResult, offline, online } = useApp();
+  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, offline, online } =
+    useApp();
   const offlineGrading = offline.offlineMode || !online;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
@@ -535,6 +536,18 @@ export function ListeningGamePage() {
           return;
         }
         recordListeningResult(current.sentence.id, nextScore);
+        recordActivity(
+          {
+            type: 'listening_graded',
+            score: nextScore,
+            hskLevel:
+              catalog.sentenceStory.get(current.sentence.id)?.story.hskLevel ?? undefined,
+          },
+          {
+            dedupeKey: `listening_graded:${level}:${parsedSeed}:${qIndex}:${current.sentence.id}`,
+            dedupeWindowMs: 6 * 60 * 60_000,
+          },
+        );
         setServerMisses(null);
         applyParams(
           buildSessionParams(

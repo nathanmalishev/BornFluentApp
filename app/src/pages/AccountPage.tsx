@@ -5,6 +5,8 @@ import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
 import { errorMessage } from '../lib/api';
 import { SUPPORT_EMAIL } from '../lib/support';
+import { RetentionSettings } from '../components/retention/RetentionSettings';
+import { SyncStatus } from '../components/SyncStatus';
 
 function formatMemberSince(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -49,7 +51,20 @@ function AccountStat({
 }
 
 export function AccountPage() {
-  const { user, wordProgress, storyProgress, logout, deleteAccount, pushFlash, refreshFromServer } = useApp();
+  const {
+    user,
+    wordProgress,
+    storyProgress,
+    dictionary,
+    analytics,
+    activitySummary,
+    streak,
+    retention,
+    logout,
+    deleteAccount,
+    pushFlash,
+    refreshFromServer,
+  } = useApp();
   const navigate = useNavigate();
 
   // Background refresh: account stats reflect the latest server state.
@@ -67,6 +82,36 @@ export function AccountPage() {
       storiesInProgress: stories.filter((s) => !s.completedAt).length,
     };
   }, [wordProgress, storyProgress]);
+
+  const hskWordStats = useMemo(() => {
+    const buckets = new Map<number, { total: number; known: number; learning: number }>();
+    for (const progress of Object.values(wordProgress)) {
+      const level = dictionary.byId.get(progress.dictionaryEntryId)?.hskLevel;
+      if (typeof level !== 'number') continue;
+      const bucket = buckets.get(level) ?? { total: 0, known: 0, learning: 0 };
+      bucket.total += 1;
+      if (progress.status === 'known') bucket.known += 1;
+      else if (progress.status === 'learning' || progress.status === 'needs_practice') {
+        bucket.learning += 1;
+      }
+      buckets.set(level, bucket);
+    }
+    return Array.from(buckets.entries())
+      .map(([level, value]) => ({ level, ...value }))
+      .sort((a, b) => a.level - b.level);
+  }, [wordProgress, dictionary]);
+
+  const weakWordAreas = useMemo(
+    () =>
+      hskWordStats
+        .filter((item) => item.total > 0 && item.known / item.total < 0.5)
+        .sort((a, b) => a.known / a.total - b.known / b.total)
+        .slice(0, 3),
+    [hskWordStats],
+  );
+
+  const hasAnalyticsActivity = analytics.totals.events > 0 || activitySummary.activeDays.length > 0;
+  const maxDayEvents = Math.max(1, ...activitySummary.last7.days.map((day) => day.events));
 
   const initial = initialFor(user?.username);
   const memberSince = formatMemberSince(user?.createdAt);
@@ -162,6 +207,184 @@ export function AccountPage() {
               icon="hero-book-open"
             />
           </div>
+        </section>
+
+        <section id="account-sync-section" className="space-y-2.5">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
+            Sync
+          </h2>
+          <SyncStatus />
+        </section>
+
+        <section id="account-analytics-section" className="space-y-2.5">
+          <div className="flex items-end justify-between gap-2">
+            <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
+              Progress analytics
+            </h2>
+            <span
+              id="account-analytics-privacy"
+              className="inline-flex items-center gap-1 rounded-full bg-base-200/70 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wider text-base-content/50"
+            >
+              <Icon name="hero-device-phone-mobile" className="size-3" />
+              On this device
+            </span>
+          </div>
+          <p className="px-0.5 text-xs leading-relaxed text-base-content/50">
+            {retention.analyticsEnabled
+              ? 'Your activity history and goals are stored on this device only — never uploaded.'
+              : 'Local analytics are turned off. New activity will not be recorded.'}
+          </p>
+
+          {!hasAnalyticsActivity ? (
+            <div
+              id="account-analytics-empty"
+              className="rounded-2xl border border-dashed border-base-300/70 bg-base-200/30 p-4 text-xs leading-relaxed text-base-content/55"
+            >
+              No activity yet. Finish a word review, listen to a story, or play a game to see your
+              progress here.
+            </div>
+          ) : (
+            <div id="account-analytics-content" className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                  <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                    This week
+                  </p>
+                  <p id="account-analytics-minutes" className="mt-1 text-2xl font-semibold tabular-nums">
+                    {`${activitySummary.last7.totals.minutes} min`}
+                  </p>
+                  <p className="mt-0.5 text-xs text-base-content/50">
+                    {`${activitySummary.last7.totals.activeDays} active ${
+                      activitySummary.last7.totals.activeDays === 1 ? 'day' : 'days'
+                    }`}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                  <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                    Reviews
+                  </p>
+                  <p id="account-analytics-reviews" className="mt-1 text-2xl font-semibold tabular-nums">
+                    {activitySummary.last7.totals.reviews}
+                  </p>
+                  <p id="account-analytics-streak" className="mt-0.5 text-xs text-base-content/50">
+                    {`Streak ${streak.current} · longest ${streak.longest}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                  Last 7 days
+                </p>
+                <div id="account-analytics-week" className="mt-3 flex items-end gap-2" aria-label="Activity over the last 7 days">
+                  {activitySummary.last7.days.map((day) => (
+                    <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+                      <div className="flex h-16 w-full items-end rounded-lg bg-base-300/40">
+                        <div
+                          data-date={day.date}
+                          data-events={day.events}
+                          style={{ height: `${Math.max(day.events > 0 ? 12 : 2, Math.round((day.events / maxDayEvents) * 100))}%` }}
+                          className={`w-full rounded-lg ${day.active ? 'bg-primary/80' : 'bg-base-300/70'}`}
+                        />
+                      </div>
+                      <span className="text-[0.6rem] font-medium text-base-content/45">
+                        {day.date.slice(-2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-[0.68rem] text-base-content/45">
+                  {`30-day totals: ${activitySummary.last30.totals.reviews} reviews · ${activitySummary.last30.totals.minutes} min · ${activitySummary.last30.storiesCompleted} ${
+                    activitySummary.last30.storiesCompleted === 1 ? 'story' : 'stories'
+                  } completed`}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                  Scores &amp; accuracy
+                </p>
+                <div className="mt-2 space-y-1 text-xs text-base-content/70">
+                  <p id="account-analytics-listening-avg">
+                    {`Listening average: ${
+                      analytics.scoreAverages.listening != null
+                        ? `${analytics.scoreAverages.listening} / 100`
+                        : 'No scores yet'
+                    }`}
+                  </p>
+                  <p id="account-analytics-practice-avg">
+                    {`Speaking practice average: ${
+                      analytics.scoreAverages.practice != null
+                        ? `${analytics.scoreAverages.practice} / 100`
+                        : 'No scores yet'
+                    }`}
+                  </p>
+                  <p id="account-analytics-tone-avg">
+                    {`Tone guess average: ${
+                      analytics.scoreAverages.toneGuess != null
+                        ? `${analytics.scoreAverages.toneGuess}%`
+                        : 'No scores yet'
+                    }`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                  Words by HSK level
+                </p>
+                {hskWordStats.length === 0 ? (
+                  <p className="mt-2 text-xs text-base-content/50">No vocabulary progress yet.</p>
+                ) : (
+                  <div className="mt-2 space-y-1.5">
+                    {hskWordStats.map((item) => (
+                      <div
+                        key={item.level}
+                        id={`account-analytics-words-hsk-${item.level}`}
+                        className="flex items-center justify-between gap-3 text-xs"
+                      >
+                        <span className="font-medium text-base-content/70">{`HSK ${item.level}`}</span>
+                        <span className="tabular-nums text-base-content/55">
+                          {`${item.known} known / ${item.total} saved`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div id="account-weak-areas" className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                  Areas to practice
+                </p>
+                {analytics.weakAreas.length === 0 && weakWordAreas.length === 0 ? (
+                  <p className="mt-2 text-xs text-base-content/50">
+                    Not enough scored practice yet. Keep reviewing to see weak areas.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1 text-xs text-base-content/70">
+                    {analytics.weakAreas.map((area) => (
+                      <li key={`score-${area.hskLevel}`}>
+                        {`HSK ${area.hskLevel}: average score ${area.averageScore} / 100 (${area.samples} ${area.samples === 1 ? 'attempt' : 'attempts'})`}
+                      </li>
+                    ))}
+                    {weakWordAreas.map((area) => (
+                      <li key={`words-${area.level}`}>
+                        {`HSK ${area.level}: ${area.known} known of ${area.total} saved words`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section id="account-goals-section" className="space-y-2.5">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
+            Goals &amp; reminders
+          </h2>
+          <RetentionSettings />
         </section>
 
         <section className="space-y-2.5">

@@ -242,6 +242,18 @@ export function enqueueDeletedListeningMiss(
   };
 }
 
+export function pendingOutboxCount(outbox: SyncOutbox): number {
+  return (
+    (outbox.settings ? 1 : 0) +
+    Object.keys(outbox.wordProgress).length +
+    Object.keys(outbox.categories).length +
+    Object.keys(outbox.deletedCategories).length +
+    Object.keys(outbox.storyProgress).length +
+    Object.keys(outbox.listeningMisses).length +
+    Object.keys(outbox.deletedListeningMisses).length
+  );
+}
+
 export function hasPendingOutbox(outbox: SyncOutbox): boolean {
   return (
     outbox.settings !== null ||
@@ -416,4 +428,201 @@ export function mergeByUpdatedAt<T>(
     if (remoteTime >= localTime) out[key] = remoteValue;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Sync conflict detection + resolution helpers
+// ---------------------------------------------------------------------------
+export type SyncConflictRecordType =
+  | 'settings'
+  | 'wordProgress'
+  | 'category'
+  | 'listeningMiss';
+
+export interface SyncConflict {
+  id: string;
+  recordType: SyncConflictRecordType;
+  key: string;
+  local: any;
+  remote: any;
+  localUpdatedAt: string | null;
+  remoteUpdatedAt: string | null;
+}
+
+export interface DetectConflictsInput {
+  outbox: SyncOutbox;
+  localSettings?: Record<string, unknown> | null;
+  remoteSettings?: Record<string, unknown> | null;
+  localWordProgress?: Record<string, any>;
+  remoteWordProgress?: Record<string, any>;
+  localCategories?: Array<{ id: number; name: string; createdAt?: string }>;
+  remoteCategories?: Array<{ id: number; name: string; createdAt?: string }>;
+  localListeningMisses?: Record<string, any>;
+  remoteListeningMisses?: Record<string, any>;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort()
+    .filter((key) => record[key] !== undefined)
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+    .join(',')}}`;
+}
+
+function timeMs(value: unknown): number {
+  if (typeof value !== 'string' || value === '') return 0;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+export function syncConflictSignature(conflict: SyncConflict): string {
+  return [
+    conflict.recordType,
+    conflict.key,
+    conflict.localUpdatedAt ?? '',
+    conflict.remoteUpdatedAt ?? '',
+  ].join('|');
+}
+
+/**
+ * Detects conflicts where the same record has a pending local edit AND a
+ * remote record that differs. Story progress is intentionally LWW (no
+ * nagging); tombstones never conflict and never resurrect remote records.
+ */
+export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[] {
+  const { outbox } = input;
+  const conflicts: SyncConflict[] = [];
+
+  // Settings: pending local snapshot differs from a remote settings value.
+  if (
+    outbox.settings &&
+    input.remoteSettings &&
+    typeof input.remoteSettings === 'object' &&
+    stableStringify(outbox.settings.value) !== stableStringify(input.remoteSettings)
+  ) {
+    conflicts.push({
+      id: 'settings:settings',
+      recordType: 'settings',
+      key: 'settings',
+      local: outbox.settings.value,
+      remote: input.remoteSettings,
+      localUpdatedAt: outbox.settings.queuedAt ?? null,
+      remoteUpdatedAt: null,
+    });
+  }
+
+  // Word progress: pending local + remote with a newer updatedAt.
+  if (input.remoteWordProgress) {
+    for (const [key, entry] of Object.entries(outbox.wordProgress)) {
+      const remote = input.remoteWordProgress[key];
+      if (!remote) continue;
+      const local = entry.value ?? input.localWordProgress?.[key];
+      if (!local) continue;
+      const localUpdatedAt =
+        typeof local.updatedAt === 'string' ? local.updatedAt : entry.queuedAt ?? null;
+      const remoteUpdatedAt =
+        typeof remote.updatedAt === 'string' ? remote.updatedAt : null;
+      if (
+        timeMs(remoteUpdatedAt) > timeMs(localUpdatedAt) &&
+        stableStringify(local) !== stableStringify(remote)
+      ) {
+        conflicts.push({
+          id: `wordProgress:${key}`,
+          recordType: 'wordProgress',
+          key,
+          local,
+          remote,
+          localUpdatedAt,
+          remoteUpdatedAt,
+        });
+      }
+    }
+  }
+
+  // Categories: pending local rename/update + remote record with same id changed.
+  if (input.remoteCategories) {
+    const deletedIds = new Set(Object.keys(outbox.deletedCategories));
+    for (const [key, entry] of Object.entries(outbox.categories)) {
+      if (deletedIds.has(key)) continue;
+      const remote = input.remoteCategories.find((category) => String(category.id) === key);
+      if (!remote) continue;
+      const local = entry.value ?? input.localCategories?.find((c) => String(c.id) === key);
+      if (!local) continue;
+      if (
+        local.name !== remote.name ||
+        (local.createdAt && remote.createdAt && local.createdAt !== remote.createdAt)
+      ) {
+        conflicts.push({
+          id: `category:${key}`,
+          recordType: 'category',
+          key,
+          local,
+          remote,
+          localUpdatedAt: entry.queuedAt ?? null,
+          remoteUpdatedAt: remote.createdAt ?? null,
+        });
+      }
+    }
+  }
+
+  // Listening misses: pending local + remote with newer lastMissedAt.
+  if (input.remoteListeningMisses) {
+    for (const [key, entry] of Object.entries(outbox.listeningMisses)) {
+      if (outbox.deletedListeningMisses[key]) continue;
+      const remote = input.remoteListeningMisses[key];
+      if (!remote) continue;
+      const local = entry.value ?? input.localListeningMisses?.[key];
+      if (!local) continue;
+      const localUpdatedAt =
+        typeof local.lastMissedAt === 'string' ? local.lastMissedAt : entry.queuedAt ?? null;
+      const remoteUpdatedAt =
+        typeof remote.lastMissedAt === 'string' ? remote.lastMissedAt : null;
+      if (
+        timeMs(remoteUpdatedAt) > timeMs(localUpdatedAt) &&
+        stableStringify(local) !== stableStringify(remote)
+      ) {
+        conflicts.push({
+          id: `listeningMiss:${key}`,
+          recordType: 'listeningMiss',
+          key,
+          local,
+          remote,
+          localUpdatedAt,
+          remoteUpdatedAt,
+        });
+      }
+    }
+  }
+
+  return conflicts;
+}
+
+/** Removes one pending outbox record (used when choosing the remote version). */
+export function removeOutboxRecord(
+  outbox: SyncOutbox,
+  recordType: SyncConflictRecordType,
+  key: string,
+): SyncOutbox {
+  switch (recordType) {
+    case 'settings':
+      return { ...outbox, settings: null };
+    case 'wordProgress': {
+      const { [key]: _removed, ...wordProgress } = outbox.wordProgress;
+      return { ...outbox, wordProgress };
+    }
+    case 'category': {
+      const { [key]: _removed, ...categories } = outbox.categories;
+      return { ...outbox, categories };
+    }
+    case 'listeningMiss': {
+      const { [key]: _removed, ...listeningMisses } = outbox.listeningMisses;
+      return { ...outbox, listeningMisses };
+    }
+    default:
+      return outbox;
+  }
 }

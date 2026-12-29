@@ -30,7 +30,34 @@ import {
   type CatalogIndex,
   type DictionaryIndex,
 } from './catalog';
-import { kvGet, kvSet } from './db';
+import {
+  addActivityEvent,
+  clearActivity,
+  clearPacks,
+  deleteActivityEventsBefore,
+  getAllActivityEvents,
+  kvGet,
+  kvSet,
+} from './db';
+import {
+  DEFAULT_RETENTION,
+  addDaysToKey,
+  computeActivityAnalytics,
+  computeGoalProgress,
+  computeStreak,
+  eventDayKey,
+  localDateKey,
+  makeActivityEvent,
+  normalizeRetention,
+  pruneActivityEvents,
+  RETENTION_EVENT_RETENTION_DAYS,
+  type ActivityAnalytics,
+  type ActivityEvent,
+  type ActivityEventInput,
+  type GoalProgress,
+  type RetentionPreferences,
+  type StreakResult,
+} from './activity';
 import {
   OUTBOX_KEY,
   ackOutboxBatch,
@@ -43,19 +70,25 @@ import {
   enqueueStoryProgress,
   enqueueWordProgress,
   hasPendingOutbox,
+  detectSyncConflicts,
   mergeByUpdatedAt,
   normalizeOutbox,
   pendingCategoryKeys,
   pendingDeletedCategoryNames,
   pendingListeningKeys,
+  pendingOutboxCount,
   pendingStoryKeys,
   pendingWordKeys,
   prepareOutbox,
+  removeOutboxRecord,
+  syncConflictSignature,
   takeOutboxBatch,
+  type SyncConflict,
   type SyncOutbox,
 } from './syncQueue';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { StatusBar, Style as StatusBarStyle } from '@capacitor/status-bar';
+import { App as CapApp } from '@capacitor/app';
 import {
   cacheStory,
   clearMediaCache,
@@ -69,6 +102,7 @@ import {
 } from './mediaStore';
 import type { ApiUser, DictionaryEntry, Story } from './types';
 import { DEFAULT_SETTINGS, normalizeSettings, type UserSettings } from './settings';
+import { cancelDailyReminder, rescheduleReminderIfNeeded } from './reminders';
 import {
   isValidImportStatus,
   isValidImportToken,
@@ -139,6 +173,15 @@ export interface OfflineState {
   offlineLibrary: OfflineLibraryDownload;
 }
 
+export type SyncStatusKind = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface SyncStatusState {
+  status: SyncStatusKind;
+  pendingCount: number;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
 export interface FlashMessage {
   id: number;
   kind: 'info' | 'error';
@@ -157,6 +200,9 @@ export interface PersistedState {
   listeningMisses: Record<string, ListeningMiss>;
   customDictionaryEntries: DictionaryEntry[];
   offline: OfflineState;
+  retention: RetentionPreferences;
+  activity: ActivityEvent[];
+  lastSyncedAt: string | null;
 }
 
 const STATE_KEY = 'app-state-v1';
@@ -184,7 +230,7 @@ const DEFAULT_OFFLINE_LIBRARY: OfflineLibraryDownload = {
 
 function defaultState(): PersistedState {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     sessionToken: null,
     user: null,
     serverRevision: 0,
@@ -200,10 +246,13 @@ function defaultState(): PersistedState {
       vocabDownload: { ...DEFAULT_VOCAB_PROGRESS },
       offlineLibrary: { ...DEFAULT_OFFLINE_LIBRARY },
     },
+    retention: { ...DEFAULT_RETENTION },
+    activity: [],
+    lastSyncedAt: null,
   };
 }
 
-function loadPersisted(raw: any): PersistedState {
+export function loadPersisted(raw: any): PersistedState {
   const base = defaultState();
   if (!raw || typeof raw !== 'object') return base;
   return {
@@ -227,6 +276,9 @@ function loadPersisted(raw: any): PersistedState {
         ...(raw.offline?.offlineLibrary || {}),
       },
     },
+    retention: normalizeRetention(raw.retention),
+    activity: Array.isArray(raw.activity) ? raw.activity : [],
+    lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null,
   };
 }
 
@@ -371,6 +423,7 @@ function serverCategoriesToLocal(rows: any[]): Category[] {
 interface MergeServerOptions {
   adoptSettings?: boolean;
   me?: { user?: ApiUser; settings?: Record<string, unknown> | null } | null;
+  onConflicts?: (conflicts: SyncConflict[]) => void;
 }
 
 function applyServerSyncToState(
@@ -437,14 +490,26 @@ function applyServerSyncToState(
       next.categories = Array.from(byId.values());
     }
     const remoteWords = serverWordProgressToLocal(sync.wordProgress || [], categoryIdMap);
+    const remoteStories = serverStoryProgressToLocal(sync.storyProgress || []);
+    const remoteMisses = serverListeningMissesToLocal(sync.listeningMisses || []);
+    const conflicts = detectSyncConflicts({
+      outbox,
+      localSettings: current.settings as unknown as Record<string, unknown>,
+      remoteSettings,
+      localWordProgress: current.wordProgress,
+      remoteWordProgress: remoteWords,
+      localCategories: current.categories,
+      remoteCategories,
+      localListeningMisses: current.listeningMisses,
+      remoteListeningMisses: remoteMisses,
+    });
+    if (conflicts.length > 0) opts.onConflicts?.(conflicts);
     next.wordProgress = mergeByUpdatedAt(current.wordProgress, remoteWords, {
       pendingKeys: pendingWordKeys(outbox),
     });
-    const remoteStories = serverStoryProgressToLocal(sync.storyProgress || []);
     next.storyProgress = mergeByUpdatedAt(current.storyProgress, remoteStories, {
       pendingKeys: pendingStoryKeys(outbox),
     });
-    const remoteMisses = serverListeningMissesToLocal(sync.listeningMisses || []);
     next.listeningMisses = mergeByUpdatedAt(current.listeningMisses, remoteMisses, {
       pendingKeys: pendingListeningKeys(outbox),
       getUpdatedAt: (miss) => miss.lastMissedAt,
@@ -485,8 +550,29 @@ export interface AppContextValue {
   categories: Category[];
   listeningMisses: Record<string, ListeningMiss>;
   offline: OfflineState;
+  retention: RetentionPreferences;
+  updateRetention: (patch: Partial<RetentionPreferences>) => void;
+  activityEvents: ActivityEvent[];
+  activitySummary: {
+    todayKey: string;
+    todayEvents: ActivityEvent[];
+    activeDays: string[];
+    last7: ActivityAnalytics;
+    last30: ActivityAnalytics;
+  };
+  streak: StreakResult;
+  goalProgress: GoalProgress;
+  analytics: ActivityAnalytics;
+  recordActivity: (
+    input: ActivityEventInput,
+    opts?: { dedupeKey?: string; dedupeWindowMs?: number; now?: Date },
+  ) => ActivityEvent | null;
+  syncStatus: SyncStatusState;
+  syncConflicts: SyncConflict[];
+  resolveSyncConflict: (conflictId: string, choice: 'mine' | 'theirs') => void;
   online: boolean;
   mediaVersion: number;
+  bumpMediaVersion: () => void;
   flashingStories: Record<number, 'caching' | 'error'>;
   flash: FlashMessage[];
   pushFlash: (kind: 'info' | 'error', message: string) => void;
@@ -557,6 +643,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
   );
+  const [syncStatus, setSyncStatus] = useState<SyncStatusState>({
+    status: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'idle',
+    pendingCount: 0,
+    lastSyncedAt: null,
+    lastError: null,
+  });
+  const syncStatusRef = useRef(syncStatus);
+  syncStatusRef.current = syncStatus;
+  const [syncConflicts, setSyncConflicts] = useState<SyncConflict[]>([]);
+  const resolvedConflictSignaturesRef = useRef<Set<string>>(new Set());
   const [flash, setFlash] = useState<FlashMessage[]>([]);
   const [mediaVersion, setMediaVersion] = useState(0);
   const [flashingStories, setFlashingStories] = useState<Record<number, 'caching' | 'error'>>({});
@@ -579,6 +675,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const retryDelayRef = useRef(1000);
   const pullInFlightRef = useRef<Promise<void> | null>(null);
   const unmountedRef = useRef(false);
+  const activityDedupeRef = useRef<Map<string, number>>(new Map());
+  const [clockTick, setClockTick] = useState(0);
 
   const pushFlash = useCallback((kind: 'info' | 'error', message: string) => {
     const id = ++flashSeq.current;
@@ -590,6 +688,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const dismissFlash = useCallback((id: number) => {
     setFlash((f) => f.filter((m) => m.id !== id));
+  }, []);
+
+  const patchSyncStatus = useCallback(
+    (patch: Partial<SyncStatusState> | ((prev: SyncStatusState) => SyncStatusState)) => {
+      setSyncStatus((prev) => {
+        const next = typeof patch === 'function' ? patch(prev) : { ...prev, ...patch };
+        syncStatusRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
+
+  const reportSyncConflicts = useCallback((incoming: SyncConflict[]) => {
+    const fresh = incoming.filter(
+      (conflict) => !resolvedConflictSignaturesRef.current.has(syncConflictSignature(conflict)),
+    );
+    if (fresh.length === 0) return;
+    setSyncConflicts((prev) => {
+      const byId = new Map(prev.map((conflict) => [conflict.id, conflict]));
+      for (const conflict of fresh) byId.set(conflict.id, conflict);
+      return Array.from(byId.values());
+    });
   }, []);
 
   const persist = useCallback((next: PersistedState) => {
@@ -641,16 +762,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [catalogJson, dictEntries, cachedServerEntries, saved, savedOutbox] = await Promise.all([
-          loadCatalogJson(),
-          loadDictionaryJson(),
-          loadCachedServerDictionaryEntries(),
-          kvGet<PersistedState>(STATE_KEY),
-          kvGet<SyncOutbox>(OUTBOX_KEY),
-          initMediaStore(),
-        ]);
+        const [catalogJson, dictEntries, cachedServerEntries, saved, savedOutbox, , storedActivity] =
+          await Promise.all([
+            loadCatalogJson(),
+            loadDictionaryJson(),
+            loadCachedServerDictionaryEntries(),
+            kvGet<PersistedState>(STATE_KEY),
+            kvGet<SyncOutbox>(OUTBOX_KEY),
+            initMediaStore(),
+            getAllActivityEvents(),
+          ]);
         if (cancelled) return;
         let loaded = loadPersisted(saved);
+        if (storedActivity.length > 0) {
+          loaded = { ...loaded, activity: storedActivity };
+        } else if (loaded.activity.length > 0) {
+          // Migrate legacy persisted events into the dedicated activity store.
+          for (const event of loaded.activity) {
+            await addActivityEvent(event);
+          }
+        }
+        const pruned = pruneActivityEvents(
+          loaded.activity,
+          localDateKey(),
+          RETENTION_EVENT_RETENTION_DAYS,
+        );
+        if (pruned.length !== loaded.activity.length) {
+          loaded = { ...loaded, activity: pruned };
+          const oldestKept = pruned[0];
+          if (!oldestKept) {
+            void clearActivity();
+          } else {
+            const cutoff = localDateKey(
+              new Date(Date.now() - RETENTION_EVENT_RETENTION_DAYS * 86_400_000),
+            );
+            void deleteActivityEventsBefore(cutoff);
+          }
+        }
         const catIdx = buildCatalogIndex(catalogJson);
         const customDictEntries = loaded.customDictionaryEntries || [];
         const bundledWithServer = mergeDictionaryEntries(dictEntries, cachedServerEntries);
@@ -702,6 +850,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           loaded.user && typeof loaded.user.id === 'number'
             ? prepareOutbox(restoredOutbox, loaded.user.id)
             : restoredOutbox;
+        patchSyncStatus({
+          status:
+            onlineRef.current === false || loaded.offline.offlineMode ? 'offline' : 'idle',
+          pendingCount: pendingOutboxCount(outboxRef.current),
+          lastSyncedAt: loaded.lastSyncedAt ?? null,
+          lastError: null,
+        });
         applyTheme(loaded.settings.theme);
         // Android edge-to-edge: report system-bar insets as CSS variables.
         if (Capacitor.getPlatform() === 'android') {
@@ -775,16 +930,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const onOnline = () => {
       onlineRef.current = true;
       setOnline(true);
+      const s = stateRef.current;
+      if (s.offline.offlineMode) {
+        patchSyncStatus({ status: 'offline', lastError: null });
+      } else if (s.sessionToken && s.user) {
+        patchSyncStatus({
+          status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+          lastError: null,
+          pendingCount: pendingOutboxCount(outboxRef.current),
+        });
+      } else {
+        patchSyncStatus({ status: 'idle', lastError: null });
+      }
     };
     const onOffline = () => {
       onlineRef.current = false;
       setOnline(false);
+      patchSyncStatus({
+        status: 'offline',
+        pendingCount: pendingOutboxCount(outboxRef.current),
+      });
     };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+    };
+  }, [patchSyncStatus]);
+
+  // Recompute local-day selectors after foreground/timezone changes.
+  useEffect(() => {
+    const bump = () => setClockTick((v) => v + 1);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') bump();
+    };
+    window.addEventListener('focus', bump);
+    window.addEventListener('online', bump);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', bump);
+      window.removeEventListener('online', bump);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
@@ -803,10 +990,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // -------------------------------------------------------------------------
   // Background sync helpers
   // -------------------------------------------------------------------------
-  const persistOutbox = useCallback((next: SyncOutbox) => {
-    outboxRef.current = next;
-    void kvSet(OUTBOX_KEY, next).catch((err) => console.warn('outbox persist failed', err));
-  }, []);
+  const persistOutbox = useCallback(
+    (next: SyncOutbox) => {
+      outboxRef.current = next;
+      void kvSet(OUTBOX_KEY, next).catch((err) => console.warn('outbox persist failed', err));
+      patchSyncStatus({ pendingCount: pendingOutboxCount(next) });
+    },
+    [patchSyncStatus],
+  );
 
   const scheduleFlush = useCallback((delay = 0) => {
     if (unmountedRef.current) return;
@@ -826,14 +1017,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (unmountedRef.current) return;
     const outbox = outboxRef.current;
     const batch = takeOutboxBatch(outbox);
-    if (!batch) return;
+    if (!batch) {
+      patchSyncStatus({ pendingCount: pendingOutboxCount(outboxRef.current) });
+      return;
+    }
     const s = stateRef.current;
     if (!s.sessionToken || !s.user) return;
-    if (s.offline.offlineMode) return;
-    if (!onlineRef.current) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (
+      s.offline.offlineMode ||
+      !onlineRef.current ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      patchSyncStatus({
+        status: 'offline',
+        pendingCount: pendingOutboxCount(outboxRef.current),
+      });
+      return;
+    }
 
     flushInFlightRef.current = true;
+    patchSyncStatus({
+      status: 'syncing',
+      lastError: null,
+      pendingCount: pendingOutboxCount(outboxRef.current),
+    });
     try {
       const res = await api.postSync({
         baseRevision: s.serverRevision ?? 0,
@@ -848,6 +1055,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       persistOutbox(acked);
       retryDelayRef.current = 1000;
 
+      const nowIso = new Date().toISOString();
+      const conflicts: SyncConflict[] = [];
       const revision = typeof res?.revision === 'number' ? res.revision : null;
       const serverState = res?.serverState;
       if (revision != null || serverState) {
@@ -861,6 +1070,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                   revision: revision ?? current.serverRevision ?? 0,
                 } as SyncState,
                 outboxRef.current,
+                { onConflicts: (found) => conflicts.push(...found) },
               )
             : current;
           if (revision != null) {
@@ -869,25 +1079,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
               serverRevision: Math.max(next.serverRevision || 0, revision),
             };
           }
+          next = { ...next, lastSyncedAt: nowIso };
           nextState = next;
           return next;
         });
         if (nextState && serverState) applyTheme((nextState as PersistedState).settings.theme);
+      } else {
+        mutate((current) => ({ ...current, lastSyncedAt: nowIso }));
       }
+      if (conflicts.length > 0) reportSyncConflicts(conflicts);
 
-      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(50);
+      const pending = hasPendingOutbox(outboxRef.current);
+      patchSyncStatus({
+        status: pending ? 'syncing' : 'synced',
+        pendingCount: pendingOutboxCount(outboxRef.current),
+        lastSyncedAt: nowIso,
+        lastError: null,
+      });
+      if (pending) scheduleFlush(50);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        // Let the auth layer handle an expired session; do not spin on it.
+      const pending = pendingOutboxCount(outboxRef.current);
+      const message = errorMessage(err) || 'Could not sync';
+      const status = err instanceof ApiError ? err.status : 0;
+      const retryable =
+        !(err instanceof ApiError) || status === 0 || status === 408 || status === 429 || status >= 500;
+      if (!retryable) {
+        // 4xx validation/unauthorized: keep pending changes, surface error,
+        // and wait for a manual retry instead of retrying forever.
+        patchSyncStatus({ status: 'error', lastError: message, pendingCount: pending });
         return;
       }
       const delay = retryDelayRef.current;
       retryDelayRef.current = Math.min(delay * 2, 30_000);
+      patchSyncStatus({ status: 'error', lastError: message, pendingCount: pending });
       scheduleFlush(delay);
     } finally {
       flushInFlightRef.current = false;
     }
-  }, [applyTheme, mutate, persistOutbox, scheduleFlush]);
+  }, [
+    applyTheme,
+    mutate,
+    patchSyncStatus,
+    persistOutbox,
+    reportSyncConflicts,
+    scheduleFlush,
+  ]);
 
   flushOutboxRef.current = flushOutbox;
 
@@ -910,19 +1146,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
           api.getSync().catch(() => null),
         ]);
         if (!me && !sync) return;
+        const nowIso = new Date().toISOString();
+        const conflicts: SyncConflict[] = [];
         const nextState = mutate((s) => {
           const sameUser = s.user && me?.user && s.user.id === me.user.id;
-          return applyServerSyncToState(s, sync, outboxRef.current, {
+          const merged = applyServerSyncToState(s, sync, outboxRef.current, {
             adoptSettings: opts.adoptSettings || !sameUser,
             me,
+            onConflicts: (found) => conflicts.push(...found),
           });
+          return { ...merged, lastSyncedAt: nowIso };
         });
         applyTheme(nextState.settings.theme);
+        if (conflicts.length > 0) reportSyncConflicts(conflicts);
+        const pending = hasPendingOutbox(outboxRef.current);
+        const current = syncStatusRef.current;
+        if (current.status !== 'error') {
+          patchSyncStatus({
+            status: pending ? 'syncing' : 'synced',
+            pendingCount: pendingOutboxCount(outboxRef.current),
+            lastSyncedAt: nowIso,
+            lastError: null,
+          });
+        } else {
+          patchSyncStatus({
+            pendingCount: pendingOutboxCount(outboxRef.current),
+            lastSyncedAt: nowIso,
+          });
+        }
       } catch {
         /* offline — ignore */
       }
     },
-    [applyTheme, mutate],
+    [applyTheme, mutate, patchSyncStatus, reportSyncConflicts],
   );
 
   /** Background pull: fetch the latest server state and merge it locally. */
@@ -940,10 +1196,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ]);
         if (!me && !sync) return;
         if (unmountedRef.current) return;
-        const nextState = mutate((current) =>
-          applyServerSyncToState(current, sync, outboxRef.current, { me }),
-        );
+        const nowIso = new Date().toISOString();
+        const conflicts: SyncConflict[] = [];
+        const nextState = mutate((current) => {
+          const merged = applyServerSyncToState(current, sync, outboxRef.current, {
+            me,
+            onConflicts: (found) => conflicts.push(...found),
+          });
+          return { ...merged, lastSyncedAt: nowIso };
+        });
         applyTheme(nextState.settings.theme);
+        if (conflicts.length > 0) reportSyncConflicts(conflicts);
+        const pending = hasPendingOutbox(outboxRef.current);
+        const currentStatus = syncStatusRef.current;
+        if (currentStatus.status !== 'error') {
+          patchSyncStatus({
+            status: !onlineRef.current || stateRef.current.offline.offlineMode
+              ? 'offline'
+              : pending
+                ? flushInFlightRef.current
+                  ? 'syncing'
+                  : 'syncing'
+                : 'synced',
+            pendingCount: pendingOutboxCount(outboxRef.current),
+            lastSyncedAt: nowIso,
+            lastError: null,
+          });
+        } else {
+          patchSyncStatus({
+            pendingCount: pendingOutboxCount(outboxRef.current),
+            lastSyncedAt: nowIso,
+          });
+        }
       } catch {
         /* offline — keep local state */
       }
@@ -954,12 +1238,108 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       if (pullInFlightRef.current === run) pullInFlightRef.current = null;
     }
-  }, [applyTheme, mutate]);
+  }, [applyTheme, mutate, patchSyncStatus, reportSyncConflicts]);
 
   const syncNow = useCallback(async () => {
     await flushOutbox();
     await refreshFromServer();
   }, [flushOutbox, refreshFromServer]);
+
+  const resolveSyncConflict = useCallback(
+    (conflictId: string, choice: 'mine' | 'theirs') => {
+      const conflict = syncConflicts.find((item) => item.id === conflictId);
+      if (!conflict) return;
+      resolvedConflictSignaturesRef.current.add(syncConflictSignature(conflict));
+      setSyncConflicts((prev) => prev.filter((item) => item.id !== conflictId));
+      const userId = stateRef.current.user?.id ?? null;
+      if (choice === 'mine') {
+        const remoteMs = Date.parse(conflict.remoteUpdatedAt ?? '') || 0;
+        const stamp = new Date(Math.max(Date.now(), remoteMs + 1)).toISOString();
+        let local = conflict.local;
+        if (conflict.recordType === 'wordProgress') {
+          local = { ...local, updatedAt: stamp };
+          mutate((current) => ({
+            ...current,
+            wordProgress: { ...current.wordProgress, [conflict.key]: local },
+          }));
+        } else if (conflict.recordType === 'listeningMiss') {
+          local = { ...local, lastMissedAt: stamp };
+          mutate((current) => ({
+            ...current,
+            listeningMisses: { ...current.listeningMisses, [conflict.key]: local },
+          }));
+        }
+        let nextOutbox = outboxRef.current;
+        switch (conflict.recordType) {
+          case 'settings':
+            nextOutbox = enqueueSettings(nextOutbox, userId, local);
+            break;
+          case 'wordProgress':
+            nextOutbox = enqueueWordProgress(nextOutbox, userId, local);
+            break;
+          case 'category':
+            nextOutbox = enqueueCategory(nextOutbox, userId, local);
+            break;
+          case 'listeningMiss':
+            nextOutbox = enqueueListeningMiss(nextOutbox, userId, local);
+            break;
+        }
+        persistOutbox(nextOutbox);
+        scheduleFlush(0);
+        return;
+      }
+      const nextOutbox = removeOutboxRecord(
+        outboxRef.current,
+        conflict.recordType,
+        conflict.key,
+      );
+      persistOutbox(nextOutbox);
+      mutate((current) => {
+        switch (conflict.recordType) {
+          case 'settings':
+            return { ...current, settings: normalizeSettings(conflict.remote) };
+          case 'wordProgress':
+            return {
+              ...current,
+              wordProgress: {
+                ...current.wordProgress,
+                [conflict.key]: conflict.remote,
+              },
+            };
+          case 'category': {
+            const exists = current.categories.some(
+              (category) => String(category.id) === conflict.key,
+            );
+            return {
+              ...current,
+              categories: exists
+                ? current.categories.map((category) =>
+                    String(category.id) === conflict.key
+                      ? { ...category, ...conflict.remote }
+                      : category,
+                  )
+                : [...current.categories, conflict.remote],
+            };
+          }
+          case 'listeningMiss':
+            return {
+              ...current,
+              listeningMisses: {
+                ...current.listeningMisses,
+                [conflict.key]: conflict.remote,
+              },
+            };
+          default:
+            return current;
+        }
+      });
+      if (conflict.recordType === 'settings') {
+        applyTheme(normalizeSettings(conflict.remote).theme);
+      }
+      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+    },
+    [applyTheme, mutate, persistOutbox, scheduleFlush, syncConflicts],
+  );
 
   // Flush queued edits / pull updates whenever we become online, sign in,
   // or leave offline mode. All of this runs in the background.
@@ -972,17 +1352,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [booted, online, state.sessionToken, state.user?.id, state.offline.offlineMode, scheduleFlush]);
 
+  // Reflect offline mode / network loss in the visible sync status.
+  useEffect(() => {
+    if (!booted) return;
+    if (!state.sessionToken || !state.user) return;
+    if (state.offline.offlineMode || !online) {
+      patchSyncStatus({
+        status: 'offline',
+        pendingCount: pendingOutboxCount(outboxRef.current),
+      });
+    } else if (syncStatusRef.current.status === 'offline') {
+      patchSyncStatus({
+        status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+      });
+    }
+  }, [booted, online, state.offline.offlineMode, state.sessionToken, state.user?.id, patchSyncStatus]);
+
   // Refresh in the background when the app returns to the foreground.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
       if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+      const s = stateRef.current;
+      if (s.retention.reminderEnabled) {
+        void rescheduleReminderIfNeeded(s.retention);
+      }
       void refreshFromServer();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [refreshFromServer, scheduleFlush]);
+
+  // Native app foreground/resume trigger: flush queued edits + pull updates.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let removed = false;
+    let handle: { remove: () => void } | null = null;
+    void CapApp.addListener('appStateChange', (appState) => {
+      if (!appState?.isActive) return;
+      if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
+      const s = stateRef.current;
+      if (s.retention.reminderEnabled) {
+        void rescheduleReminderIfNeeded(s.retention);
+      }
+      void refreshFromServer();
+    })
+      .then((h) => {
+        if (removed) {
+          void h.remove();
+        } else {
+          handle = h;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      removed = true;
+      void handle?.remove();
+    };
+  }, [refreshFromServer, scheduleFlush]);
+
+  // Keep the local reminder in sync with prefs/timezone on boot and changes.
+  useEffect(() => {
+    if (!booted || !state.user) return;
+    if (!state.retention.reminderEnabled) return;
+    void rescheduleReminderIfNeeded(state.retention);
+  }, [
+    booted,
+    state.user?.id,
+    state.retention.reminderEnabled,
+    state.retention.reminderTime,
+    state.retention.quietHoursStart,
+    state.retention.quietHoursEnd,
+  ]);
 
   // -------------------------------------------------------------------------
   // Auth
@@ -998,10 +1440,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const res = await api.login({ username, password });
       setAuthToken(res.token);
       persistOutbox(prepareOutbox(outboxRef.current, res.user.id ?? null));
+      setSyncConflicts([]);
+      resolvedConflictSignaturesRef.current.clear();
+      patchSyncStatus({
+        status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+        pendingCount: pendingOutboxCount(outboxRef.current),
+        lastError: null,
+      });
       mutate((s) => ({ ...s, sessionToken: res.token, user: res.user }));
       await hydrateFromServer({ adoptSettings: true });
     },
-    [hydrateFromServer, mutate, persistOutbox],
+    [hydrateFromServer, mutate, patchSyncStatus, persistOutbox],
   );
 
   const login = useCallback(
@@ -1020,10 +1469,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       setAuthToken(res.token);
       persistOutbox(prepareOutbox(outboxRef.current, res.user.id ?? null));
+      setSyncConflicts([]);
+      resolvedConflictSignaturesRef.current.clear();
+      patchSyncStatus({
+        status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
+        pendingCount: pendingOutboxCount(outboxRef.current),
+        lastError: null,
+      });
       mutate((s) => ({ ...s, sessionToken: res.token, user: res.user }));
       await hydrateFromServer({ adoptSettings: true });
     },
-    [hydrateFromServer, mutate, persistOutbox],
+    [hydrateFromServer, mutate, patchSyncStatus, persistOutbox],
   );
 
   const logout = useCallback(async () => {
@@ -1033,17 +1489,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     setAuthToken(null);
+    void cancelDailyReminder();
     if (flushTimerRef.current) {
       clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
     }
     persistOutbox(createEmptyOutbox());
+    void clearActivity();
+    setSyncConflicts([]);
+    resolvedConflictSignaturesRef.current.clear();
+    patchSyncStatus({
+      status: 'idle',
+      pendingCount: 0,
+      lastSyncedAt: null,
+      lastError: null,
+    });
     const fresh = defaultState();
     fresh.offline = stateRef.current.offline;
     fresh.customDictionaryEntries = stateRef.current.customDictionaryEntries;
     persist(fresh);
     applyTheme(fresh.settings.theme);
-  }, [applyTheme, persist, persistOutbox]);
+  }, [applyTheme, patchSyncStatus, persist, persistOutbox]);
 
   const deleteAccount = useCallback(async () => {
     await api.deleteAccount();
@@ -1055,10 +1521,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flushTimerRef.current = null;
     }
     persistOutbox(createEmptyOutbox());
+    await Promise.all([clearActivity(), clearPacks(), cancelDailyReminder()]);
+    setSyncConflicts([]);
+    resolvedConflictSignaturesRef.current.clear();
+    patchSyncStatus({
+      status: 'idle',
+      pendingCount: 0,
+      lastSyncedAt: null,
+      lastError: null,
+    });
     const fresh = defaultState();
     persist(fresh);
     applyTheme(fresh.settings.theme);
-  }, [applyTheme, persist, persistOutbox]);
+  }, [applyTheme, patchSyncStatus, persist, persistOutbox]);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -1096,6 +1571,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
       applyTheme(theme);
     },
     [applyTheme],
+  );
+
+  /**
+   * Records a local-only learning activity event. Never sends network data;
+   * optional dedupe keys prevent repeated renders/ticks from double counting.
+   */
+  const recordActivity = useCallback(
+    (
+      input: ActivityEventInput,
+      opts: { dedupeKey?: string; dedupeWindowMs?: number; now?: Date } = {},
+    ): ActivityEvent | null => {
+      const current = stateRef.current;
+      if (!current.retention.analyticsEnabled) return null;
+      const now = opts.now ?? new Date();
+      if (opts.dedupeKey) {
+        const last = activityDedupeRef.current.get(opts.dedupeKey);
+        const windowMs = opts.dedupeWindowMs ?? 5 * 60_000;
+        if (last !== undefined && now.getTime() - last < windowMs) return null;
+        activityDedupeRef.current.set(opts.dedupeKey, now.getTime());
+      }
+      const event = makeActivityEvent(input, now);
+      const cutoff = addDaysToKey(
+        event.localDate,
+        -RETENTION_EVENT_RETENTION_DAYS,
+      );
+      mutate((s) => {
+        const nextEvents = pruneActivityEvents([...s.activity, event], event.localDate);
+        const next = { ...s, activity: nextEvents };
+        stateRef.current = next;
+        return next;
+      });
+      void addActivityEvent(event)
+        .then(() => deleteActivityEventsBefore(cutoff))
+        .catch((err) => console.warn('activity persist failed', err));
+      return event;
+    },
+    [mutate],
+  );
+
+  /** Local-only retention/goal preferences (never sent to server sync). */
+  const updateRetention = useCallback(
+    (patch: Partial<RetentionPreferences>) => {
+      mutate((s) => ({
+        ...s,
+        retention: normalizeRetention({ ...s.retention, ...patch }),
+      }));
+    },
+    [mutate],
   );
 
   // -------------------------------------------------------------------------
@@ -1157,10 +1680,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (updated) {
         const changed = updated as unknown as WordProgress;
         enqueueSync((outbox, userId) => enqueueWordProgress(outbox, userId, changed));
+        recordActivity(
+          {
+            type: 'word_reviewed',
+            count: 1,
+            hskLevel: dictionaryRef.current?.byId.get(entryId)?.hskLevel ?? undefined,
+          },
+          { now },
+        );
       }
       return updated as unknown as WordProgress;
     },
-    [enqueueSync, mutate],
+    [enqueueSync, mutate, recordActivity],
   );
 
   const createCategory = useCallback(
@@ -1944,6 +2475,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const resolveKey = useCallback((key: string) => resolveMedia(key), []);
+  const bumpMediaVersion = useCallback(() => setMediaVersion((v) => v + 1), []);
 
   // Derived vocab download counts from actual media index
   const effectiveOffline = useMemo<OfflineState>(() => {
@@ -1968,6 +2500,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.offline, dictionary, mediaVersion]);
 
+  const activityEvents = state.activity;
+  // `clockTick` forces recomputation when the app returns to the foreground
+  // or the local calendar day/timezone changes.
+  const todayKey = useMemo(() => localDateKey(), [clockTick, activityEvents, state.retention]);
+  const activeDays = useMemo(
+    () =>
+      Array.from(
+        new Set(activityEvents.map(eventDayKey).filter((key) => key.length > 0)),
+      ).sort(),
+    [activityEvents],
+  );
+  const streak = useMemo(
+    () => computeStreak(activeDays, todayKey, { graceDays: state.retention.graceDays }),
+    [activeDays, todayKey, state.retention.graceDays],
+  );
+  const goalProgress = useMemo(
+    () => computeGoalProgress(activityEvents, todayKey, state.retention),
+    [activityEvents, todayKey, state.retention],
+  );
+  const last7Analytics = useMemo(
+    () => computeActivityAnalytics(activityEvents, { todayKey, rangeDays: 7 }),
+    [activityEvents, todayKey],
+  );
+  const last30Analytics = useMemo(
+    () => computeActivityAnalytics(activityEvents, { todayKey, rangeDays: 30 }),
+    [activityEvents, todayKey],
+  );
+  const activitySummary = useMemo(
+    () => ({
+      todayKey,
+      todayEvents: activityEvents.filter((event) => eventDayKey(event) === todayKey),
+      activeDays,
+      last7: last7Analytics,
+      last30: last30Analytics,
+    }),
+    [todayKey, activityEvents, activeDays, last7Analytics, last30Analytics],
+  );
+
   const value = useMemo<AppContextValue | null>(() => {
     if (!catalog || !dictionary) return null;
     return {
@@ -1983,8 +2553,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       categories: state.categories,
       listeningMisses: state.listeningMisses,
       offline: effectiveOffline,
+      retention: state.retention,
+      updateRetention,
+      activityEvents,
+      activitySummary,
+      streak,
+      goalProgress,
+      analytics: last30Analytics,
+      recordActivity,
+      syncStatus,
+      syncConflicts,
+      resolveSyncConflict,
       online,
       mediaVersion,
+      bumpMediaVersion,
       flashingStories,
       flash,
       pushFlash,
@@ -2035,8 +2617,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dictionary,
     state,
     effectiveOffline,
+    updateRetention,
+    activityEvents,
+    activitySummary,
+    streak,
+    goalProgress,
+    last30Analytics,
+    recordActivity,
+    syncStatus,
+    syncConflicts,
+    resolveSyncConflict,
     online,
     mediaVersion,
+    bumpMediaVersion,
     flashingStories,
     flash,
     pushFlash,

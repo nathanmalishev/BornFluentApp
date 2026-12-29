@@ -287,6 +287,19 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
     }
 
     @PluginMethod
+    public void excludeMediaFromBackup(final PluginCall call) {
+        // Android Auto Backup / device transfer rules exclude the app-private
+        // media directory (see res/xml/backup_rules.xml + data_extraction_rules.xml).
+        try {
+            JSObject res = new JSObject();
+            res.put("excluded", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to update backup exclusion", e);
+        }
+    }
+
+    @PluginMethod
     public void openUrl(final PluginCall call) {
         final String raw = call.getString("url");
         JSObject ret = new JSObject();

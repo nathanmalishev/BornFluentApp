@@ -5,6 +5,9 @@ import { useApp } from '../lib/store';
 import { validateSettings, type UserSettings } from '../lib/settings';
 import { pausePreset } from '../lib/readerHelpers';
 import { cachedSizeBytes } from '../lib/mediaStore';
+import { RetentionSettings } from '../components/retention/RetentionSettings';
+import { PackList } from '../components/offline/PackList';
+import { SyncStatus } from '../components/SyncStatus';
 
 const PINYIN_OPTIONS = [
   { value: 'off', label: 'Off', subtitle: 'No pinyin', icon: 'hero-eye-slash' },
@@ -677,6 +680,24 @@ export function SettingsPage() {
           </div>
         </form>
 
+        {/* Sync */}
+        <section className="space-y-2.5" id="settings-sync-section">
+          <SectionHeader
+            title="Sync"
+            description="Keep your progress in step across devices. Changes are saved on this device first."
+          />
+          <SyncStatus />
+        </section>
+
+        {/* Goals & reminders */}
+        <section className="space-y-2.5" id="goals-reminders-section">
+          <SectionHeader
+            title="Goals & reminders"
+            description="Local-only goals, streaks, and reminders. Everything stays on this device."
+          />
+          <RetentionSettings />
+        </section>
+
         {/* Offline & downloads */}
         <section className="space-y-2.5" id="offline-section">
           <SectionHeader
@@ -879,6 +900,13 @@ export function SettingsPage() {
               </div>
             </div>
           </SettingsCard>
+          <div id="offline-packs-section" className="space-y-2.5 pt-2">
+            <SectionHeader
+              title="Offline packs"
+              description="Extra offline downloads for number audio and community stories."
+            />
+            <PackList />
+          </div>
         </section>
       </div>
     </AppShell>

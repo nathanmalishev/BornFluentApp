@@ -26,7 +26,8 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "previous", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openUrl", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getScreenshotUrl", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "getScreenshotUrl", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "excludeMediaFromBackup", returnType: CAPPluginReturnPromise)
     ]
 
     /// Screenshot-harness helper: returns the launch URL passed via the
@@ -34,6 +35,29 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getScreenshotUrl(_ call: CAPPluginCall) {
         let url = ProcessInfo.processInfo.environment["BF_SCREENSHOT_URL"] ?? ""
         call.resolve(["url": url])
+    }
+
+    /// Marks the app-private media cache/packs directory as excluded from
+    /// iCloud/iTunes backup (re-downloadable offline audio).
+    @objc func excludeMediaFromBackup(_ call: CAPPluginCall) {
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            call.resolve(["excluded": false])
+            return
+        }
+        let mediaDir = docs.appendingPathComponent("media", isDirectory: true)
+        do {
+            if !fm.fileExists(atPath: mediaDir.path) {
+                try fm.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+            }
+            var url = mediaDir
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try url.setResourceValues(values)
+            call.resolve(["excluded": true])
+        } catch {
+            call.reject("Failed to exclude media from backup", nil, error)
+        }
     }
 
     // MARK: - Queue / transport state (main thread only)

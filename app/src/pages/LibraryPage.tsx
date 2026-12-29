@@ -45,6 +45,7 @@ import {
   levelGradient,
 } from '../components/library/styles';
 import type { LibraryCard } from '../components/library/types';
+import { StreakGoalCard } from '../components/retention/StreakGoalCard';
 
 export function LibraryPage() {
   const {
@@ -59,6 +60,9 @@ export function LibraryPage() {
     pushFlash,
     offline,
     refreshFromServer,
+    streak,
+    goalProgress,
+    activitySummary,
   } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -447,6 +451,15 @@ export function LibraryPage() {
             </p>
           </div>
         </header>
+
+        {signedIn && (
+          <StreakGoalCard
+            streak={streak}
+            goal={goalProgress}
+            days={activitySummary.last7.days}
+            todayKey={activitySummary.todayKey}
+          />
+        )}
 
         {continueHero && (
           <section id="library-continue-section" className="space-y-3">

@@ -16,6 +16,7 @@ import {
   type SpotSequence,
 } from '../lib/numbers';
 import { numberAudioUrl } from '../lib/numberAudio';
+import { useApp } from '../lib/store';
 
 const SPOT_URL_KEYS = ['level', 'seed', 'r', 'lives', 'phase', 'result'] as const;
 const VALID_PHASES = ['ready', 'playing', 'result', 'audio_error', 'done'] as const;
@@ -134,6 +135,7 @@ interface SpotClip {
 }
 
 export function NumberSpotPage() {
+  const { recordActivity } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -175,6 +177,17 @@ export function NumberSpotPage() {
             ? 'result'
             : 'ready';
   const result: SpotResult | null = phase === 'result' ? inputResult : null;
+  const spotRecordedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (phase !== 'result' || !result || level === null || parsedSeed === null) return;
+    const key = `${level}:${parsedSeed}:${round}`;
+    if (spotRecordedRef.current === key) return;
+    spotRecordedRef.current = key;
+    recordActivity(
+      { type: 'number_game', score: result === 'correct' ? 100 : 0 },
+      { dedupeKey: `number_spot:${key}`, dedupeWindowMs: 6 * 60 * 60_000 },
+    );
+  }, [phase, result, level, parsedSeed, round, recordActivity]);
 
   const expectedParams = useMemo(() => {
     if (!hasSession || level === null || parsedSeed === null) {
@@ -558,6 +571,14 @@ export function NumberSpotPage() {
                 yours — wrong or late taps cost a life.
               </p>
             </section>
+            <Link
+              id="spot-offline-pack-link"
+              to="/settings#offline-packs-section"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-200/50 px-3 py-1.5 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200"
+            >
+              <Icon name="hero-arrow-down-tray" className="size-4" />
+              Download number audio for offline
+            </Link>
             <div id="spot-levels" className="grid gap-2 sm:grid-cols-3">
               {NUMBER_LEVELS.map((levelOption) => (
                 <button

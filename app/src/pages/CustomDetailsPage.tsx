@@ -62,7 +62,7 @@ export function CustomDetailsPage() {
 }
 
 function CustomDetails({ kind }: { kind: CustomStoryKind }) {
-  const { user, setCredits, pushFlash, dictionary, wordProgress } = useApp();
+  const { user, setCredits, pushFlash, dictionary, wordProgress, recordActivity } = useApp();
   const { accepted, accept } = useTermsAccepted();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -280,6 +280,13 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       const res = await api.createCustomRequest(payload);
       const charged = res?.request?.creditsCharged ?? cost;
       setCredits(Math.max(0, credits - charged));
+      recordActivity(
+        { type: 'custom_story_generated', hskLevel },
+        {
+          dedupeKey: `custom_story_generated:${res?.request?.id ?? Date.now()}`,
+          dedupeWindowMs: 24 * 60 * 60_000,
+        },
+      );
       pushFlash('info', 'Your story is queued. You can keep browsing while it generates.');
       navigate('/custom/stories');
     } catch (err) {

@@ -169,7 +169,7 @@ function sentenceOptionClass(
 }
 
 export function ToneGuessPage() {
-  const { catalog, dictionary, wordProgress } = useApp();
+  const { catalog, dictionary, wordProgress, recordActivity } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -303,6 +303,36 @@ export function ToneGuessPage() {
     sessionSource !== 'sentence' && currentWordRound
       ? targetEntry(currentWordRound)
       : null;
+  const toneRecordedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionSource || !answered || !currentQuestionId) return;
+    const key = `${sessionSource}:${parsedLevel ?? ''}:${seed}:${questionIndex}`;
+    if (toneRecordedRef.current === key) return;
+    toneRecordedRef.current = key;
+    recordActivity(
+      {
+        type: 'tone_guess',
+        score: correct ? 100 : 0,
+        hskLevel:
+          sessionSource === 'sentence'
+            ? typeof parsedLevel === 'number'
+              ? parsedLevel
+              : undefined
+            : targetEntryValue?.hskLevel ?? undefined,
+      },
+      { dedupeKey: `tone_guess:${key}`, dedupeWindowMs: 6 * 60 * 60_000 },
+    );
+  }, [
+    answered,
+    currentQuestionId,
+    sessionSource,
+    parsedLevel,
+    seed,
+    questionIndex,
+    correct,
+    targetEntryValue,
+    recordActivity,
+  ]);
   const sentence =
     sessionSource === 'sentence' && currentSentenceRound
       ? currentSentenceRound.sentence

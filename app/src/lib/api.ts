@@ -183,6 +183,17 @@ export interface WordListValidation {
   };
 }
 
+export interface MediaManifestFile {
+  key: string;
+  bytes?: number;
+  sha256?: string;
+}
+
+export interface MediaManifest {
+  version: string;
+  keys: MediaManifestFile[];
+}
+
 export interface CustomOptions {
   voices: { id: string; label: string }[];
   maxStoryTokens: { min: number; max: number; default: number };
@@ -225,6 +236,59 @@ export const api = {
   },
   catalogBundled() {
     return request<Catalog>('/api/v1/catalog', { auth: false });
+  },
+
+  /**
+   * Read-only media manifest (key list + sizes/hashes) used for offline packs.
+   * Supports ETag + a client timeout; 304 returns `notModified: true`.
+   */
+  async mediaManifest(
+    opts: { etag?: string | null; timeoutMs?: number } = {},
+  ): Promise<{ manifest: MediaManifest | null; etag: string | null; notModified: boolean }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000);
+    try {
+      const headers: Record<string, string> = {};
+      if (opts.etag) headers['If-None-Match'] = opts.etag;
+      let res: Response;
+      try {
+        res = await fetch(apiUrl('/api/v1/media-manifest'), {
+          headers,
+          signal: controller.signal,
+        });
+      } catch (err: any) {
+        throw new ApiError(0, 'network_error', err?.message || 'Media manifest request failed');
+      }
+      if (res.status === 304) {
+        return { manifest: null, etag: opts.etag ?? null, notModified: true };
+      }
+      if (!res.ok) {
+        throw new ApiError(res.status, 'error', `Media manifest failed (${res.status})`);
+      }
+      const json: any = await res.json();
+      const keys: MediaManifestFile[] = [];
+      if (json && Array.isArray(json.keys)) {
+        for (const raw of json.keys) {
+          if (!raw || typeof raw.key !== 'string' || raw.key.trim() === '') continue;
+          const entry: MediaManifestFile = { key: raw.key };
+          if (typeof raw.bytes === 'number' && Number.isFinite(raw.bytes) && raw.bytes >= 0) {
+            entry.bytes = raw.bytes;
+          }
+          if (typeof raw.sha256 === 'string' && raw.sha256 !== '') entry.sha256 = raw.sha256;
+          keys.push(entry);
+        }
+      }
+      return {
+        manifest: {
+          version: typeof json?.version === 'string' ? json.version : '',
+          keys,
+        },
+        etag: res.headers.get('etag'),
+        notModified: false,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   // Sync (optional backup/restore)
