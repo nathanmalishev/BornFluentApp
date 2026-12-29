@@ -78,6 +78,32 @@ describe('car queue builder', () => {
     expect(new Set(drafts.map((d) => d.id)).size).toBe(drafts.length);
   });
 
+  it('tags all clips of a sentence with the same navigation group key', () => {
+    const story = testStories[0];
+    const drafts = buildCarQueue([story], {
+      ...baseOptions,
+      shadowEnabled: true,
+      repeatSentence: true,
+    });
+
+    // Sentence 1: zh, en, zh replay, zh repeat — all share one group key.
+    const sentenceOne = drafts.slice(0, 4);
+    expect(new Set(sentenceOne.map((d) => d.groupKey)).size).toBe(1);
+    expect(sentenceOne[0].groupKey).toBeTruthy();
+    // Next sentence gets a different group key.
+    const sentenceTwo = drafts.slice(4, 8);
+    expect(new Set(sentenceTwo.map((d) => d.groupKey)).size).toBe(1);
+    expect(sentenceTwo[0].groupKey).not.toBe(sentenceOne[0].groupKey);
+
+    // Repeated plays of the same sentence are distinct groups.
+    const repeated = buildCarQueue([story], {
+      ...baseOptions,
+      repeatStory: true,
+      repeatStoryCount: 2,
+    });
+    expect(repeated[0].groupKey).not.toBe(repeated[3].groupKey);
+  });
+
   it('falls back to a chapter audio slice when a sentence has no standalone clip', () => {
     const story = cloneStory(testStories[0], (copy) => {
       copy.chapters[0].sentences[0].audioKey = null;

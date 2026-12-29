@@ -32,7 +32,39 @@ export interface QueueEntry {
   endMs?: number;
   /** Pause inserted after this entry before advancing (ms). */
   gapAfterMs?: number;
+  /**
+   * Optional navigation group (e.g. one Car Mode sentence incl. English and
+   * replay clips). User-initiated next/previous skip to the adjacent group
+   * boundary while automatic playback still advances entry by entry.
+   */
+  groupKey?: string;
   meta?: QueueEntryMeta;
+}
+
+/** First entry of the group after the entry at `index` (or the next entry). */
+export function nextGroupIndex(entries: QueueEntry[], index: number): number | null {
+  if (index < 0 || index + 1 >= entries.length) return null;
+  const currentGroup = entries[index]?.groupKey;
+  if (!currentGroup) return index + 1;
+  let next = index + 1;
+  while (next < entries.length && entries[next]?.groupKey === currentGroup) next += 1;
+  return next < entries.length ? next : null;
+}
+
+/** First entry of the group before the entry at `index` (or the previous entry). */
+export function previousGroupIndex(entries: QueueEntry[], index: number): number | null {
+  if (index <= 0 || index >= entries.length) return null;
+  const currentGroup = entries[index]?.groupKey;
+  if (!currentGroup) return index - 1;
+  let start = index;
+  while (start > 0 && entries[start - 1]?.groupKey === currentGroup) start -= 1;
+  if (start === 0) return null;
+  let previous = start - 1;
+  const previousGroup = entries[previous]?.groupKey;
+  if (previousGroup) {
+    while (previous > 0 && entries[previous - 1]?.groupKey === previousGroup) previous -= 1;
+  }
+  return previous;
 }
 
 export interface EngineSnapshot {
@@ -383,17 +415,25 @@ export class WebAudioEngine implements AudioEngine {
 
   async next(): Promise<void> {
     if (this.entries.length === 0) return;
-    await this.nextInternal(this.playIntent);
+    const next = nextGroupIndex(this.entries, this.index);
+    if (next == null) {
+      this.finishQueue();
+      return;
+    }
+    const wasPlaying = this.playIntent;
+    this.index = next;
+    await this.loadCurrent(wasPlaying);
   }
 
   async previous(): Promise<void> {
     if (this.entries.length === 0) return;
-    if (this.index <= 0) {
+    const previous = previousGroupIndex(this.entries, this.index);
+    if (previous == null) {
       await this.seek(0);
       return;
     }
-    this.index -= 1;
     const wasPlaying = this.playIntent;
+    this.index = previous;
     await this.loadCurrent(wasPlaying);
   }
 
@@ -612,6 +652,7 @@ export class NativeAudioEngine implements AudioEngine {
       startMs: e.startMs ?? 0,
       endMs: e.endMs ?? 0,
       gapAfterMs: e.gapAfterMs ?? 0,
+      groupKey: e.groupKey || '',
       title: e.meta?.title || '',
       artist: e.meta?.artist || 'BornFluent',
       album: e.meta?.album || 'BornFluent',

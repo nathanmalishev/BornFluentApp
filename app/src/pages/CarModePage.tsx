@@ -137,7 +137,7 @@ function sentenceTarget(
 }
 
 export function CarModePage() {
-  const { catalog, settings, user, markStoryListened, language } = useApp();
+  const { catalog, settings, user, markStoryListened, language, pushFlash } = useApp();
   const {
     snapshot,
     entries,
@@ -191,7 +191,10 @@ export function CarModePage() {
     [catalog],
   );
   const availableCards = useMemo(
-    () => uniqCardsById([...officialCards, ...communityCards]),
+    () =>
+      uniqCardsById([...officialCards, ...communityCards]).filter(
+        (card) => playableStoryChapters(card.story).length > 0,
+      ),
     [officialCards, communityCards],
   );
   const cardsById = useMemo(
@@ -740,6 +743,10 @@ export function CarModePage() {
   function handleStart() {
     if (selectedCards.length === 0) return;
     const drafts = buildSelectionDrafts(selectedCards);
+    if (drafts.length === 0) {
+      pushFlash('error', 'Those stories have no audio to play in car mode.');
+      return;
+    }
     void startQueueFromDrafts(drafts, 0, {
       autoplay: true,
       seekMs: 0,

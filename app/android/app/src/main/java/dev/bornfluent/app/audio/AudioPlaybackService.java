@@ -421,7 +421,7 @@ public class AudioPlaybackService extends Service {
         }
         cancelGap();
         stopProgressLoop();
-        if (state.moveNext()) {
+        if (state.moveNextGroup()) {
             if (autoPlay) {
                 playingIntent = true;
             }
@@ -446,12 +446,14 @@ public class AudioPlaybackService extends Service {
     }
 
     public AudioQueueState.Snapshot skipPrevious() {
-        if (state.isEmpty() || !state.hasPrevious()) {
+        if (state.isEmpty()) {
             return buildSnapshot();
         }
         cancelGap();
         stopProgressLoop();
-        state.movePrevious();
+        if (!state.movePreviousGroup()) {
+            return seek(0);
+        }
         if (playingIntent) {
             requestAudioFocus();
         }

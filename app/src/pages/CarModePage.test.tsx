@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent } from '@testing-library/react';
 import { renderApp, screen, waitFor, defaultApiMock } from '../test/utils';
 import { testStories } from '../test/fixtures';
 import type { CommunityStory, Story } from '../lib/types';
@@ -388,6 +388,125 @@ describe('CarModePage', () => {
     expect(byId('car-play-button')).toHaveAttribute('aria-label', 'Play car mode');
     expect(byId('car-player')).toHaveAttribute('data-playing', 'false');
     expect(byId('car-player')).toHaveAttribute('data-seek-ms', '1234');
+  });
+
+  it('integrates OS/web media buttons with car mode sentence groups, play and pause', async () => {
+    const handlers: Record<string, (details?: any) => void> = {};
+    const fakeMediaSession = {
+      metadata: null as unknown,
+      playbackState: 'none',
+      setActionHandler: (name: string, handler: (details?: any) => void) => {
+        handlers[name] = handler;
+      },
+      setPositionState: () => {},
+    };
+    Object.defineProperty(navigator, 'mediaSession', {
+      configurable: true,
+      value: fakeMediaSession,
+    });
+
+    // jsdom's default media stubs leave `paused` true forever, which hides
+    // play/pause snapshot reflections. Track it like a real media element.
+    const proto = HTMLMediaElement.prototype as any;
+    const originalPlay = proto.play;
+    const originalPause = proto.pause;
+    const originalPaused = Object.getOwnPropertyDescriptor(proto, 'paused');
+    proto.play = function (this: any) {
+      this.__bfPaused = false;
+      return Promise.resolve();
+    };
+    proto.pause = function (this: any) {
+      this.__bfPaused = true;
+    };
+    Object.defineProperty(proto, 'paused', {
+      configurable: true,
+      get(this: any) {
+        return this.__bfPaused !== false;
+      },
+    });
+
+    try {
+      await renderApp({ route: '/car-mode', signedIn: false });
+      fireEvent.click(byId('car-story-option-1'));
+      fireEvent.click(byId('car-continue-button'));
+      // English mode creates multiple clips per sentence (zh, en, zh replay),
+      // so media next/previous must skip whole sentence groups.
+      fireEvent.click(byId('car-english-mode-toggle'));
+      fireEvent.click(byId('car-start-button'));
+
+      await waitFor(() => expect(byId('car-player')).toBeInTheDocument());
+      expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 1/2');
+      expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。');
+
+      expect(typeof handlers.nexttrack).toBe('function');
+      expect(typeof handlers.previoustrack).toBe('function');
+      expect(typeof handlers.play).toBe('function');
+      expect(typeof handlers.pause).toBe('function');
+
+      await act(async () => {
+        handlers.nexttrack?.();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(byId('car-current-zh-text')).toHaveTextContent('我喜欢学习。'),
+      );
+      expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 2/2');
+
+      await act(async () => {
+        handlers.previoustrack?.();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。'),
+      );
+      expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 1/2');
+
+      expect(byId('car-play-button')).toHaveAttribute('aria-label', 'Pause car mode');
+      await act(async () => {
+        handlers.pause?.();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(byId('car-play-button')).toHaveAttribute('aria-label', 'Play car mode'),
+      );
+      expect(byId('car-player')).toHaveAttribute('data-playing', 'false');
+
+      await act(async () => {
+        handlers.play?.();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(byId('car-play-button')).toHaveAttribute('aria-label', 'Pause car mode'),
+      );
+    } finally {
+      delete (navigator as any).mediaSession;
+      proto.play = originalPlay;
+      proto.pause = originalPause;
+      if (originalPaused) {
+        Object.defineProperty(proto, 'paused', originalPaused);
+      } else {
+        delete proto.paused;
+      }
+    }
+  });
+
+  it('hides stories without playable audio and goes straight from options into playback', async () => {
+    await renderApp({ route: '/ru/car-mode', signedIn: false, language: 'ru' });
+
+    await waitFor(() => expect(byId('car-story-option-2')).toBeInTheDocument());
+    // Story 1 is a text-only Russian fixture with no audio keys; it used to
+    // start an empty queue that bounced the user back to the select step.
+    expect(document.getElementById('car-story-option-1')).toBeNull();
+
+    fireEvent.click(byId('car-story-option-2'));
+    fireEvent.click(byId('car-continue-button'));
+    expect(byId('car-mode-title')).toHaveTextContent('Set up playback');
+    fireEvent.click(byId('car-start-button'));
+
+    await waitFor(() => expect(byId('car-player')).toBeInTheDocument());
+    expect(byId('car-mode-page')).toHaveAttribute('data-step', 'play');
+    expect(byId('car-mode-title')).toHaveTextContent('Now playing');
+    expect(byId('car-player')).toHaveAttribute('data-story-id', '2');
   });
 
   it('ignores a finished URL state and starts at the car mode selection step', async () => {

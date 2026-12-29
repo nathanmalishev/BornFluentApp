@@ -70,6 +70,35 @@ checkEqual(AudioQueuePlanner.previousIndex(before: 2, count: 3), 1, "previous fr
 check(AudioQueuePlanner.previousIndex(before: 0, count: 0) == nil, "no previous in empty queue")
 
 // ---------------------------------------------------------------------------
+// Car Mode group navigation (lock-screen / headset next & previous)
+// ---------------------------------------------------------------------------
+let groupedJSON = """
+[
+  {"id":"s1-zh","url":"file:///s1-zh.mp3","groupKey":"s1"},
+  {"id":"s1-en","url":"file:///s1-en.mp3","groupKey":"s1"},
+  {"id":"s1-replay","url":"file:///s1-replay.mp3","groupKey":"s1"},
+  {"id":"s2-zh","url":"file:///s2-zh.mp3","groupKey":"s2"},
+  {"id":"s2-en","url":"file:///s2-en.mp3","groupKey":"s2"}
+]
+"""
+let grouped = AudioQueuePlanner.parseEntries(json: groupedJSON)
+checkEqual(grouped[0].groupKey, "s1", "parses groupKey")
+checkEqual(AudioQueuePlanner.nextGroupStartIndex(after: 0, entries: grouped), 3, "next from first clip jumps to next sentence")
+checkEqual(AudioQueuePlanner.nextGroupStartIndex(after: 1, entries: grouped), 3, "next from English clip jumps to next sentence")
+checkEqual(AudioQueuePlanner.nextGroupStartIndex(after: 2, entries: grouped), 3, "next from replay jumps to next sentence")
+check(AudioQueuePlanner.nextGroupStartIndex(after: 3, entries: grouped) == nil, "next skips rest of final group -> nil")
+checkEqual(AudioQueuePlanner.previousGroupStartIndex(before: 4, entries: grouped), 0, "previous from mid-group jumps to previous sentence start")
+checkEqual(AudioQueuePlanner.previousGroupStartIndex(before: 3, entries: grouped), 0, "previous from sentence start jumps to previous sentence start")
+check(AudioQueuePlanner.previousGroupStartIndex(before: 0, entries: grouped) == nil, "no previous before first group")
+check(AudioQueuePlanner.previousGroupStartIndex(before: 2, entries: grouped) == nil, "no previous inside first group")
+
+// Without group keys entries advance one by one (reader chapter queue).
+checkEqual(AudioQueuePlanner.nextGroupStartIndex(after: 0, entries: entries), 1, "ungrouped next falls back to adjacent entry")
+checkEqual(AudioQueuePlanner.previousGroupStartIndex(before: 1, entries: entries), 0, "ungrouped previous falls back to adjacent entry")
+check(AudioQueuePlanner.nextGroupStartIndex(after: 1, entries: entries) == nil, "ungrouped next at end -> nil")
+check(AudioQueuePlanner.previousGroupStartIndex(before: 0, entries: entries) == nil, "ungrouped previous at start -> nil")
+
+// ---------------------------------------------------------------------------
 // Segment bounds / duration / positions
 // ---------------------------------------------------------------------------
 let segEntry = AudioQueueEntry(url: "file:///a.mp3", startMs: 2000, endMs: 6500)

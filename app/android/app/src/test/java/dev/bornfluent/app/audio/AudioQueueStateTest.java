@@ -74,6 +74,64 @@ public class AudioQueueStateTest {
         assertFalse(state.isEnded());
     }
 
+    private static AudioQueueState.Entry groupedEntry(String id, String groupKey) {
+        return new AudioQueueState.Entry(
+            id, "https://example.test/" + id + ".mp3", 0, 1000, 0, id, "Artist", "Album", "", groupKey
+        );
+    }
+
+    @Test
+    public void nextAndPreviousGroupsSkipClipsOfSameSentence() {
+        List<AudioQueueState.Entry> grouped = new ArrayList<>(
+            Arrays.asList(
+                groupedEntry("s1-zh", "s1"),
+                groupedEntry("s1-en", "s1"),
+                groupedEntry("s1-replay", "s1"),
+                groupedEntry("s2-zh", "s2"),
+                groupedEntry("s2-en", "s2")
+            )
+        );
+        AudioQueueState state = new AudioQueueState();
+        state.setQueue(grouped, 0, 1.0);
+
+        assertEquals(3, state.nextGroupStart(0));
+        assertEquals(3, state.nextGroupStart(1));
+        assertEquals(3, state.nextGroupStart(2));
+        assertEquals(-1, state.nextGroupStart(3));
+        assertEquals(0, state.previousGroupStart(4));
+        assertEquals(0, state.previousGroupStart(3));
+        assertEquals(-1, state.previousGroupStart(0));
+        assertEquals(-1, state.previousGroupStart(2));
+
+        assertTrue(state.moveNextGroup());
+        assertEquals(3, state.getIndex());
+        assertEquals("s2-zh", state.getCurrentEntry().id);
+        // No next group after the last group starts.
+        assertTrue(state.moveNext()); // still supports sequential entry moves
+        assertEquals(4, state.getIndex());
+
+        assertTrue(state.movePreviousGroup());
+        assertEquals(0, state.getIndex());
+        assertEquals("s1-zh", state.getCurrentEntry().id);
+        assertFalse(state.movePreviousGroup());
+    }
+
+    @Test
+    public void nextAndPreviousGroupsFallBackToAdjacentUngroupedEntries() {
+        AudioQueueState state = new AudioQueueState();
+        state.setQueue(threeEntries(), 0, 1.0);
+        assertTrue(state.moveNextGroup());
+        assertEquals(1, state.getIndex());
+        assertTrue(state.moveNextGroup());
+        assertEquals(2, state.getIndex());
+        assertFalse(state.moveNextGroup());
+        assertTrue(state.movePreviousGroup());
+        assertEquals(1, state.getIndex());
+        assertTrue(state.movePreviousGroup());
+        assertEquals(0, state.getIndex());
+        assertFalse(state.movePreviousGroup());
+    }
+
     @Test
     public void previousFromSecondReturnsToFirst() {
         AudioQueueState state = new AudioQueueState();

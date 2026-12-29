@@ -61,6 +61,12 @@ export interface CarQueueDraft {
   startMs?: number;
   endMs?: number;
   gapAfterMs?: number;
+  /**
+   * Navigation group shared by all clips of one sentence (Chinese, English,
+   * replays). Native/OS next-previous media buttons skip to the start of the
+   * adjacent group instead of stepping through individual clips.
+   */
+  groupKey?: string;
   meta: CarQueueMeta;
 }
 
@@ -219,6 +225,8 @@ function buildSentenceDrafts(params: {
     sentenceCount,
   };
 
+  const groupKey = `${story.id}:${storyIndex}:${storyPlay}:${chapter.id}:${sentence.id}`;
+
   let zh: CarQueueDraft | null = null;
   if (zhMediaKey) {
     zh = {
@@ -226,6 +234,7 @@ function buildSentenceDrafts(params: {
       mediaKey: zhMediaKey,
       startMs,
       endMs,
+      groupKey,
       meta: {
         ...baseMeta,
         mediaKey: zhMediaKey,
@@ -241,6 +250,7 @@ function buildSentenceDrafts(params: {
     en = {
       id: `${story.id}:${storyIndex}:${storyPlay}:${chapter.id}:${sentence.id}:en:0`,
       mediaKey: enKey,
+      groupKey,
       meta: {
         ...baseMeta,
         mediaKey: enKey,
@@ -373,6 +383,7 @@ export async function resolveCarQueue(drafts: CarQueueDraft[]): Promise<QueueEnt
         id: draft.id,
         url: media.webUrl,
         nativeUrl: media.nativeUrl,
+        groupKey: draft.groupKey,
         meta: draft.meta,
       };
       if (typeof draft.startMs === 'number') entry.startMs = draft.startMs;

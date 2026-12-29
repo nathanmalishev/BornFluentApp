@@ -55,7 +55,7 @@ export function StoryCard({
   return (
     <article
       id={`${prefix}-${id}`}
-      className="group overflow-hidden rounded-2xl border border-base-300/60 bg-base-200/40 shadow-sm transition-shadow duration-300 hover:shadow-md"
+      className="group relative cursor-pointer overflow-hidden rounded-2xl border border-base-300/60 bg-base-200/40 shadow-sm transition-shadow duration-300 hover:shadow-md"
     >
       <div className="flex gap-3 p-3">
         <Link
@@ -103,7 +103,7 @@ export function StoryCard({
               state={{ story }}
               onClick={go}
               id={`${prefix}-link-${id}`}
-              className="outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              className="outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-primary/60 focus-visible:after:rounded-2xl"
             >
               {titleEn || titleZh}
             </Link>
@@ -145,7 +145,7 @@ export function StoryCard({
             }}
             aria-label={`Report story ${titleEn || titleZh || id}`}
             title="Report story"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:text-error"
+            className="relative z-10 inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:text-error"
           >
             <Icon name="hero-flag" className="size-4" />
           </button>
@@ -161,7 +161,7 @@ export function StoryCard({
             }}
             aria-label={`Block author ${author}`}
             title="Block author"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:text-error"
+            className="relative z-10 inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:text-error"
           >
             <Icon name="hero-no-symbol" className="size-4" />
           </button>
@@ -173,7 +173,7 @@ export function StoryCard({
           aria-pressed={entry.upvoted === true ? 'true' : 'false'}
           aria-label="Upvote story"
           className={[
-            'inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95',
+            'relative z-10 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-95',
             entry.upvoted
               ? 'border-primary/40 bg-primary/15 text-primary'
               : 'border-base-300/70 bg-base-100/50 text-base-content/65 hover:border-primary/35 hover:text-primary',

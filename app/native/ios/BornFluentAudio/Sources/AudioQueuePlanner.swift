@@ -13,6 +13,8 @@ public struct AudioQueueEntry: Equatable {
     public let artist: String
     public let album: String
     public let artworkUrl: String
+    /// Navigation group shared by clips of one Car Mode sentence (zh/en/replay).
+    public let groupKey: String
 
     public init(
         id: String = "",
@@ -23,7 +25,8 @@ public struct AudioQueueEntry: Equatable {
         title: String = "",
         artist: String = "",
         album: String = "",
-        artworkUrl: String = ""
+        artworkUrl: String = "",
+        groupKey: String = ""
     ) {
         self.id = id
         self.url = url
@@ -34,6 +37,7 @@ public struct AudioQueueEntry: Equatable {
         self.artist = artist
         self.album = album
         self.artworkUrl = artworkUrl
+        self.groupKey = groupKey
     }
 }
 
@@ -122,6 +126,7 @@ public enum AudioQueuePlanner {
         let artist = stringValue(dict["artist"])
         let album = stringValue(dict["album"])
         let artworkUrl = stringValue(dict["artworkUrl"])
+        let groupKey = stringValue(dict["groupKey"])
         return AudioQueueEntry(
             id: id,
             url: url,
@@ -131,7 +136,8 @@ public enum AudioQueuePlanner {
             title: title,
             artist: artist,
             album: album,
-            artworkUrl: artworkUrl
+            artworkUrl: artworkUrl,
+            groupKey: groupKey
         )
     }
 
@@ -170,6 +176,43 @@ public enum AudioQueuePlanner {
     public static func previousIndex(before index: Int, count: Int) -> Int? {
         guard count > 0, index > 0, index <= count else { return nil }
         return index - 1
+    }
+
+    /// Entry to play for a user-initiated "next" (lock-screen / headset /
+    /// notification). Skips the rest of the current navigation group so Car
+    /// Mode advances one sentence at a time instead of one clip (English,
+    /// replay, repeat) at a time. Falls back to the adjacent entry when
+    /// entries have no group key (e.g. the chapter queue used by the reader).
+    public static func nextGroupStartIndex(after index: Int, entries: [AudioQueueEntry]) -> Int? {
+        guard index >= 0, index < entries.count, index + 1 < entries.count else { return nil }
+        let currentGroup = entries[index].groupKey
+        if currentGroup.isEmpty { return index + 1 }
+        var next = index + 1
+        while next < entries.count && entries[next].groupKey == currentGroup {
+            next += 1
+        }
+        return next < entries.count ? next : nil
+    }
+
+    /// Entry to play for a user-initiated "previous". Goes to the first clip of
+    /// the previous navigation group (or adjacent entry without groups).
+    public static func previousGroupStartIndex(before index: Int, entries: [AudioQueueEntry]) -> Int? {
+        guard index > 0, index < entries.count else { return nil }
+        let currentGroup = entries[index].groupKey
+        if currentGroup.isEmpty { return index - 1 }
+        var start = index
+        while start > 0 && entries[start - 1].groupKey == currentGroup {
+            start -= 1
+        }
+        if start == 0 { return nil }
+        var previous = start - 1
+        let previousGroup = entries[previous].groupKey
+        if !previousGroup.isEmpty {
+            while previous > 0 && entries[previous - 1].groupKey == previousGroup {
+                previous -= 1
+            }
+        }
+        return previous
     }
 
     // MARK: - Timing / segment bounds

@@ -24,6 +24,8 @@ public class AudioQueueState {
         public final String artist;
         public final String album;
         public final String artworkUrl;
+        /** Navigation group shared by clips of one Car Mode sentence (zh/en/replay). */
+        public final String groupKey;
 
         public Entry(
             String id,
@@ -36,6 +38,21 @@ public class AudioQueueState {
             String album,
             String artworkUrl
         ) {
+            this(id, url, startMs, endMs, gapAfterMs, title, artist, album, artworkUrl, "");
+        }
+
+        public Entry(
+            String id,
+            String url,
+            long startMs,
+            long endMs,
+            long gapAfterMs,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl,
+            String groupKey
+        ) {
             this.id = id == null ? "" : id;
             this.url = url == null ? "" : url;
             this.startMs = startMs;
@@ -45,6 +62,7 @@ public class AudioQueueState {
             this.artist = artist == null || artist.isEmpty() ? "BornFluent" : artist;
             this.album = album == null || album.isEmpty() ? "BornFluent" : album;
             this.artworkUrl = artworkUrl == null ? "" : artworkUrl;
+            this.groupKey = groupKey == null ? "" : groupKey;
         }
     }
 
@@ -134,6 +152,62 @@ public class AudioQueueState {
     public boolean movePrevious() {
         if (!hasPrevious()) return false;
         index--;
+        ended = false;
+        return true;
+    }
+
+    /**
+     * Index of the first entry in the navigation group after `from` (or the
+     * adjacent entry when group keys are absent). Returns -1 when at the end.
+     */
+    public int nextGroupStart(int from) {
+        if (from < 0 || from + 1 >= entries.size()) return -1;
+        String currentGroup = entries.get(from).groupKey;
+        if (currentGroup == null || currentGroup.isEmpty()) return from + 1;
+        int next = from + 1;
+        while (next < entries.size() && currentGroup.equals(entries.get(next).groupKey)) {
+            next++;
+        }
+        return next < entries.size() ? next : -1;
+    }
+
+    /**
+     * Index of the first entry in the navigation group before `from` (or the
+     * adjacent entry when group keys are absent). Returns -1 before the start.
+     */
+    public int previousGroupStart(int from) {
+        if (from <= 0 || from >= entries.size()) return -1;
+        String currentGroup = entries.get(from).groupKey;
+        if (currentGroup == null || currentGroup.isEmpty()) return from - 1;
+        int start = from;
+        while (start > 0 && currentGroup.equals(entries.get(start - 1).groupKey)) {
+            start--;
+        }
+        if (start == 0) return -1;
+        int previous = start - 1;
+        String previousGroup = entries.get(previous).groupKey;
+        if (previousGroup != null && !previousGroup.isEmpty()) {
+            while (previous > 0 && previousGroup.equals(entries.get(previous - 1).groupKey)) {
+                previous--;
+            }
+        }
+        return previous;
+    }
+
+    /** Jump to the start of the next navigation group. */
+    public boolean moveNextGroup() {
+        int next = nextGroupStart(index);
+        if (next < 0) return false;
+        index = next;
+        ended = false;
+        return true;
+    }
+
+    /** Jump to the start of the previous navigation group. */
+    public boolean movePreviousGroup() {
+        int previous = previousGroupStart(index);
+        if (previous < 0) return false;
+        index = previous;
         ended = false;
         return true;
     }
