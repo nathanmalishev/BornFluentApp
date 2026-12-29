@@ -472,14 +472,15 @@ export function normalizeNumberSeed(seed: unknown): number {
 }
 
 function sampleRange(min: number, max: number, count: number, salt: number): number[] {
-  const values: number[] = [];
-  for (let value = min; value <= max; value += 1) values.push(value);
-  values.sort((a, b) => {
-    const ha = phash2([salt, a]);
-    const hb = phash2([salt, b]);
-    return ha !== hb ? ha - hb : a - b;
-  });
-  return values.slice(0, count).sort((a, b) => a - b);
+  const keyed: Array<[number, number]> = [];
+  for (let value = min; value <= max; value += 1) {
+    keyed.push([phash2([salt, value]), value]);
+  }
+  keyed.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+  return keyed
+    .slice(0, count)
+    .map(([, value]) => value)
+    .sort((a, b) => a - b);
 }
 
 export function numberCatalog(level: unknown): number[] {

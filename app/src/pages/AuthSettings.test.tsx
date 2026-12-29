@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderApp, defaultApiMock } from '../test/utils';
 import { testDictionary } from '../test/fixtures';
+import { kvGet } from '../lib/db';
 
 function futureWordProgress(entries: Array<{ simplified: string; status: string; dueAt?: string | null }>) {
   const out: Record<string, any> = {};
@@ -251,6 +252,75 @@ describe('AccountPage', () => {
     });
     expect(localStorage.getItem('bf:token')).toBeNull();
   });
+
+  it('deletes the account after typing DELETE, clears local state, and signs out', async () => {
+    const base = defaultApiMock({ signedIn: true });
+    let deleteCalled = false;
+    const api = (req: Parameters<typeof base>[0]) => {
+      if (req.path === '/api/v1/me' && req.method === 'DELETE') {
+        deleteCalled = true;
+        return { __status: 204, body: undefined };
+      }
+      return base(req);
+    };
+    await renderApp({
+      route: '/account',
+      signedIn: true,
+      api,
+      state: {
+        wordProgress: futureWordProgress([
+          { simplified: '谢谢', status: 'known' },
+        ]),
+      },
+    });
+    fireEvent.click(document.getElementById('account-delete-open')!);
+    const input = document.getElementById('account-delete-confirm-input') as HTMLInputElement;
+    const confirm = document.getElementById('account-delete-confirm') as HTMLButtonElement;
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'delete' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'DELETE' } });
+    expect(confirm).not.toBeDisabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(deleteCalled).toBe(true));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+    });
+    expect(localStorage.getItem('bf:token')).toBeNull();
+    const saved: any = await kvGet('app-state-v1');
+    expect(saved.user).toBeNull();
+    expect(saved.sessionToken).toBeNull();
+    expect(saved.wordProgress).toEqual({});
+    expect(screen.getByText('Your account and data have been deleted.')).toBeInTheDocument();
+  });
+
+  it('shows an error and keeps the session if account deletion fails', async () => {
+    const base = defaultApiMock({ signedIn: true });
+    const api = (req: Parameters<typeof base>[0]) => {
+      if (req.path === '/api/v1/me' && req.method === 'DELETE') {
+        return { __status: 500, body: { error: { code: 'error', message: 'Delete failed' } } };
+      }
+      return base(req);
+    };
+    await renderApp({ route: '/account', signedIn: true, api });
+    fireEvent.click(document.getElementById('account-delete-open')!);
+    fireEvent.change(document.getElementById('account-delete-confirm-input')!, {
+      target: { value: 'DELETE' },
+    });
+    fireEvent.click(document.getElementById('account-delete-confirm')!);
+    await waitFor(() => expect(document.getElementById('account-delete-error')).toHaveTextContent('Delete failed'));
+    expect(screen.getByRole('heading', { name: 'Account', level: 1 })).toBeInTheDocument();
+  });
+
+  it('offers support and data-deletion links from the account page', async () => {
+    await renderApp({ route: '/account', signedIn: true });
+    expect(document.getElementById('account-support-link')).toHaveAttribute('href', '/support');
+    expect(document.getElementById('account-support-email')).toHaveAttribute(
+      'href',
+      'mailto:support@bornfluent.app',
+    );
+  });
 });
 
 describe('Legal pages', () => {
@@ -264,5 +334,33 @@ describe('Legal pages', () => {
     await renderApp({ route: '/terms', signedIn: false });
     expect(screen.getByRole('heading', { name: 'Terms of Use' })).toBeInTheDocument();
     expect(screen.getByText('Custom and community-generated stories')).toBeInTheDocument();
+    expect(document.body.textContent).toContain('Community guidelines and moderation');
+    expect(document.body.textContent).toContain('support@bornfluent.app');
+  });
+
+  it('renders support and public data-deletion pages', async () => {
+    await renderApp({ route: '/support', signedIn: false });
+    expect(screen.getByRole('heading', { name: 'Support' })).toBeInTheDocument();
+    expect(document.getElementById('support-email-link')).toHaveAttribute(
+      'href',
+      'mailto:support@bornfluent.app',
+    );
+    expect(document.body.textContent).toContain('Report community content');
+
+    await renderApp({ route: '/data-deletion', signedIn: false });
+    expect(screen.getByRole('heading', { name: 'Delete your account and data' })).toBeInTheDocument();
+    expect(document.body.textContent).toContain('Delete in the app');
+    expect(document.body.textContent).toContain('Delete by email');
+    expect(document.getElementById('data-deletion-email')).toHaveAttribute(
+      'href',
+      expect.stringContaining('mailto:support@bornfluent.app'),
+    );
+  });
+
+  it('mentions account deletion and contact in the privacy policy', async () => {
+    await renderApp({ route: '/privacy', signedIn: false });
+    expect(document.body.textContent).toContain('Account → Delete account');
+    expect(document.body.textContent).toContain('Community content and moderation');
+    expect(document.body.textContent).toContain('support@bornfluent.app');
   });
 });

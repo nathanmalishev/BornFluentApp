@@ -47,13 +47,21 @@ export function AppShell({
               id="site-footer"
               className="mt-10 flex flex-col items-center gap-1 border-t border-base-300/60 py-4 text-center text-xs text-base-content/45"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                 <Link to="/privacy" className="transition-colors hover:text-base-content">
                   Privacy
                 </Link>
                 <span aria-hidden="true">·</span>
                 <Link to="/terms" className="transition-colors hover:text-base-content">
                   Terms
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link to="/support" className="transition-colors hover:text-base-content">
+                  Support
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link to="/data-deletion" className="transition-colors hover:text-base-content">
+                  Data deletion
                 </Link>
               </div>
               <p>BornFluent · Mandarin graded reader</p>

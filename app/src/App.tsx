@@ -61,7 +61,7 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/custom') return 'customNew';
   if (pathname.startsWith('/custom/new/')) return 'customDetails';
   if (pathname === '/custom/stories') return 'customStories';
-  if (pathname === '/privacy' || pathname === '/terms') return 'legal';
+  if (['/privacy', '/terms', '/support', '/data-deletion'].includes(pathname)) return 'legal';
   return null;
 }
 
@@ -337,6 +337,8 @@ export function AppRoutes() {
         <Route path="/community" element={<CommunityPage />} />
         <Route path="/privacy" element={<LegalPage kind="privacy" />} />
         <Route path="/terms" element={<LegalPage kind="terms" />} />
+        <Route path="/support" element={<LegalPage kind="support" />} />
+        <Route path="/data-deletion" element={<LegalPage kind="data-deletion" />} />
         <Route path="/users/log-in" element={<LoginPage />} />
         <Route path="/users/register" element={<RegisterPage />} />
         <Route

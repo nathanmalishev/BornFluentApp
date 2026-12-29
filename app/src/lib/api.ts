@@ -207,6 +207,12 @@ export const api = {
   me() {
     return request<{ user: ApiUser; settings: Record<string, unknown> | null }>('/api/v1/me');
   },
+  deleteAccount() {
+    return request<void>('/api/v1/me', {
+      method: 'DELETE',
+      body: { confirm: 'DELETE' },
+    });
+  },
 
   // Catalog (bundled snapshot is primary; these allow refresh)
   catalog() {
@@ -252,6 +258,27 @@ export const api = {
     return request<{ upvoted: boolean; upvotes_count: number }>(
       `/api/v1/community/stories/${storyId}/upvote`,
       { method: 'POST' },
+    );
+  },
+  reportStory(storyId: number, reason: string, details?: string) {
+    return request<{ reported: boolean }>(
+      `/api/v1/community/stories/${storyId}/report`,
+      {
+        method: 'POST',
+        body: { reason, details: details || null },
+      },
+    );
+  },
+  blockAuthor(username: string) {
+    return request<{ blocked: boolean; username: string }>(
+      `/api/v1/community/users/${encodeURIComponent(username)}/block`,
+      { method: 'POST' },
+    );
+  },
+  unblockAuthor(username: string) {
+    return request<{ blocked: boolean; username: string }>(
+      `/api/v1/community/users/${encodeURIComponent(username)}/block`,
+      { method: 'DELETE' },
     );
   },
 

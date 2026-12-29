@@ -84,6 +84,35 @@ describe('external/community story navigation', () => {
     expect(screen.queryByText('Story not found.')).toBeNull();
   });
 
+  it('lets a signed-in reader report a community story from the reader', async () => {
+    const base = makeApi(true);
+    const reports: any[] = [];
+    const api = (req: Parameters<typeof base>[0]) => {
+      if (req.path === '/api/v1/community/stories/9001/report' && req.method === 'POST') {
+        reports.push(req.body);
+        return { __status: 201, body: { reported: true } };
+      }
+      return base(req);
+    };
+    await renderApp({ route: '/stories/9001', signedIn: true, api });
+    await waitFor(() => expect(document.getElementById('reader-page')).toBeInTheDocument());
+    fireEvent.click(document.getElementById('reader-report-button')!);
+    expect(document.getElementById('reader-report-panel')).toBeInTheDocument();
+    fireEvent.change(document.getElementById('reader-report-reason')!, {
+      target: { value: 'spam' },
+    });
+    fireEvent.change(document.getElementById('reader-report-details')!, {
+      target: { value: 'Duplicate spam story' },
+    });
+    fireEvent.click(document.getElementById('reader-report-submit')!);
+    await waitFor(() =>
+      expect(screen.getByText('Thanks — this story has been reported.')).toBeInTheDocument(),
+    );
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ reason: 'spam', details: 'Duplicate spam story' });
+    expect(document.getElementById('reader-report-panel')).not.toBeInTheDocument();
+  });
+
   it('redirects with "Story not found" when an unknown external id is not returned by the API', async () => {
     const { container } = await renderApp({ route: '/stories/777777', signedIn: true, api: makeApi(false) });
     await waitFor(() => expect(screen.getByText('Story not found.')).toBeInTheDocument());

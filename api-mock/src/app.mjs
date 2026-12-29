@@ -464,14 +464,26 @@ export function createMockApi(options = {}) {
     return parseIntStrict(raw);
   }
 
+  function blockedAuthorsFor(viewerId) {
+    if (viewerId == null) return new Set();
+    const list = store.data.blocks[String(viewerId)];
+    return new Set(Array.isArray(list) ? list : []);
+  }
+
+  function visibleCommunityEntries(viewerId) {
+    const blocked = blockedAuthorsFor(viewerId);
+    if (blocked.size === 0) return content.communityEntries;
+    return content.communityEntries.filter((entry) => !blocked.has(entry.author_username));
+  }
+
   function listCommunityStories(level, viewerId) {
-    return filterByLevel(content.communityEntries, level).map((entry) =>
+    return filterByLevel(visibleCommunityEntries(viewerId), level).map((entry) =>
       serializeCommunityEntry(entry, viewerId),
     );
   }
 
   function listLikedCommunityStories(viewerId, level) {
-    const liked = content.communityEntries.filter((entry) => {
+    const liked = visibleCommunityEntries(viewerId).filter((entry) => {
       const voters = store.data.votes[String(entry.storyId)] || {};
       return Object.prototype.hasOwnProperty.call(voters, String(viewerId));
     });
@@ -843,6 +855,23 @@ export function createMockApi(options = {}) {
       return;
     }
 
+    if (method === 'DELETE' && pathname === '/api/v1/me') {
+      const auth = requireAuth(req, res);
+      if (!auth) return;
+      const body = await readJson(req, res);
+      if (!body) return;
+      if (body.confirm !== 'DELETE') {
+        sendValidationError(req, res, {
+          confirm: ['type DELETE to confirm account deletion'],
+        });
+        return;
+      }
+      store.deleteUser(auth.user.id);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
     // --- Catalog & media manifest ---
     if ((method === 'GET' || method === 'HEAD') && pathname === '/api/v1/catalog') {
       handleCatalog(req, res, content.catalogBody, content.catalogEtag);
@@ -1023,6 +1052,76 @@ export function createMockApi(options = {}) {
       sendJson(req, res, 200, { levels });
       return;
     }
+    const reportMatch = /^\/api\/v1\/community\/stories\/(\d+)\/report$/.exec(pathname);
+    if (method === 'POST' && reportMatch) {
+      const auth = requireAuth(req, res);
+      if (!auth) return;
+      const storyId = parseInt(reportMatch[1], 10);
+      const entry = communityEntryForId(storyId);
+      if (!entry) {
+        sendError(req, res, 404, 'story_not_found', 'Community story not found.');
+        return;
+      }
+      const body = await readJson(req, res);
+      if (!body) return;
+      const fields = {};
+      const reason = trimToNull(body.reason);
+      const allowedReasons = ['spam', 'offensive', 'inaccurate', 'harmful', 'other'];
+      if (!reason || !allowedReasons.includes(reason)) {
+        fields.reason = ['is invalid'];
+      }
+      const details = trimToNull(body.details);
+      if (details != null && details.length > 1000) {
+        fields.details = ['should be at most 1000 character(s)'];
+      }
+      if (Object.keys(fields).length > 0) {
+        sendValidationError(req, res, fields);
+        return;
+      }
+      const report = {
+        id: store.nextReportId(),
+        storyId,
+        reporterId: auth.user.id,
+        reason,
+        details,
+        createdAt: nowIso(),
+      };
+      store.data.reports.push(report);
+      store.save();
+      sendJson(req, res, 201, { reported: true });
+      return;
+    }
+
+    const blockMatch = /^\/api\/v1\/community\/users\/([^/]+)\/block$/.exec(pathname);
+    if ((method === 'POST' || method === 'DELETE') && blockMatch) {
+      const auth = requireAuth(req, res);
+      if (!auth) return;
+      let username;
+      try {
+        username = decodeURIComponent(blockMatch[1]).trim();
+      } catch {
+        username = '';
+      }
+      if (!username || username.length > 30) {
+        sendValidationError(req, res, { username: ['is invalid'] });
+        return;
+      }
+      const key = String(auth.user.id);
+      const current = Array.isArray(store.data.blocks[key]) ? store.data.blocks[key] : [];
+      if (method === 'POST') {
+        if (!current.includes(username)) current.push(username);
+        store.data.blocks[key] = current;
+        store.save();
+        sendJson(req, res, 200, { blocked: true, username });
+        return;
+      }
+      store.data.blocks[key] = current.filter((name) => name !== username);
+      if (store.data.blocks[key].length === 0) delete store.data.blocks[key];
+      store.save();
+      sendJson(req, res, 200, { blocked: false, username });
+      return;
+    }
+
     const upvoteMatch = /^\/api\/v1\/community\/stories\/(\d+)\/upvote$/.exec(pathname);
     if (method === 'POST' && upvoteMatch) {
       const auth = requireAuth(req, res);

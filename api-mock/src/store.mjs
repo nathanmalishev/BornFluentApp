@@ -66,7 +66,9 @@ function emptyStore() {
     customRequests: [],
     listeningMisses: {},
     sync: {},
-    counters: { nextUserId: 1, nextRequestId: 1 },
+    reports: [],
+    blocks: {},
+    counters: { nextUserId: 1, nextRequestId: 1, nextReportId: 1 },
   };
 }
 
@@ -86,16 +88,21 @@ function normalizeStore(raw) {
         ? raw.listeningMisses
         : {},
     sync: raw.sync && typeof raw.sync === 'object' && !Array.isArray(raw.sync) ? raw.sync : {},
+    reports: Array.isArray(raw.reports) ? raw.reports : [],
+    blocks: raw.blocks && typeof raw.blocks === 'object' && !Array.isArray(raw.blocks) ? raw.blocks : {},
     counters: {
       nextUserId: Number.isInteger(raw.counters?.nextUserId) ? raw.counters.nextUserId : 1,
       nextRequestId: Number.isInteger(raw.counters?.nextRequestId) ? raw.counters.nextRequestId : 1,
+      nextReportId: Number.isInteger(raw.counters?.nextReportId) ? raw.counters.nextReportId : 1,
     },
   };
 
   const maxUserId = normalized.users.reduce((max, user) => Math.max(max, Number(user.id) || 0), 0);
   const maxRequestId = normalized.customRequests.reduce((max, req) => Math.max(max, Number(req.id) || 0), 0);
+  const maxReportId = normalized.reports.reduce((max, report) => Math.max(max, Number(report.id) || 0), 0);
   if (normalized.counters.nextUserId <= maxUserId) normalized.counters.nextUserId = maxUserId + 1;
   if (normalized.counters.nextRequestId <= maxRequestId) normalized.counters.nextRequestId = maxRequestId + 1;
+  if (normalized.counters.nextReportId <= maxReportId) normalized.counters.nextReportId = maxReportId + 1;
 
   return normalized;
 }
@@ -192,6 +199,12 @@ export function createStore({ persist = true, dataFile } = {}) {
     return id;
   }
 
+  function nextReportId() {
+    const id = data.counters.nextReportId;
+    data.counters.nextReportId += 1;
+    return id;
+  }
+
   function createUser({ username, password }) {
     const { salt, hash } = hashPassword(password);
     const user = {
@@ -250,6 +263,29 @@ export function createStore({ persist = true, dataFile } = {}) {
     const hash = sha256Hex(token);
     if (!data.tokens[hash]) return false;
     delete data.tokens[hash];
+    save();
+    return true;
+  }
+
+  function deleteUser(userId) {
+    const user = getUserById(userId);
+    if (!user) return false;
+    data.users = data.users.filter((item) => item.id !== userId);
+    for (const [hash, record] of Object.entries(data.tokens)) {
+      if (record && record.userId === userId) delete data.tokens[hash];
+    }
+    delete data.settings[String(userId)];
+    delete data.sync[String(userId)];
+    delete data.listeningMisses[String(userId)];
+    delete data.blocks[String(userId)];
+    data.reports = data.reports.filter((report) => report && report.reporterId !== userId);
+    for (const storyKey of Object.keys(data.votes)) {
+      const voters = data.votes[storyKey];
+      if (!voters || typeof voters !== 'object') continue;
+      delete voters[String(userId)];
+      if (Object.keys(voters).length === 0) delete data.votes[storyKey];
+    }
+    data.customRequests = data.customRequests.filter((request) => request.userId !== userId);
     save();
     return true;
   }
@@ -349,10 +385,12 @@ export function createStore({ persist = true, dataFile } = {}) {
     getUserSettings,
     setUserSettings,
     nextRequestId,
+    nextReportId,
     createUser,
     authenticate,
     createToken,
     getUserByToken,
     deleteToken,
+    deleteUser,
   };
 }

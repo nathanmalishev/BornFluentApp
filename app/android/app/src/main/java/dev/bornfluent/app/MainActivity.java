@@ -13,9 +13,10 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BornFluentAudioPlugin.class);
         super.onCreate(savedInstanceState);
-        // The dev/mock API is served over plain HTTP on the emulator host (10.0.2.2)
-        // while Capacitor serves the app from https://localhost; allow fetch to it.
-        if (getBridge() != null) {
+        // Debug-only: the local mock API is served over plain HTTP while Capacitor
+        // serves the app from https://localhost. Release builds stay HTTPS-only.
+        boolean debuggable = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (debuggable && getBridge() != null) {
             WebView webView = getBridge().getWebView();
             if (webView != null) {
                 WebSettings settings = webView.getSettings();

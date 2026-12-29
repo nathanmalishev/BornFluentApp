@@ -35,6 +35,10 @@ export function CommunityPage() {
   const [selectedLevel, setSelectedLevel] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<CommunityStory | null>(null);
+  const [reportReason, setReportReason] = useState('offensive');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
   const pendingUpvotes = useRef<Set<number>>(new Set());
 
   const load = useCallback(async () => {
@@ -152,6 +156,50 @@ export function CommunityPage() {
     }
   }
 
+  function openReport(entry: CommunityStory) {
+    if (!signedIn) {
+      pushFlash('error', 'Sign in to report community stories.');
+      return;
+    }
+    setReportTarget(entry);
+    setReportReason('offensive');
+    setReportDetails('');
+  }
+
+  async function submitReport() {
+    if (!reportTarget || reportBusy) return;
+    setReportBusy(true);
+    try {
+      await api.reportStory(
+        reportTarget.story.id,
+        reportReason,
+        reportDetails.trim() || undefined,
+      );
+      pushFlash('info', 'Thanks — this story has been reported.');
+      setReportTarget(null);
+      setReportDetails('');
+    } catch {
+      pushFlash('error', 'Could not report that story.');
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
+  async function blockAuthor(username: string) {
+    if (!signedIn) {
+      pushFlash('error', 'Sign in to block authors in community stories.');
+      return;
+    }
+    try {
+      await api.blockAuthor(username);
+      setStories((prev) => prev.filter((entry) => entry.author_username !== username));
+      setLiked((prev) => prev.filter((entry) => entry.author_username !== username));
+      pushFlash('info', `Blocked @${username}. Their stories are hidden.`);
+    } catch {
+      pushFlash('error', 'Could not block that author.');
+    }
+  }
+
   return (
     <AppShell activeNav="library">
       <div id="community-page" className="space-y-5 py-1">
@@ -231,6 +279,76 @@ export function CommunityPage() {
           </div>
         )}
 
+        {reportTarget ? (
+          <section
+            id="community-report-panel"
+            role="region"
+            aria-label="Report community story"
+            className="space-y-3 rounded-2xl border border-error/30 bg-error/5 p-4 shadow-sm"
+          >
+            <div>
+              <h2 className="text-sm font-semibold text-error">Report story</h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-base-content/60">
+                Reporting “{reportTarget.story.titleEn || reportTarget.story.titleZh}” by @
+                {reportTarget.author_username || 'learner'}. Reports are reviewed by moderators.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="community-report-reason" className="block text-xs font-medium text-base-content/75">
+                Reason
+              </label>
+              <select
+                id="community-report-reason"
+                value={reportReason}
+                onChange={(event) => setReportReason(event.target.value)}
+                className="w-full select"
+              >
+                <option value="offensive">Offensive or inappropriate</option>
+                <option value="harmful">Harmful or unsafe</option>
+                <option value="spam">Spam</option>
+                <option value="inaccurate">Inaccurate content</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="community-report-details" className="block text-xs font-medium text-base-content/75">
+                Additional details (optional)
+              </label>
+              <textarea
+                id="community-report-details"
+                rows={2}
+                maxLength={1000}
+                value={reportDetails}
+                onChange={(event) => setReportDetails(event.target.value)}
+                className="w-full textarea"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                id="community-report-submit"
+                disabled={reportBusy}
+                onClick={() => void submitReport()}
+                className="inline-flex min-h-11 items-center justify-center rounded-2xl bg-error px-4 py-2 text-xs font-semibold text-error-content disabled:opacity-50"
+              >
+                {reportBusy ? 'Submitting…' : 'Submit report'}
+              </button>
+              <button
+                type="button"
+                id="community-report-cancel"
+                disabled={reportBusy}
+                onClick={() => {
+                  setReportTarget(null);
+                  setReportDetails('');
+                }}
+                className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-base-300 bg-base-100/50 px-4 py-2 text-xs font-semibold text-base-content/75"
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : null}
+
         {loading && (
           <p id="community-loading" className="py-6 text-center text-xs text-base-content/55">
             Loading community stories…
@@ -259,6 +377,8 @@ export function CommunityPage() {
                   prefix="community-liked-story"
                   upvotePrefix="community-liked-upvote"
                   onUpvote={(id) => void handleUpvote(id)}
+                  onReport={openReport}
+                  onBlockAuthor={(username) => void blockAuthor(username)}
                 />
               ))}
             </div>
@@ -294,6 +414,8 @@ export function CommunityPage() {
               prefix="community-story"
               upvotePrefix="community-upvote"
               onUpvote={(id) => void handleUpvote(id)}
+              onReport={openReport}
+              onBlockAuthor={(username) => void blockAuthor(username)}
             />
           ))}
         </div>

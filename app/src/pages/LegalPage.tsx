@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
+import { DATA_DELETION_URL, SUPPORT_EMAIL } from '../lib/support';
 
 const TERMS_VERSION = 'custom-stories-v1';
 
@@ -10,11 +12,23 @@ function effectiveDate(): string {
   }
 }
 
-export function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
+export function LegalPage({
+  kind,
+}: {
+  kind: 'privacy' | 'terms' | 'support' | 'data-deletion';
+}) {
   const date = effectiveDate();
   return (
     <AppShell>
-      {kind === 'privacy' ? <Privacy date={date} /> : <Terms date={date} />}
+      {kind === 'privacy' ? (
+        <Privacy date={date} />
+      ) : kind === 'terms' ? (
+        <Terms date={date} />
+      ) : kind === 'support' ? (
+        <Support />
+      ) : (
+        <DataDeletion />
+      )}
     </AppShell>
   );
 }
@@ -51,6 +65,20 @@ function Privacy({ date }: { date: string }) {
             Pronunciation practice data: attempt metadata, scores, per-syllable feedback, timings,
             and any optional pitch-contour data saved with your account for progress. We do not
             store your practice recordings.
+          </li>
+          <li>
+            Community and custom-story data: prompts and word lists you submit, generated story
+            content published to the community gallery, your username as the author name, and
+            votes/upvotes.
+          </li>
+          <li>
+            Safety and moderation data: reports you submit about community stories (reason, optional
+            details, story id) and the list of authors you block, used to review reports, remove
+            violating content, and hide blocked authors from your view.
+          </li>
+          <li>
+            Support correspondence: if you email support, we receive your email address and message
+            to respond to your request.
           </li>
           <li>
             Local browser storage: your selected theme may be kept in localStorage on your device.
@@ -104,7 +132,19 @@ function Privacy({ date }: { date: string }) {
           Stories, translations, and audio may be produced with AI services and automatically
           validated before publication. AI-generated learning content can contain mistakes; please
           use it as a study aid rather than an authoritative reference. Your account data is not
-          sent to content-generation providers.
+          sent to content-generation providers; custom-story requests send your prompt/word list and
+          generation settings to the AI provider to generate the requested story.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">
+          Community content and moderation
+        </h2>
+        <p>
+          Community stories are visible to other learners with the author username and word list.
+          Signed-in learners can report a story from the community gallery or reader and can block
+          an author to hide that author&apos;s stories from their view. Reports and blocks are used
+          to review content, enforce our Terms, remove violating stories, and restrict abusive
+          accounts. We may remove content or accounts that violate our Terms.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">
@@ -122,10 +162,34 @@ function Privacy({ date }: { date: string }) {
 
         <h2 className="text-base font-semibold text-base-content">Retention and deletion</h2>
         <p>
-          Account and learning data are kept while your account exists. Deleting your account also
-          deletes your practice attempts and per-syllable practice results (database cascade);
-          practice audio is never stored by us. To request deletion of your account or data, contact
-          the site operator.
+          Account and learning data are kept while your account exists. You can delete your account
+          in the app from <strong>Account → Delete account</strong> (type DELETE to confirm).
+          Deleting your account removes your username/password hash and sessions, settings,
+          vocabulary and story progress, categories, listening misses, practice attempts/results,
+          votes, custom story requests/generated stories, reports you submitted, and block lists;
+          associated data is removed from active systems immediately and from backups within 30
+          days. Practice audio is never stored by us. You can also request deletion by emailing{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-primary underline underline-offset-2">
+            {SUPPORT_EMAIL}
+          </a>{' '}
+          or by following the steps at{' '}
+          <a href={DATA_DELETION_URL} className="font-medium text-primary underline underline-offset-2">
+            {DATA_DELETION_URL}
+          </a>
+          . Some records may be retained where required by law or for fraud/abuse prevention.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">Contact</h2>
+        <p>
+          Questions about this policy, your data, or account deletion can be sent to{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-primary underline underline-offset-2">
+            {SUPPORT_EMAIL}
+          </a>
+          . Our support page is at{' '}
+          <Link to="/support" className="font-medium text-primary underline underline-offset-2">
+            /support
+          </Link>
+          .
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Changes</h2>
@@ -207,8 +271,15 @@ function Terms({ date }: { date: string }) {
           By submitting a custom story request, you give the service permission to generate, store,
           play, and display the resulting story, audio, and cover in the community gallery. Generated
           stories may resemble content generated for other learners. You are responsible for
-          reviewing a story before sharing or relying on it, and you may report problematic content
-          to the site operator.
+          reviewing a story before sharing or relying on it.
+        </p>
+        <p>
+          <strong>Community guidelines and moderation:</strong> We do not tolerate objectionable
+          content or abusive behavior. Community stories can be reported from the community gallery
+          or reader, and you can block an author to hide their stories from your view. We review
+          reports and may remove or restrict any story, request, or account, including content that
+          is unlawful, hateful, harassing, sexually explicit, harmful, spam, or otherwise violates
+          these terms. Repeated or severe violations may result in account termination.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">
@@ -230,6 +301,116 @@ function Terms({ date }: { date: string }) {
         <p>
           To the extent permitted by law, the site operator is not liable for indirect or
           consequential losses arising from use of the app or reliance on its content.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">Contact and reporting</h2>
+        <p>
+          Report content in the app with the Report button, or contact support at{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-primary underline underline-offset-2">
+            {SUPPORT_EMAIL}
+          </a>
+          . Support information is available on the{' '}
+          <Link to="/support" className="font-medium text-primary underline underline-offset-2">
+            support page
+          </Link>
+          .
+        </p>
+      </section>
+    </article>
+  );
+}
+
+function Support() {
+  return (
+    <article id="support-page" className="space-y-6 py-2">
+      <header className="space-y-1">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Help</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Support</h1>
+        <p className="text-xs text-base-content/55">BornFluent help, feedback, and reporting</p>
+      </header>
+      <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm leading-relaxed text-base-content/80">
+        <h2 className="text-base font-semibold text-base-content">Contact us</h2>
+        <p>
+          Email{' '}
+          <a id="support-email-link" href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-primary underline underline-offset-2">
+            {SUPPORT_EMAIL}
+          </a>{' '}
+          for account help, bug reports, billing/credit questions, or privacy requests. We aim to
+          respond within 2 business days.
+        </p>
+        <h2 className="text-base font-semibold text-base-content">Report community content</h2>
+        <p>
+          In the Community gallery (or in a community story reader), tap <strong>Report</strong> on
+          the story and choose a reason. Signed-in learners can also block an author to hide their
+          stories. Reports are reviewed and violating content/accounts may be removed.
+        </p>
+        <h2 className="text-base font-semibold text-base-content">Account and data deletion</h2>
+        <p>
+          Signed-in learners can delete their account in the app from{' '}
+          <strong>Account → Delete account</strong>. You can also read the public deletion
+          instructions at{' '}
+          <Link to="/data-deletion" className="font-medium text-primary underline underline-offset-2">
+            /data-deletion
+          </Link>{' '}
+          or email us.
+        </p>
+        <h2 className="text-base font-semibold text-base-content">Legal</h2>
+        <p className="flex gap-4">
+          <Link to="/privacy" className="font-medium text-primary underline underline-offset-2">
+            Privacy Policy
+          </Link>
+          <Link to="/terms" className="font-medium text-primary underline underline-offset-2">
+            Terms of Use
+          </Link>
+        </p>
+      </section>
+    </article>
+  );
+}
+
+function DataDeletion() {
+  return (
+    <article id="data-deletion-page" className="space-y-6 py-2">
+      <header className="space-y-1">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Privacy</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Delete your account and data</h1>
+        <p className="text-xs text-base-content/55">BornFluent account and data deletion instructions</p>
+      </header>
+      <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm leading-relaxed text-base-content/80">
+        <h2 className="text-base font-semibold text-base-content">Delete in the app</h2>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>Sign in to BornFluent on iOS or Android.</li>
+          <li>Open <strong>Account</strong> from the bottom navigation.</li>
+          <li>Scroll to <strong>Danger zone → Delete account</strong>.</li>
+          <li>Type <strong>DELETE</strong> and confirm permanent deletion.</li>
+        </ol>
+        <p>
+          This immediately deletes your account and associated data from active systems: username
+          and password hash, sessions, settings, vocabulary and reading progress, categories,
+          listening history, practice scores/attempt metrics, votes, custom story requests/generated
+          stories, reports you submitted, and block lists. Local app state is cleared on the device
+          when deletion completes. Backups expire within 30 days.
+        </p>
+        <h2 className="text-base font-semibold text-base-content">Delete by email</h2>
+        <p>
+          If you cannot access the app, email{' '}
+          <a id="data-deletion-email" href={`mailto:${SUPPORT_EMAIL}?subject=Account%20deletion%20request`} className="font-medium text-primary underline underline-offset-2">
+            {SUPPORT_EMAIL}
+          </a>{' '}
+          from the address or with your username. We may ask you to verify account ownership before
+          deleting. Requests are processed within 30 days.
+        </p>
+        <h2 className="text-base font-semibold text-base-content">Data we may retain</h2>
+        <p>
+          We may retain records where required by law, or limited logs/records needed for security,
+          fraud prevention, and abuse moderation. Encryption keys and backups are purged on normal
+          retention schedules (within 30 days).
+        </p>
+        <p className="text-xs text-base-content/55">
+          Public URL:{' '}
+          <a href={DATA_DELETION_URL} className="font-medium text-primary underline underline-offset-2">
+            {DATA_DELETION_URL}
+          </a>
         </p>
       </section>
     </article>

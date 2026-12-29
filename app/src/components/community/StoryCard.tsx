@@ -28,11 +28,15 @@ export function StoryCard({
   prefix,
   upvotePrefix,
   onUpvote,
+  onReport,
+  onBlockAuthor,
 }: {
   entry: CommunityStory;
   prefix: string;
   upvotePrefix: string;
   onUpvote: (storyId: number) => void;
+  onReport?: (entry: CommunityStory) => void;
+  onBlockAuthor?: (username: string) => void;
 }) {
   const story = entry.story;
   const id = story.id;
@@ -127,6 +131,38 @@ export function StoryCard({
         <span className="ml-auto shrink-0 text-[0.7rem] text-base-content/50">
           {chapterCountLabel(chapters.length)}
         </span>
+        {onReport ? (
+          <button
+            type="button"
+            id={`${prefix}-report-${id}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onReport(entry);
+            }}
+            aria-label={`Report story ${titleEn || titleZh || id}`}
+            title="Report story"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:text-error"
+          >
+            <Icon name="hero-flag" className="size-4" />
+          </button>
+        ) : null}
+        {onBlockAuthor ? (
+          <button
+            type="button"
+            id={`${prefix}-block-${id}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onBlockAuthor(author);
+            }}
+            aria-label={`Block author ${author}`}
+            title="Block author"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:text-error"
+          >
+            <Icon name="hero-no-symbol" className="size-4" />
+          </button>
+        ) : null}
         <button
           type="button"
           id={`${upvotePrefix}-${id}`}

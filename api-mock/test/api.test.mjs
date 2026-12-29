@@ -986,3 +986,121 @@ test('persistent store with DATA_FILE and idempotent seed', async () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('UGC moderation: report story, block/unblock author, filter blocked content', async () => {
+  const reportNoAuth = await request('/api/v1/community/stories/9001/report', {
+    method: 'POST',
+    body: { reason: 'offensive' },
+  });
+  assert.equal(reportNoAuth.status, 401);
+
+  const reportMissing = await request('/api/v1/community/stories/9001/report', {
+    method: 'POST',
+    token: learnerToken,
+    body: { reason: 'other' },
+  });
+  assert.equal(reportMissing.status, 201);
+  assert.equal(reportMissing.json.reported, true);
+
+  const reportInvalidReason = await request('/api/v1/community/stories/9001/report', {
+    method: 'POST',
+    token: learnerToken,
+    body: { reason: 'not-a-reason' },
+  });
+  assert.equal(reportInvalidReason.status, 422);
+  assert.ok(reportInvalidReason.json.error.fields.reason);
+
+  const reportMissingStory = await request('/api/v1/community/stories/99999/report', {
+    method: 'POST',
+    token: learnerToken,
+    body: { reason: 'spam' },
+  });
+  assert.equal(reportMissingStory.status, 404);
+
+  const longDetails = await request('/api/v1/community/stories/9001/report', {
+    method: 'POST',
+    token: learnerToken,
+    body: { reason: 'other', details: 'x'.repeat(1001) },
+  });
+  assert.equal(longDetails.status, 422);
+  assert.ok(longDetails.json.error.fields.details);
+
+  const blockNoAuth = await request('/api/v1/community/users/demo_writer/block', {
+    method: 'POST',
+  });
+  assert.equal(blockNoAuth.status, 401);
+
+  const block = await request('/api/v1/community/users/demo_writer/block', {
+    method: 'POST',
+    token: learnerToken,
+  });
+  assert.equal(block.status, 200);
+  assert.equal(block.json.blocked, true);
+
+  const filtered = await request('/api/v1/community/stories', { token: learnerToken });
+  assert.equal(filtered.status, 200);
+  assert.equal(filtered.json.stories.some((entry) => entry.author_username === 'demo_writer'), false);
+  assert.equal(filtered.json.stories.length, 1);
+
+  const anonStillSees = await request('/api/v1/community/stories');
+  assert.equal(anonStillSees.json.stories.length, 2);
+
+  const unblock = await request('/api/v1/community/users/demo_writer/block', {
+    method: 'DELETE',
+    token: learnerToken,
+  });
+  assert.equal(unblock.status, 200);
+  assert.equal(unblock.json.blocked, false);
+
+  const restored = await request('/api/v1/community/stories', { token: learnerToken });
+  assert.equal(restored.json.stories.length, 2);
+});
+
+test('account deletion: confirms, removes user/auth/progress/votes/requests, and invalidates tokens', async () => {
+  const username = `delete_${Date.now().toString(36)}`;
+  const registered = await request('/api/v1/auth/register', {
+    method: 'POST',
+    body: { username, password: 'password1234' },
+  });
+  assert.equal(registered.status, 201);
+  const token = registered.json.token;
+
+  const vote = await request('/api/v1/community/stories/9001/upvote', {
+    method: 'POST',
+    token,
+  });
+  assert.equal(vote.status, 200);
+  const sync = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { baseRevision: 0, settings: { theme: 'dark' } },
+  });
+  assert.equal(sync.status, 200);
+
+  const badConfirm = await request('/api/v1/me', {
+    method: 'DELETE',
+    token,
+    body: { confirm: 'yes' },
+  });
+  assert.equal(badConfirm.status, 422);
+  assert.ok(badConfirm.json.error.fields.confirm);
+
+  const deleted = await request('/api/v1/me', {
+    method: 'DELETE',
+    token,
+    body: { confirm: 'DELETE' },
+  });
+  assert.equal(deleted.status, 204);
+
+  const meAfter = await request('/api/v1/me', { token });
+  assert.equal(meAfter.status, 401);
+  const loginAfter = await request('/api/v1/auth/login', {
+    method: 'POST',
+    body: { username, password: 'password1234' },
+  });
+  assert.equal(loginAfter.status, 401);
+  const stories = await request('/api/v1/community/stories');
+  const story9001 = stories.json.stories.find((entry) => entry.story.id === 9001);
+  assert.ok(story9001);
+  assert.equal(story9001.upvotes_count, 2);
+});

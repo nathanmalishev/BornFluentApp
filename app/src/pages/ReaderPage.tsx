@@ -299,6 +299,10 @@ function ReaderScreen({ story }: { story: Story }) {
     const count = record.upvotesCount ?? record.upvotes_count;
     return typeof count === 'number' ? count : 0;
   });
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('offensive');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
 
   const termsAccepted =
     !customStory || !!user?.termsAcceptedAt || termsAcceptedSession;
@@ -1355,6 +1359,25 @@ function ReaderScreen({ story }: { story: Story }) {
     if (signedIn) pushFlash('info', 'Terms of Service accepted.');
   };
 
+  const submitReaderReport = async () => {
+    if (!customStory || reportBusy) return;
+    if (!signedIn) {
+      pushFlash('error', 'Sign in to report community stories.');
+      return;
+    }
+    setReportBusy(true);
+    try {
+      await api.reportStory(story.id, reportReason, reportDetails.trim() || undefined);
+      pushFlash('info', 'Thanks — this story has been reported.');
+      setReportOpen(false);
+      setReportDetails('');
+    } catch {
+      pushFlash('error', 'Could not report that story.');
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
   const handleToggleUpvote = async () => {
     if (!customStory || !termsAccepted) return;
     if (!signedIn) {
@@ -1485,28 +1508,114 @@ function ReaderScreen({ story }: { story: Story }) {
         />
 
         {termsAccepted && customStory && (
-          <div className="flex justify-end px-1">
-            <button
-              type="button"
-              id="reader-upvote-button"
-              onClick={() => void handleToggleUpvote()}
-              aria-pressed={upvoted ? 'true' : 'false'}
-              aria-label="Upvote story"
-              className={[
-                'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all duration-150 active:scale-95',
-                upvoted
-                  ? 'border-primary/40 bg-primary/15 text-primary'
-                  : 'border-base-300/70 bg-base-200/60 text-base-content/65 hover:border-primary/35 hover:text-primary',
-              ].join(' ')}
-            >
-              <Icon
-                name={upvoted ? 'hero-arrow-up-solid' : 'hero-arrow-up'}
-                className="size-4"
-              />
-              <span id="reader-upvote-count" className="tabular-nums">
-                {upvotesCount}
-              </span>
-            </button>
+          <div className="space-y-2 px-1">
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                id="reader-report-button"
+                onClick={() => {
+                  if (!signedIn) {
+                    pushFlash('error', 'Sign in to report community stories.');
+                    return;
+                  }
+                  setReportOpen((open) => !open);
+                }}
+                aria-expanded={reportOpen ? 'true' : 'false'}
+                aria-label="Report story"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-base-300/70 bg-base-200/60 px-3.5 py-2 text-xs font-semibold text-base-content/65 transition-all duration-150 hover:border-error/40 hover:text-error active:scale-95"
+              >
+                <Icon name="hero-flag" className="size-4" />
+                Report
+              </button>
+              <button
+                type="button"
+                id="reader-upvote-button"
+                onClick={() => void handleToggleUpvote()}
+                aria-pressed={upvoted ? 'true' : 'false'}
+                aria-label="Upvote story"
+                className={[
+                  'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all duration-150 active:scale-95',
+                  upvoted
+                    ? 'border-primary/40 bg-primary/15 text-primary'
+                    : 'border-base-300/70 bg-base-200/60 text-base-content/65 hover:border-primary/35 hover:text-primary',
+                ].join(' ')}
+              >
+                <Icon
+                  name={upvoted ? 'hero-arrow-up-solid' : 'hero-arrow-up'}
+                  className="size-4"
+                />
+                <span id="reader-upvote-count" className="tabular-nums">
+                  {upvotesCount}
+                </span>
+              </button>
+            </div>
+            {reportOpen && (
+              <section
+                id="reader-report-panel"
+                aria-label="Report community story"
+                className="space-y-3 rounded-2xl border border-error/30 bg-error/5 p-4 shadow-sm"
+              >
+                <div>
+                  <h2 className="text-sm font-semibold text-error">Report story</h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-base-content/60">
+                    Reports are reviewed by moderators.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="reader-report-reason" className="block text-xs font-medium text-base-content/75">
+                    Reason
+                  </label>
+                  <select
+                    id="reader-report-reason"
+                    value={reportReason}
+                    onChange={(event) => setReportReason(event.target.value)}
+                    className="w-full select"
+                  >
+                    <option value="offensive">Offensive or inappropriate</option>
+                    <option value="harmful">Harmful or unsafe</option>
+                    <option value="spam">Spam</option>
+                    <option value="inaccurate">Inaccurate content</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="reader-report-details" className="block text-xs font-medium text-base-content/75">
+                    Additional details (optional)
+                  </label>
+                  <textarea
+                    id="reader-report-details"
+                    rows={2}
+                    maxLength={1000}
+                    value={reportDetails}
+                    onChange={(event) => setReportDetails(event.target.value)}
+                    className="w-full textarea"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    id="reader-report-submit"
+                    disabled={reportBusy}
+                    onClick={() => void submitReaderReport()}
+                    className="inline-flex min-h-11 items-center justify-center rounded-2xl bg-error px-4 py-2 text-xs font-semibold text-error-content disabled:opacity-50"
+                  >
+                    {reportBusy ? 'Submitting…' : 'Submit report'}
+                  </button>
+                  <button
+                    type="button"
+                    id="reader-report-cancel"
+                    disabled={reportBusy}
+                    onClick={() => {
+                      setReportOpen(false);
+                      setReportDetails('');
+                    }}
+                    className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-base-300 bg-base-100/50 px-4 py-2 text-xs font-semibold text-base-content/75"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </section>
+            )}
           </div>
         )}
 

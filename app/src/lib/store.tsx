@@ -494,6 +494,7 @@ export interface AppContextValue {
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, password: string, passwordConfirmation?: string) => Promise<void>;
   logout: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   updateSettings: (patch: Partial<UserSettings>, opts?: { persist?: boolean }) => void;
   applyThemeChoice: (theme: string) => void;
   getWordProgress: (entryId: number) => WordProgress | null;
@@ -1040,6 +1041,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const fresh = defaultState();
     fresh.offline = stateRef.current.offline;
     fresh.customDictionaryEntries = stateRef.current.customDictionaryEntries;
+    persist(fresh);
+    applyTheme(fresh.settings.theme);
+  }, [applyTheme, persist, persistOutbox]);
+
+  const deleteAccount = useCallback(async () => {
+    await api.deleteAccount();
+    setAuthToken(null);
+    vocabAbortRef.current?.abort();
+    vocabAbortRef.current = null;
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    persistOutbox(createEmptyOutbox());
+    const fresh = defaultState();
     persist(fresh);
     applyTheme(fresh.settings.theme);
   }, [applyTheme, persist, persistOutbox]);
@@ -1976,6 +1992,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      deleteAccount,
       updateSettings,
       applyThemeChoice,
       getWordProgress,
@@ -2027,6 +2044,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     login,
     register,
     logout,
+    deleteAccount,
     updateSettings,
     applyThemeChoice,
     getWordProgress,

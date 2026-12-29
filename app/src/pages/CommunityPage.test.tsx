@@ -260,6 +260,93 @@ describe('CommunityPage', () => {
     expect(container.querySelector('#community-liked-story-9001')).not.toBeInTheDocument();
   });
 
+  test('signed-in learner can report a story and cancel/close the report panel', async () => {
+    const entries = [makeCommunityEntry(9001, { author_username: 'story_maker' })];
+    const base = communityApi({ signedIn: true, entries });
+    const requests: Array<{ path: string; body: any }> = [];
+    const api = (req: Parameters<typeof base>[0]) => {
+      if (req.path === '/api/v1/community/stories/9001/report' && req.method === 'POST') {
+        requests.push({ path: req.path, body: req.body });
+        return { __status: 201, body: { reported: true } };
+      }
+      return base(req);
+    };
+    const { container } = await renderApp({ route: '/community', signedIn: true, api });
+    await waitFor(() => expect(container.querySelector('#community-story-report-9001')).toBeInTheDocument());
+
+    fireEvent.click(container.querySelector('#community-story-report-9001')!);
+    expect(container.querySelector('#community-report-panel')).toBeInTheDocument();
+    expect(container.querySelector('#community-story-link-9001')).toHaveAttribute('href', '/stories/9001');
+
+    fireEvent.change(container.querySelector('#community-report-reason')!, {
+      target: { value: 'harmful' },
+    });
+    fireEvent.change(container.querySelector('#community-report-details')!, {
+      target: { value: 'Contains unsafe advice' },
+    });
+    fireEvent.click(container.querySelector('#community-report-submit')!);
+    await waitFor(() =>
+      expect(screen.getByText('Thanks — this story has been reported.')).toBeInTheDocument(),
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0].body).toMatchObject({
+      reason: 'harmful',
+      details: 'Contains unsafe advice',
+    });
+    expect(container.querySelector('#community-report-panel')).not.toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('#community-story-report-9001')!);
+    fireEvent.click(container.querySelector('#community-report-cancel')!);
+    expect(container.querySelector('#community-report-panel')).not.toBeInTheDocument();
+  });
+
+  test('signed-in learner can block an author and hide their stories', async () => {
+    const entries = [
+      makeCommunityEntry(9001, { author_username: 'story_maker' }),
+      makeCommunityEntry(9002, {
+        story: { ...testStories[1], id: 9002, titleEn: 'Other Author Story' },
+        author_username: 'learner_active',
+      }),
+    ];
+    const base = communityApi({ signedIn: true, entries });
+    const blocked: string[] = [];
+    const api = (req: Parameters<typeof base>[0]) => {
+      if (req.path === '/api/v1/community/users/story_maker/block' && req.method === 'POST') {
+        blocked.push('story_maker');
+        return { blocked: true, username: 'story_maker' };
+      }
+      return base(req);
+    };
+    const { container } = await renderApp({ route: '/community', signedIn: true, api });
+    await waitFor(() => expect(container.querySelector('#community-story-block-9001')).toBeInTheDocument());
+
+    fireEvent.click(container.querySelector('#community-story-block-9001')!);
+    await waitFor(() => expect(container.querySelector('#community-story-9001')).not.toBeInTheDocument());
+    expect(blocked).toEqual(['story_maker']);
+    expect(container.querySelector('#community-story-9002')).toBeInTheDocument();
+    expect(screen.getByText('Blocked @story_maker. Their stories are hidden.')).toBeInTheDocument();
+  });
+
+  test('guests are prompted to sign in before reporting or blocking', async () => {
+    const entries = [makeCommunityEntry(9001)];
+    const { container } = await renderApp({
+      route: '/community',
+      signedIn: false,
+      api: communityApi({ signedIn: false, entries }),
+    });
+    await waitFor(() => expect(container.querySelector('#community-story-report-9001')).toBeInTheDocument());
+    fireEvent.click(container.querySelector('#community-story-report-9001')!);
+    await waitFor(() =>
+      expect(screen.getByText('Sign in to report community stories.')).toBeInTheDocument(),
+    );
+    expect(container.querySelector('#community-report-panel')).not.toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('#community-story-block-9001')!);
+    await waitFor(() =>
+      expect(screen.getByText('Sign in to block authors in community stories.')).toBeInTheDocument(),
+    );
+  });
+
   test('guests can see counts but upvoting flashes a sign-in error', async () => {
     const entries = [makeCommunityEntry(9001, { upvotes_count: 0 })];
     const { container } = await renderApp({

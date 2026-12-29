@@ -30,6 +30,9 @@ builds/
 *.sqlite3-wal
 
 # Secrets / local env
+app/android/keystore.properties
+*.jks
+*.keystore
 .env
 .env.*
 !.env.example
