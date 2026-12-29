@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
+import { PlecoLink } from '../components/PlecoLink';
 import { useApp, type Rating } from '../lib/store';
 import { playSentenceClip, playWordClip, stopClip } from '../lib/audio/clipPlayer';
 import {
@@ -475,14 +476,19 @@ export function FlashcardsPage() {
     setSearchParams(params, { replace: true });
   }
 
-  function startFreshSession(category: string, level: number | null) {
+  function startFreshSession(
+    category: string,
+    level: number | null,
+    reviewAll: boolean = session.reviewAll,
+  ) {
     const seed = randomSeed();
     const scope = categoryScope(category);
     const due = flashDueWords(progressRows, {
-      limit: SESSION_LIMIT,
+      limit: reviewAll ? null : SESSION_LIMIT,
       category: scope,
       hskLevel: level,
       now: new Date(),
+      includeNotDue: reviewAll,
     });
     const shuffled = shuffleEntries(due, seed);
     const first = shuffled[0] ?? null;
@@ -500,6 +506,7 @@ export function FlashcardsPage() {
       orderedQueueIds: [],
       queue: shuffled,
       seed,
+      reviewAll,
     });
     patchParams(params);
   }
@@ -519,6 +526,11 @@ export function FlashcardsPage() {
   function handleSetMode(mode: FlashcardMode) {
     updateSettings({ flashcardMode: mode });
     patchParams(buildSessionParams({ ...session, mode }));
+  }
+
+  function handleSetReviewAll(value: boolean) {
+    if (session.reviewAll === value) return;
+    startFreshSession(session.category, session.selectedLevel, value);
   }
 
   function handleSetCategory(raw: string) {
@@ -591,9 +603,27 @@ export function FlashcardsPage() {
                   <Icon name="hero-academic-cap" className="size-3.5" /> HSK {session.selectedLevel}
                 </span>
               )}
+              {session.reviewAll && (
+                <span
+                  id="flashcard-all-words-label"
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                >
+                  <Icon name="hero-arrow-path" className="size-3.5" /> All words
+                </span>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {session.reviewAll && (
+              <button
+                type="button"
+                id="flashcard-review-due-only"
+                onClick={() => handleSetReviewAll(false)}
+                className="inline-flex min-h-11 items-center gap-1 rounded-full border border-base-300/70 bg-base-200/50 px-3 text-xs font-semibold text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                Due only
+              </button>
+            )}
             {(session.hasCategoryPicker ||
               session.levels.length > 0 ||
               (current !== null && !session.finished)) && (
@@ -731,12 +761,28 @@ export function FlashcardsPage() {
               <Icon name="hero-check-circle" className="size-7" />
             </div>
             <h2 className="mt-4 text-lg font-semibold">
-              {emptyStateTitle(session.category, session.categoryLabel, session.selectedLevel)}
+              {emptyStateTitle(
+                session.category,
+                session.categoryLabel,
+                session.selectedLevel,
+                session.reviewAll,
+              )}
             </h2>
             <p className="mt-1 text-sm text-base-content/65">
               You're all caught up. Save new words while reading or come back later.
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+              {session.category !== 'all' && !session.reviewAll && (
+                <button
+                  id="review-all-in-category-button"
+                  type="button"
+                  onClick={() => handleSetReviewAll(true)}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-primary/40 bg-primary/10 px-5 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Icon name="hero-arrow-path" className="size-4" />
+                  Review all words in {session.categoryLabel ?? 'this category'}
+                </button>
+              )}
               {session.category !== 'all' && (
                 <Link
                   id="review-all-categories"
@@ -872,6 +918,15 @@ export function FlashcardsPage() {
                       <p className="mt-2 max-w-md text-base leading-relaxed text-base-content/80">
                         {formatDefinitions(currentEntry.definitions, 3)}
                       </p>
+                      <PlecoLink
+                        id="flashcard-pleco"
+                        word={currentEntry.simplified}
+                        pinyin={currentEntry.pinyin}
+                        ariaLabel={`Open ${currentEntry.simplified} in Pleco`}
+                        className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                      >
+                        Open in Pleco
+                      </PlecoLink>
                     </>
                   ) : (
                     <p className="mt-6 text-sm text-base-content/50">

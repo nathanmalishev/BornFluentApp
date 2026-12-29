@@ -55,6 +55,7 @@ export const URL_PARAM_KEYS = [
   "mode",
   "category",
   "level",
+  "all",
   "seed",
   "card",
   "revealed",
@@ -413,7 +414,25 @@ export function emptyStateTitle(
   category: string,
   label: string | null,
   level: number | null | undefined,
+  reviewAll = false,
 ): string {
+  if (reviewAll) {
+    if (
+      typeof level === "number" &&
+      Number.isInteger(level) &&
+      category !== "all" &&
+      typeof label === "string"
+    ) {
+      return `No HSK ${level} words in ${label}`;
+    }
+    if (typeof level === "number" && Number.isInteger(level)) {
+      return `No HSK ${level} words`;
+    }
+    if (category !== "all" && typeof label === "string") {
+      return `No words in ${label}`;
+    }
+    return "No saved words";
+  }
   if (
     typeof level === "number" &&
     Number.isInteger(level) &&
@@ -464,6 +483,8 @@ export function dueWords(
     limit?: number | null;
     category?: CategoryScope;
     hskLevel?: number | null;
+    /** Include every word in scope regardless of status or due date. */
+    includeNotDue?: boolean;
   } = {},
 ): FlashcardProgress[] {
   const now = opts.now ?? new Date();
@@ -471,13 +492,19 @@ export function dueWords(
   const level = opts.hskLevel ?? null;
   const filtered = (progressRows ?? []).filter(
     (progress) =>
-      isDue(progress, now) &&
+      (opts.includeNotDue === true || isDue(progress, now)) &&
       inCategoryScope(progress, scope) &&
       inHskScope(progress, level),
   );
+  const dueTime = (progress: FlashcardProgress): number => {
+    const raw = progress.dueAt;
+    const time =
+      raw instanceof Date ? raw.getTime() : raw ? new Date(raw as unknown as string).getTime() : NaN;
+    return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
+  };
   filtered.sort((a, b) => {
-    const da = a.dueAt instanceof Date ? a.dueAt.getTime() : new Date(a.dueAt as unknown as string).getTime();
-    const db = b.dueAt instanceof Date ? b.dueAt.getTime() : new Date(b.dueAt as unknown as string).getTime();
+    const da = dueTime(a);
+    const db = dueTime(b);
     if (da !== db) return da - db;
     const ida = a.id ?? a.dictionaryEntryId;
     const idb = b.id ?? b.dictionaryEntryId;
@@ -491,7 +518,7 @@ export function dueWords(
 
 export function dueCategoryCounts(
   progressRows: FlashcardProgress[],
-  opts: { now?: Date; hskLevel?: number | null } = {},
+  opts: { now?: Date; hskLevel?: number | null; includeNotDue?: boolean } = {},
 ): CategoryCounts {
   const now = opts.now ?? new Date();
   const level = opts.hskLevel ?? null;
@@ -500,7 +527,9 @@ export function dueCategoryCounts(
   const categories: Record<number, number> = {};
 
   for (const progress of progressRows ?? []) {
-    if (!isDue(progress, now) || !inHskScope(progress, level)) continue;
+    if ((opts.includeNotDue !== true && !isDue(progress, now)) || !inHskScope(progress, level)) {
+      continue;
+    }
     all += 1;
     const categoryId = progress.categoryId;
     if (typeof categoryId === "number" && Number.isInteger(categoryId)) {
@@ -514,7 +543,7 @@ export function dueCategoryCounts(
 
 export function dueLevelCounts(
   progressRows: FlashcardProgress[],
-  opts: { now?: Date; category?: CategoryScope } = {},
+  opts: { now?: Date; category?: CategoryScope; includeNotDue?: boolean } = {},
 ): LevelCounts {
   const now = opts.now ?? new Date();
   const scope: CategoryScope = opts.category ?? "all";
@@ -522,7 +551,12 @@ export function dueLevelCounts(
   let all = 0;
 
   for (const progress of progressRows ?? []) {
-    if (!isDue(progress, now) || !inCategoryScope(progress, scope)) continue;
+    if (
+      (opts.includeNotDue !== true && !isDue(progress, now)) ||
+      !inCategoryScope(progress, scope)
+    ) {
+      continue;
+    }
     all += 1;
     const hskLevel = progress.dictionaryEntry?.hskLevel;
     if (typeof hskLevel === "number" && Number.isInteger(hskLevel)) {
@@ -677,11 +711,13 @@ export function requeueGap(
 export function sessionCapacity(
   completed: number,
   requeuedEntries: unknown[],
+  limit: number = SESSION_LIMIT,
 ): number {
-  return Math.max(
-    SESSION_LIMIT - Math.min(completed, SESSION_LIMIT),
-    requeuedEntries.length,
-  );
+  const cap =
+    typeof limit === "number" && Number.isFinite(limit) && limit >= 0
+      ? limit
+      : SESSION_LIMIT;
+  return Math.max(cap - Math.min(completed, cap), requeuedEntries.length);
 }
 
 export function loadEntries(
@@ -713,6 +749,7 @@ export function buildSessionQueue(
   seed: number,
   requeuedEntries: FlashcardProgress[],
   completed: number,
+  limit: number = SESSION_LIMIT,
 ): FlashcardProgress[] {
   const requeuedIds = new Set(
     requeuedEntries.map((entry) => entry.dictionaryEntryId),
@@ -721,7 +758,7 @@ export function buildSessionQueue(
     (entry) => !requeuedIds.has(entry.dictionaryEntryId),
   );
   const remainingCapacity = Math.max(
-    sessionCapacity(completed, requeuedEntries) - requeuedEntries.length,
+    sessionCapacity(completed, requeuedEntries, limit) - requeuedEntries.length,
     0,
   );
   let queue = shuffleEntries(
@@ -744,20 +781,22 @@ export function resolveSessionQueue(
   progressRows: FlashcardProgress[],
   scope: CategoryScope,
   level: number | null,
+  limit: number = SESSION_LIMIT,
+  reviewAll = false,
 ): FlashcardProgress[] {
-  if (effectiveRequeuedIds.length > 0 && orderIds.length > 0) {
+  if ((reviewAll || effectiveRequeuedIds.length > 0) && orderIds.length > 0) {
     const orderedEntries = loadEntries(progressRows, orderIds, scope, level);
     const orderedIds = orderedEntries.map((entry) => entry.dictionaryEntryId);
     const capacityOk =
       orderedEntries.length > 0 &&
-      orderedEntries.length <= sessionCapacity(completed, requeuedEntries);
+      orderedEntries.length <= sessionCapacity(completed, requeuedEntries, limit);
     const containsAll = effectiveRequeuedIds.every((id) =>
       orderedIds.includes(id),
     );
     if (capacityOk && containsAll) return orderedEntries;
-    return buildSessionQueue(due, seed, requeuedEntries, completed);
+    return buildSessionQueue(due, seed, requeuedEntries, completed, limit);
   }
-  return buildSessionQueue(due, seed, requeuedEntries, completed);
+  return buildSessionQueue(due, seed, requeuedEntries, completed, limit);
 }
 
 export function resolveQueue(
@@ -821,6 +860,7 @@ export interface FlashcardSession {
   requeuedIds: number[];
   orderedQueueIds: number[];
   progressRows: FlashcardProgress[];
+  reviewAll: boolean;
 }
 
 export interface BuildFlashcardSessionOptions {
@@ -844,6 +884,7 @@ export function buildFlashcardSession(
   const categories = opts.categories ?? [];
   const hasUncat = opts.hasUncategorized ?? hasUncategorizedWords(progressRows);
   const mode = normalizeMode(params.mode ?? opts.defaultMode ?? "read");
+  const reviewAll = truthy(params.all);
 
   const category = normalizeCategory(params.category, categories, hasUncat);
   const scope = categoryScope(category);
@@ -854,10 +895,12 @@ export function buildFlashcardSession(
   const categoryCounts = dueCategoryCounts(progressRows, {
     now,
     hskLevel: selectedLevel,
+    includeNotDue: reviewAll,
   });
   const levelCounts = dueLevelCounts(progressRows, {
     now,
     category: scope,
+    includeNotDue: reviewAll,
   });
   const levels = levelOptions(levelCounts, selectedLevel);
 
@@ -879,11 +922,13 @@ export function buildFlashcardSession(
   const orderIds = parseIdList(params.order);
 
   const due = dueWords(progressRows, {
-    limit: SESSION_LIMIT,
+    limit: reviewAll ? null : SESSION_LIMIT,
     category: scope,
     hskLevel: selectedLevel,
     now,
+    includeNotDue: reviewAll,
   });
+  const sessionLimit = reviewAll ? due.length : SESSION_LIMIT;
 
   const requeuedEntries = loadEntries(
     progressRows,
@@ -905,6 +950,8 @@ export function buildFlashcardSession(
     progressRows,
     scope,
     selectedLevel,
+    sessionLimit,
+    reviewAll,
   );
 
   const { queue, cardMatched, finished } = resolveQueue(
@@ -917,7 +964,7 @@ export function buildFlashcardSession(
     queueIds.includes(id),
   );
   const orderedQueueIds =
-    effectiveRequeuedIds.length > 0 ? queueIds : [];
+    reviewAll || effectiveRequeuedIds.length > 0 ? queueIds : [];
   const reviewedCount = completed + effectiveRequeuedIds.length;
 
   const current = queue.length > 0 ? queue[0] : null;
@@ -957,6 +1004,7 @@ export function buildFlashcardSession(
     requeuedIds: effectiveRequeuedIds,
     orderedQueueIds,
     progressRows,
+    reviewAll,
   };
 }
 
@@ -1022,7 +1070,8 @@ export function applyFlashcardRating(
   const total = Math.max(session.total, completed + queue.length);
   const reviewedCount = completed + requeuedIds.length;
   const queueIds = queue.map((entry) => entry.dictionaryEntryId);
-  const orderedQueueIds = requeuedIds.length > 0 ? queueIds : [];
+  const orderedQueueIds =
+    session.reviewAll || requeuedIds.length > 0 ? queueIds : [];
   const nextCurrent = queue.length > 0 ? queue[0] : null;
   const finished = queue.length === 0;
 
@@ -1061,6 +1110,7 @@ export function buildReviewParams(session: {
   orderedQueueIds?: number[];
   queue?: FlashcardProgress[];
   seed: number | null;
+  reviewAll?: boolean;
 }): Record<string, string> {
   const params: Record<string, string> = {
     mode: normalizeMode(session.mode),
@@ -1074,6 +1124,9 @@ export function buildReviewParams(session: {
   };
   if (session.category && session.category !== "all") {
     put("category", session.category);
+  }
+  if (session.reviewAll) {
+    put("all", "true");
   }
   if (
     typeof session.selectedLevel === "number" &&
@@ -1100,7 +1153,7 @@ export function buildReviewParams(session: {
     session.orderedQueueIds && session.orderedQueueIds.length > 0
       ? session.orderedQueueIds
       : (session.queue ?? []).map((entry) => entry.dictionaryEntryId);
-  if (requeuedIds.length > 0 && queueIds.length > 0) {
+  if ((session.reviewAll || requeuedIds.length > 0) && queueIds.length > 0) {
     put("order", queueIds.join(","));
   }
   for (const key of RATING_KEYS) {

@@ -141,6 +141,19 @@ export function VocabPage() {
   const due = dueCount({ category: categoryScope });
   const reviewPath =
     categoryFilter === 'all' ? '/vocab/review' : `/vocab/review?category=${categoryFilter}`;
+  const categoryWordCount = useMemo(
+    () =>
+      allRows.filter((row) => {
+        if (categoryScope === 'all') return true;
+        if (categoryScope === 'uncategorized') return row.progress.categoryId == null;
+        return row.progress.categoryId === categoryScope;
+      }).length,
+    [allRows, categoryScope],
+  );
+  const reviewAllPath =
+    categoryFilter === 'all'
+      ? null
+      : `/vocab/review?category=${categoryFilter}&all=true`;
 
   const needle = normalizeSearch(query.trim());
   const filteredRows = useMemo(() => {
@@ -463,6 +476,20 @@ export function VocabPage() {
               </button>
             )}
           </div>
+
+          {reviewAllPath && categoryWordCount > 0 && (
+            <Link
+              id="review-entire-category-link"
+              to={reviewAllPath}
+              className="mt-2.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-primary/35 bg-primary/5 px-4 py-2.5 text-sm font-semibold text-primary transition-colors duration-150 hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <Icon name="hero-rectangle-stack" className="size-4" />
+              Review entire category
+              <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold tabular-nums">
+                {categoryWordCount} {categoryWordCount === 1 ? 'word' : 'words'}
+              </span>
+            </Link>
+          )}
         </section>
 
         <Link

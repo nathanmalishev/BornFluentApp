@@ -851,8 +851,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ? prepareOutbox(restoredOutbox, loaded.user.id)
             : restoredOutbox;
         patchSyncStatus({
-          status:
-            onlineRef.current === false || loaded.offline.offlineMode ? 'offline' : 'idle',
+          status: onlineRef.current === false ? 'offline' : 'idle',
           pendingCount: pendingOutboxCount(outboxRef.current),
           lastSyncedAt: loaded.lastSyncedAt ?? null,
           lastError: null,
@@ -898,7 +897,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
         // Optional background session validation + sync + queued push flush.
         void (async () => {
-          if (loaded.sessionToken && !loaded.offline.offlineMode) {
+          if (loaded.sessionToken) {
             try {
               await refreshUserInternal();
               await hydrateFromServer();
@@ -931,9 +930,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       onlineRef.current = true;
       setOnline(true);
       const s = stateRef.current;
-      if (s.offline.offlineMode) {
-        patchSyncStatus({ status: 'offline', lastError: null });
-      } else if (s.sessionToken && s.user) {
+      if (s.sessionToken && s.user) {
         patchSyncStatus({
           status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
           lastError: null,
@@ -1024,7 +1021,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const s = stateRef.current;
     if (!s.sessionToken || !s.user) return;
     if (
-      s.offline.offlineMode ||
       !onlineRef.current ||
       (typeof navigator !== 'undefined' && navigator.onLine === false)
     ) {
@@ -1185,7 +1181,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshFromServer = useCallback(async () => {
     const s = stateRef.current;
     if (!s.sessionToken || !s.user) return;
-    if (s.offline.offlineMode) return;
     if (!onlineRef.current) return;
     if (pullInFlightRef.current) return pullInFlightRef.current;
     const run = (async () => {
@@ -1211,7 +1206,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const currentStatus = syncStatusRef.current;
         if (currentStatus.status !== 'error') {
           patchSyncStatus({
-            status: !onlineRef.current || stateRef.current.offline.offlineMode
+            status: !onlineRef.current
               ? 'offline'
               : pending
                 ? flushInFlightRef.current
@@ -1341,22 +1336,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [applyTheme, mutate, persistOutbox, scheduleFlush, syncConflicts],
   );
 
-  // Flush queued edits / pull updates whenever we become online, sign in,
-  // or leave offline mode. All of this runs in the background.
+  // Flush queued edits / pull updates whenever we become online or sign in.
+  // All of this runs in the background.
   useEffect(() => {
     if (!booted) return;
     if (!state.sessionToken || !state.user) return;
-    if (state.offline.offlineMode) return;
     if (!online) return;
     if (hasPendingOutbox(outboxRef.current)) scheduleFlush(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booted, online, state.sessionToken, state.user?.id, state.offline.offlineMode, scheduleFlush]);
+  }, [booted, online, state.sessionToken, state.user?.id, scheduleFlush]);
 
-  // Reflect offline mode / network loss in the visible sync status.
+  // Reflect actual network loss in the visible sync status.
   useEffect(() => {
     if (!booted) return;
     if (!state.sessionToken || !state.user) return;
-    if (state.offline.offlineMode || !online) {
+    if (!online) {
       patchSyncStatus({
         status: 'offline',
         pendingCount: pendingOutboxCount(outboxRef.current),
@@ -1366,7 +1360,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         status: hasPendingOutbox(outboxRef.current) ? 'syncing' : 'idle',
       });
     }
-  }, [booted, online, state.offline.offlineMode, state.sessionToken, state.user?.id, patchSyncStatus]);
+  }, [booted, online, state.sessionToken, state.user?.id, patchSyncStatus]);
 
   // Refresh in the background when the app returns to the foreground.
   useEffect(() => {

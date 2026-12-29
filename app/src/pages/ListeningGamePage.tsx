@@ -184,9 +184,9 @@ function resultClass(passed: boolean): string {
 }
 
 export function ListeningGamePage() {
-  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, offline, online } =
+  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, online } =
     useApp();
-  const offlineGrading = offline.offlineMode || !online;
+  const offlineGrading = !online;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);

@@ -319,6 +319,65 @@ describe("deck filtering and counts", () => {
     expect(emptyStateTitle("1", "Food", null)).toBe("No words due in Food");
     expect(emptyStateTitle("all", null, null)).toBe("No words due");
   });
+
+  it("reviews every word in a category when all-review mode is enabled", () => {
+    const rows: FlashcardProgress[] = [];
+    for (let i = 0; i < 58; i += 1) {
+      const entry = makeEntry({ hskLevel: 1 });
+      const categoryId = i < 56 ? 1 : 2;
+      const statuses: Array<FlashcardProgress["status"]> = [
+        "needs_practice",
+        "learning",
+        "known",
+        "saved",
+      ];
+      const status = statuses[i % statuses.length];
+      const dueAt =
+        i % 2 === 0
+          ? past
+          : new Date(now.getTime() + (i + 1) * 86_400_000);
+      rows.push(makeProgress(entry, { status, dueAt, categoryId }));
+    }
+
+    const session = buildFlashcardSession(
+      rows,
+      { category: "1", all: "true" },
+      {
+        now,
+        randomSeed: 7,
+        categories: [
+          { id: 1, name: "Food" },
+          { id: 2, name: "Travel" },
+        ],
+      },
+    );
+    expect(session.reviewAll).toBe(true);
+    expect(session.total).toBe(56);
+    expect(session.queue).toHaveLength(56);
+    expect(
+      session.queue.every((row) => row.categoryId === 1),
+    ).toBe(true);
+    expect(new Set(session.queue.map((row) => row.dictionaryEntryId)).size).toBe(56);
+
+    const revealed = revealCard(session);
+    const firstId = revealed.current!.dictionaryEntryId;
+    const rated = applyFlashcardRating(revealed, "good", firstId, now);
+    const params = buildSessionParams(rated);
+    expect(params.all).toBe("true");
+    expect(params.category).toBe("1");
+
+    const restored = buildFlashcardSession(rated.progressRows, params, {
+      now,
+      categories: [
+        { id: 1, name: "Food" },
+        { id: 2, name: "Travel" },
+      ],
+    });
+    expect(restored.total).toBe(56);
+    expect(restored.queue).toHaveLength(55);
+    expect(restored.queue.some((row) => row.dictionaryEntryId === firstId)).toBe(false);
+  });
+
 });
 
 describe("queue helpers", () => {

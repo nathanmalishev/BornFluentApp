@@ -11,14 +11,15 @@ import { CommunityPage } from './pages/CommunityPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { VocabPage } from './pages/VocabPage';
 
 // Route-level code splitting keeps the initial native/web bundle focused on the
-// library screen; heavy screens (reader, practice, tone guess, listening) load
-// on demand.
+// library; heavy screens (reader, practice, tone guess, listening) load on
+// demand. Vocab is imported eagerly so tapping the bottom-nav button switches
+// screens immediately; its data refresh runs in the background.
 const routeLoaders = {
   reader: () => import('./pages/ReaderPage').then((m) => ({ default: m.ReaderPage })),
   carMode: () => import('./pages/CarModePage').then((m) => ({ default: m.CarModePage })),
-  vocab: () => import('./pages/VocabPage').then((m) => ({ default: m.VocabPage })),
   categories: () => import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
   flashcards: () => import('./pages/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage })),
   toneGuess: () => import('./pages/ToneGuessPage').then((m) => ({ default: m.ToneGuessPage })),
@@ -48,7 +49,6 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/') return null;
   if (pathname.startsWith('/stories/')) return 'reader';
   if (pathname === '/car-mode') return 'carMode';
-  if (pathname === '/vocab') return 'vocab';
   if (pathname === '/vocab/categories') return 'categories';
   if (pathname === '/vocab/review') return 'flashcards';
   if (pathname === '/vocab/tone-guess') return 'toneGuess';
@@ -82,7 +82,6 @@ export function preloadRoute(path: string): void {
 
 const ReaderPage = lazy(routeLoaders.reader);
 const CarModePage = lazy(routeLoaders.carMode);
-const VocabPage = lazy(routeLoaders.vocab);
 const CategoriesPage = lazy(routeLoaders.categories);
 const FlashcardsPage = lazy(routeLoaders.flashcards);
 const ToneGuessPage = lazy(routeLoaders.toneGuess);

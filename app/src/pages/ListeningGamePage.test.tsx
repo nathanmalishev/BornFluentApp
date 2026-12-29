@@ -291,7 +291,7 @@ describe('ListeningGamePage', () => {
     expect(calls).toBe(2);
   });
 
-  it('grades answers locally in offline mode without calling the API', async () => {
+  it('still uses the API grader when offline mode is enabled but the device is online', async () => {
     const catalog = makeListeningCatalog();
     let gradeCalls = 0;
     await renderListening({
@@ -332,9 +332,45 @@ describe('ListeningGamePage', () => {
     await waitFor(() => {
       expect(document.getElementById('listen-result')).toBeInTheDocument();
     });
+    expect(document.getElementById('listen-result')).toHaveAttribute('data-passed', 'false');
+    expect(document.getElementById('listen-score')).toHaveTextContent('10 / 100');
+    expect(gradeCalls).toBe(1);
+  });
+
+  it('grades answers locally when the device is actually offline', async () => {
+    const catalog = makeListeningCatalog();
+    let gradeCalls = 0;
+    await renderListening({
+      route: '/vocab/listen?level=1&seed=42&q=0',
+      signedIn: true,
+      catalog,
+      api: listeningApi({
+        grade: () => {
+          gradeCalls += 1;
+          return { score: 10, passed: false };
+        },
+      }),
+    });
+    await waitFor(() => {
+      expect(document.getElementById('listening-question')).toBeInTheDocument();
+    });
+    window.dispatchEvent(new Event('offline'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const zhText = document
+      .getElementById('listening-question')!
+      .getAttribute('data-audio-text')!;
+    fireEvent.change(document.getElementById('listen-answer-input')!, {
+      target: { value: zhText },
+    });
+    fireEvent.submit(document.getElementById('listen-answer-form')!);
+
+    await waitFor(() => {
+      expect(document.getElementById('listen-result')).toBeInTheDocument();
+    });
     expect(document.getElementById('listen-result')).toHaveAttribute('data-passed', 'true');
     expect(document.getElementById('listen-score')).toHaveTextContent('100 / 100');
     expect(gradeCalls).toBe(0);
+    window.dispatchEvent(new Event('online'));
   });
 
   it('shows the URL-restorable summary and restarts a game', async () => {

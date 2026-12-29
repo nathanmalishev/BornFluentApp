@@ -62,9 +62,9 @@ function attemptMatchesItem(
 }
 
 export function PracticePage() {
-  const { catalog, dictionary, settings, offline, online, recordActivity } = useApp();
+  const { catalog, dictionary, settings, online, recordActivity } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
-  const offlineSpeakingUnavailable = offline.offlineMode || !online;
+  const offlineSpeakingUnavailable = !online;
 
   const [assessmentEnabled, setAssessmentEnabled] = useState(false);
   const [attemptState, setAttemptState] = useState<{
@@ -117,7 +117,7 @@ export function PracticePage() {
   const urlDetails = detailsParam && urlAttempt !== null;
 
   // Practice runtime config (assessment enabled). Speaking assessment needs
-  // the server, so offline mode keeps model audio working but disables it.
+  // the server, so it is disabled only when the device is actually offline.
   useEffect(() => {
     if (offlineSpeakingUnavailable) {
       setAssessmentEnabled(false);

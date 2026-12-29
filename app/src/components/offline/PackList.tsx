@@ -50,7 +50,7 @@ function statusForRecord(record: Awaited<ReturnType<typeof getAllPackRecords>>[n
 }
 
 export function PackList() {
-  const { online, offline, mediaVersion, bumpMediaVersion, pushFlash } = useApp();
+  const { online, mediaVersion, bumpMediaVersion, pushFlash } = useApp();
   const [statuses, setStatuses] = useState<PackStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [installing, setInstalling] = useState<Record<string, PackInstallProgress>>({});
@@ -66,7 +66,7 @@ export function PackList() {
     try {
       const manifest = await getMediaManifest();
       let stories: CommunityStory[] = [];
-      if (online && !offline.offlineMode) {
+      if (online) {
         try {
           const res = await api.communityStories();
           if (Array.isArray(res?.stories)) {
@@ -110,7 +110,7 @@ export function PackList() {
     return () => {
       cancelled = true;
     };
-  }, [online, offline.offlineMode]);
+  }, [online]);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;

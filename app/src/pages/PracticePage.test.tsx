@@ -484,7 +484,7 @@ describe('PracticePage', () => {
     expect(document.getElementById('practice-result')).not.toBeInTheDocument();
   });
 
-  it('explains that speaking practice is unavailable in offline mode', async () => {
+  it('keeps speaking practice available when offline mode is enabled but the device is online', async () => {
     await renderApp({
       route: '/practice?mode=words&level=1&id=1',
       signedIn: true,
@@ -504,17 +504,17 @@ describe('PracticePage', () => {
       api: makeApi({ enabled: true }),
     });
 
-    expect(document.getElementById('practice-offline-notice')).toHaveTextContent(
-      'Speaking practice needs an internet connection',
-    );
+    await waitFor(() => {
+      expect(document.getElementById('practice-record-button')).not.toBeDisabled();
+    });
+    expect(document.getElementById('practice-offline-notice')).not.toBeInTheDocument();
     expect(document.getElementById('practice-disabled-notice')).not.toBeInTheDocument();
     expect(document.getElementById('practice-page')).toHaveAttribute(
       'data-assessment-enabled',
-      'false',
+      'true',
     );
     expect(document.getElementById('practice-word-hanzi')).toHaveTextContent('你');
     expect(document.getElementById('practice-listen-button')).toBeInTheDocument();
-    expect(document.getElementById('practice-record-button')).toBeDisabled();
   });
 
   it('canonicalizes invalid URL params to the first HSK 1 word', async () => {

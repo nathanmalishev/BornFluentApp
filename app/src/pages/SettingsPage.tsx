@@ -709,7 +709,7 @@ export function SettingsPage() {
               <SwitchRow
                 id="offline-mode-input"
                 label="Offline mode"
-                description="Downloads every official story and all vocabulary words to this device, and enables vocabulary mode, the tone guesser, sentence guessing, and the listening game without internet. Community stories and speaking practice still need a connection."
+                description="Downloads every official story and all vocabulary words to this device so they are ready when you have no connection. It does not change how the app works while you are online."
                 icon="hero-cloud-arrow-down"
                 tone="bg-sky-500/15 text-sky-500"
                 checked={offline.offlineMode}

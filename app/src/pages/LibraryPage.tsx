@@ -58,7 +58,6 @@ export function LibraryPage() {
     storyProgress,
     wordProgress,
     pushFlash,
-    offline,
     refreshFromServer,
     streak,
     goalProgress,
@@ -78,12 +77,6 @@ export function LibraryPage() {
   // Best-effort community data; offline/failures fall back to local content.
   useEffect(() => {
     let cancelled = false;
-    if (offline.offlineMode) {
-      // Community stories are never downloaded in offline mode.
-      setCommunityEntries([]);
-      setCommunityLevels([]);
-      return;
-    }
     (async () => {
       try {
         const res = await api.communityStories();
@@ -117,12 +110,12 @@ export function LibraryPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pushFlash, offline.offlineMode]);
+  }, [pushFlash]);
 
   // Published custom requests authored by the signed-in user (best effort).
   useEffect(() => {
     let cancelled = false;
-    if (!signedIn || offline.offlineMode) {
+    if (!signedIn) {
       setMyPublishedStoryIds(new Set());
       return;
     }
@@ -145,7 +138,7 @@ export function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, user?.id, offline.offlineMode]);
+  }, [signedIn, user?.id]);
 
   // Warm the search index during idle time so the first search doesn't build
   // it on the input-latency critical path.

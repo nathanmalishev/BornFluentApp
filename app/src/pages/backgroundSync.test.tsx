@@ -93,6 +93,66 @@ describe('background API sync', () => {
     });
   });
 
+  it('switches to the Vocab screen immediately and refreshes counts in the background', async () => {
+    const base = defaultApiMock({ signedIn: true });
+    const calls: Array<{ method: string; path: string }> = [];
+    let remoteReady = false;
+    const remoteWord = wordProgress(14, 'known', {
+      dueAt: null,
+      updatedAt: new Date(Date.now() + 120_000).toISOString(),
+    });
+    const api: MockApiHandler = (req) => {
+      calls.push({ method: req.method, path: req.path });
+      if (req.path === '/api/v1/sync' && req.method === 'GET') {
+        return {
+          revision: remoteReady ? 2 : 0,
+          settings: null,
+          wordProgress: remoteReady ? [remoteWord] : [],
+          categories: [],
+          storyProgress: [],
+          listeningMisses: [],
+          votes: [],
+        };
+      }
+      return base(req);
+    };
+
+    await renderApp({
+      route: '/',
+      signedIn: true,
+      api,
+      state: {
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', {
+            updatedAt: '2020-01-01T00:00:00.000Z',
+          }),
+        },
+      },
+    });
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'GET' && c.path === '/api/v1/sync')).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    remoteReady = true;
+    calls.length = 0;
+
+    fireEvent.click(document.getElementById('nav-vocab')!);
+
+    // Screen changes synchronously: no loading fallback and no waiting on the API.
+    expect(document.querySelector('[data-route-loading="true"]')).toBeNull();
+    expect(document.getElementById('vocab-page')).not.toBeNull();
+    expect(document.getElementById('known-count')?.textContent).toBe('0');
+
+    // The refresh still runs in the background and updates the counts.
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'GET' && c.path === '/api/v1/sync')).toBe(true);
+    });
+    await waitFor(() => {
+      expect(document.getElementById('known-count')?.textContent).toBe('1');
+    });
+  });
+
   it('sends marked vocabulary words to the API asynchronously', async () => {
     const base = defaultApiMock({ signedIn: true });
     const posts: any[] = [];

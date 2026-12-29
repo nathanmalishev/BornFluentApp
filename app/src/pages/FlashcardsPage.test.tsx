@@ -69,12 +69,18 @@ describe('FlashcardsPage', () => {
     expect(byId('show-answer-button')).not.toBeNull();
     expect(byId('rate-good')).toBeNull();
     expect(byId('flashcard-pinyin')).toBeNull();
+    expect(byId('flashcard-pleco')).toBeNull();
 
     fireEvent.click(byId('show-answer-button')!);
 
     await waitFor(() => {
       expect(byId('flashcard-pinyin')?.textContent).toBe('píngguǒ');
     });
+    const pleco = byId('flashcard-pleco');
+    expect(pleco?.tagName).toBe('A');
+    expect(pleco?.getAttribute('href')).toContain(
+      'plecoapi://x-callback-url/df?hw=%E8%8B%B9%E6%9E%9C&py=p%C3%ADnggu%C7%92&sec=dict',
+    );
     expect(byId('flashcard')?.textContent).toContain('apple');
     expect(byId('rate-again')?.textContent).toContain('Again');
     expect(byId('rate-again')?.textContent).toContain('10m');
@@ -176,6 +182,63 @@ describe('FlashcardsPage', () => {
     expect(sentence.className).not.toContain('truncate');
     expect(sentence.className).toContain('whitespace-normal');
     expect(sentence.className).toContain('break-words');
+  });
+
+  it('reviews all words in a category when all=true, ignoring due dates and status', async () => {
+    await renderApp({
+      route: '/vocab/review?category=1&all=true',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, categoryId: 1 }),
+          '13': wordProgress(13, 'learning', { dueAt: FUTURE, categoryId: 1 }),
+          '6': wordProgress(6, 'known', { dueAt: null, categoryId: 1 }),
+          '15': wordProgress(15, 'saved', { dueAt: null, categoryId: 1 }),
+          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, categoryId: null }),
+        },
+      },
+    });
+
+    expect(byId('flashcard-all-words-label')?.textContent).toContain('All words');
+    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 4');
+    expect(byId('flashcard-remaining')?.textContent).toBe('4 remaining');
+
+    fireEvent.click(byId('show-answer-button')!);
+    fireEvent.click(byId('rate-good')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 1 of 4');
+    });
+    expect(byId('flashcard-remaining')?.textContent).toBe('3 remaining');
+  });
+
+  it('can switch from reviewing all words in a category to due-only cards', async () => {
+    await renderApp({
+      route: '/vocab/review?category=1&all=true',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, categoryId: 1 }),
+          '13': wordProgress(13, 'learning', { dueAt: FUTURE, categoryId: 1 }),
+          '6': wordProgress(6, 'known', { dueAt: null, categoryId: 1 }),
+          '15': wordProgress(15, 'saved', { dueAt: null, categoryId: 1 }),
+          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, categoryId: null }),
+        },
+      },
+    });
+
+    expect(byId('flashcard-all-words-label')?.textContent).toContain('All words');
+    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 4');
+    expect(byId('flashcard-review-due-only')).not.toBeNull();
+
+    fireEvent.click(byId('flashcard-review-due-only')!);
+    await waitFor(() => {
+      expect(byId('flashcard-all-words-label')).toBeNull();
+    });
+    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
   });
 
   it('shows the empty state when no words are due', async () => {

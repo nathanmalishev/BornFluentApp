@@ -207,6 +207,34 @@ describe('VocabPage', () => {
     expect(byId('start-review-link')?.getAttribute('href')).toBe('/vocab/review');
   });
 
+  it('offers reviewing every word in a selected category even when none are due', async () => {
+    await renderApp({
+      route: '/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+        wordProgress: {
+          '14': wordProgress(14, 'learning', { dueAt: FUTURE, categoryId: 1 }),
+          '13': wordProgress(13, 'known', { dueAt: null, categoryId: 1 }),
+          '6': wordProgress(6, 'needs_practice', { dueAt: PAST, categoryId: null }),
+        },
+      },
+    });
+
+    expect(byId('review-entire-category-link')).toBeNull();
+    const select = byId('vocab-category-filter') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: '1' } });
+
+    expect(byId('due-count')?.textContent).toBe('0');
+    expect((byId('start-review-link') as HTMLButtonElement).disabled).toBe(true);
+    const reviewAll = byId('review-entire-category-link') as HTMLAnchorElement;
+    expect(reviewAll).not.toBeNull();
+    expect(reviewAll.getAttribute('href')).toBe('/vocab/review?category=1&all=true');
+    expect(reviewAll.textContent).toContain('Review entire category');
+    expect(reviewAll.textContent).toContain('2 words');
+  });
+
   it('marks a word as known or needs practice from the list', async () => {
     await renderApp({
       route: '/vocab',
