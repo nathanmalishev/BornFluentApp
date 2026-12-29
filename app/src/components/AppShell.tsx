@@ -6,6 +6,7 @@ import { GlobalMediaBar } from './GlobalMediaBar';
 import { SyncConflictDialog } from './SyncConflictDialog';
 import { useApp } from '../lib/store';
 import { usePlayer } from '../lib/audio/PlayerProvider';
+import { hapticLightImpact } from '../lib/haptics';
 
 export type NavKey = 'library' | 'vocab' | 'practice' | 'settings' | 'account';
 
@@ -117,6 +118,7 @@ function NavLink({
     <Link
       id={id}
       to={href}
+      onClick={() => hapticLightImpact()}
       aria-current={active ? 'page' : undefined}
       className={[
         'touch-manipulation flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1 py-2 text-[0.64rem] font-semibold tracking-tight transition-all duration-100 active:scale-95',

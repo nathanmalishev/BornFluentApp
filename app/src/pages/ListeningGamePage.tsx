@@ -12,6 +12,7 @@ import { Icon } from '../components/Icon';
 import { speakZh, stopSpeech } from '../components/games/speech';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/store';
+import { hapticForScore } from '../lib/haptics';
 import {
   DEFAULT_LIMIT,
   PASSING_SCORE,
@@ -624,6 +625,10 @@ export function ListeningGamePage() {
       return;
     }
     const nextHistory = [...history, score];
+    if (nextHistory.length >= DEFAULT_LIMIT) {
+      const avg = nextHistory.reduce((sum, value) => sum + value, 0) / nextHistory.length;
+      hapticForScore(avg);
+    }
     applyParams(
       buildSessionParams(
         level,

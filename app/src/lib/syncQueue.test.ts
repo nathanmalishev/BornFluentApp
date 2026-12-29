@@ -5,13 +5,18 @@ import {
   enqueueCategory,
   enqueueDeletedCategory,
   enqueueDeletedListeningMiss,
+  enqueueDeletedStoryProgress,
+  enqueueDeletedWordProgress,
   enqueueListeningMiss,
   enqueueSettings,
   enqueueStoryProgress,
   enqueueWordProgress,
   hasPendingOutbox,
   mergeByUpdatedAt,
+  normalizeOutbox,
   prepareOutbox,
+  suppressedStoryKeys,
+  suppressedWordKeys,
   takeOutboxBatch,
 } from './syncQueue';
 
@@ -105,6 +110,45 @@ describe('syncQueue outbox', () => {
     batch = takeOutboxBatch(outbox)!;
     expect(batch.payload.listeningMisses).toHaveLength(1);
     expect(batch.payload.deleteListeningMisses).toBeUndefined();
+  });
+
+  it('persists local suppression tombstones without queuing server work and clears them on re-add', () => {
+    let outbox = createEmptyOutbox(7);
+    outbox = enqueueWordProgress(outbox, 7, {
+      dictionaryEntryId: 42,
+      status: 'learning',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    outbox = enqueueDeletedWordProgress(outbox, 7, 42);
+    expect(outbox.wordProgress).toEqual({});
+    expect(suppressedWordKeys(outbox).has('42')).toBe(true);
+    expect(hasPendingOutbox(outbox)).toBe(false);
+    expect(pendingOutboxCount(outbox)).toBe(0);
+    expect(takeOutboxBatch(outbox)).toBeNull();
+
+    const normalized = normalizeOutbox(JSON.parse(JSON.stringify(outbox)));
+    expect(suppressedWordKeys(normalized).has('42')).toBe(true);
+    expect(normalized.suppressedWordProgress['42'].value).toBe(42);
+
+    outbox = enqueueWordProgress(outbox, 7, {
+      dictionaryEntryId: 42,
+      status: 'known',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+    expect(suppressedWordKeys(outbox).has('42')).toBe(false);
+    expect(hasPendingOutbox(outbox)).toBe(true);
+
+    let storyOutbox = createEmptyOutbox(7);
+    storyOutbox = enqueueDeletedStoryProgress(storyOutbox, 7, 9);
+    expect(suppressedStoryKeys(storyOutbox).has('9')).toBe(true);
+    expect(hasPendingOutbox(storyOutbox)).toBe(false);
+    storyOutbox = enqueueStoryProgress(storyOutbox, 7, {
+      storyId: 9,
+      percentComplete: 5,
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+    expect(suppressedStoryKeys(storyOutbox).has('9')).toBe(false);
+    expect(hasPendingOutbox(storyOutbox)).toBe(true);
   });
 });
 

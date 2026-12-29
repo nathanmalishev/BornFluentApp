@@ -7,7 +7,10 @@ export interface WordSheetData {
   tokenKey: string;
   sentenceId: number | null;
   entryId: number | null;
+  /** Canonical simplified surface used for Pleco and stored lookups. */
   surface: string;
+  /** Display-only surface (honours the Simplified/Traditional preference). */
+  displaySurface?: string;
   pinyin: string;
   hskLevel: number | null;
   definitions: string[];
@@ -50,6 +53,7 @@ export interface WordSheetProps {
 /** Port of `ReaderComponents.word_sheet/1` + `.WordMarking` hook behavior. */
 export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: WordSheetProps) {
   const hasEntry = wordSheet.entryId != null;
+  const displaySurface = wordSheet.displaySurface || wordSheet.surface;
 
   return (
     <div
@@ -80,9 +84,10 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
                   id="word-sheet-pleco"
                   word={wordSheet.surface}
                   pinyin={wordSheet.pinyin}
+                  ariaLabel={`Open ${displaySurface} in Pleco`}
                   className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
-                  {wordSheet.surface}
+                  {displaySurface}
                 </PlecoLink>
               </h2>
               <span id="word-sheet-pinyin" className="text-base text-base-content/65">

@@ -234,6 +234,15 @@ export function AccountPage() {
               ? 'Your activity history and goals are stored on this device only — never uploaded.'
               : 'Local analytics are turned off. New activity will not be recorded.'}
           </p>
+          <Link
+            id="account-progress-link"
+            to="/progress"
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <Icon name="hero-chart-bar" className="size-3.5" />
+            Full progress
+            <Icon name="hero-chevron-right" className="size-3.5" />
+          </Link>
 
           {!hasAnalyticsActivity ? (
             <div

@@ -39,6 +39,117 @@ export function stopClip(): void {
     audio.load();
   }
   currentKey = null;
+  cancelAllPreloads();
+}
+
+// ---------------------------------------------------------------------------
+// Idle-time audio preloading (reuses resolveMedia + offline cache paths)
+// ---------------------------------------------------------------------------
+const preloadElements = new Map<string, HTMLAudioElement>();
+interface PreloadOperation {
+  cancelled: boolean;
+  promise: Promise<boolean>;
+}
+const preloadInFlight = new Map<string, PreloadOperation>();
+
+export function cancelPreload(key: string): void {
+  const trimmed = typeof key === 'string' ? key.trim() : '';
+  const element = preloadElements.get(trimmed);
+  if (element) {
+    try {
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+    } catch {
+      /* ignore teardown errors */
+    }
+    preloadElements.delete(trimmed);
+  }
+  if (trimmed) {
+    const operation = preloadInFlight.get(trimmed);
+    if (operation) {
+      operation.cancelled = true;
+      preloadInFlight.delete(trimmed);
+    }
+  }
+}
+
+export function cancelAllPreloads(): void {
+  const keys = new Set([
+    ...preloadElements.keys(),
+    ...preloadInFlight.keys(),
+  ]);
+  for (const key of keys) cancelPreload(key);
+}
+
+export function preloadedClipKeys(): string[] {
+  return Array.from(preloadElements.keys());
+}
+
+export function preloadedClipCount(): number {
+  return preloadElements.size;
+}
+
+/**
+ * Warms the resolved media URL (offline blob / native file path / remote URL)
+ * for an upcoming clip so playback starts immediately. Safe to cancel via an
+ * AbortSignal; resolves `true` when the clip is ready.
+ */
+export async function preloadClipKey(
+  key: string,
+  opts: { signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const trimmed = typeof key === 'string' ? key.trim() : '';
+  if (!trimmed || opts.signal?.aborted) return false;
+  if (preloadElements.has(trimmed)) return true;
+  const existing = preloadInFlight.get(trimmed);
+  if (existing && !existing.cancelled) return existing.promise;
+  const operation: PreloadOperation = {
+    cancelled: false,
+    promise: Promise.resolve(false),
+  };
+  const signal = opts.signal;
+  const onAbort = () => {
+    operation.cancelled = true;
+    if (preloadInFlight.get(trimmed) === operation) {
+      preloadInFlight.delete(trimmed);
+    }
+  };
+  if (signal) {
+    if (signal.aborted) {
+      operation.cancelled = true;
+    } else {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  }
+  const task = (async () => {
+    try {
+      const resolved = await resolveMedia(trimmed);
+      if (operation.cancelled || signal?.aborted) return false;
+      if (typeof Audio !== 'undefined' && resolved.webUrl) {
+        const element = new Audio();
+        element.preload = 'auto';
+        element.src = resolved.webUrl;
+        try {
+          element.load();
+        } catch {
+          /* jsdom / restricted WebViews */
+        }
+        preloadElements.set(trimmed, element);
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      if (preloadInFlight.get(trimmed) === operation) {
+        preloadInFlight.delete(trimmed);
+      }
+    }
+  })();
+  operation.promise = task;
+  if (!operation.cancelled) preloadInFlight.set(trimmed, operation);
+  return task;
 }
 
 export async function playUrl(url: string, opts: ClipPlayOptions = {}): Promise<void> {

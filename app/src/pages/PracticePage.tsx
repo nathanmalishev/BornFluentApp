@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon';
 import { api, mediaUrl } from '../lib/api';
 import { playSentenceClip, playWordClip, stopClip } from '../lib/audio/clipPlayer';
 import { toneClass, toneOf } from '../lib/readerHelpers';
+import { entryDisplay, sentenceDisplay } from '../lib/script';
 import { useApp } from '../lib/store';
 import type { DictionaryEntry } from '../lib/types';
 import { PitchChart, type RecordingDetail } from '../components/practice/PitchChart';
@@ -401,7 +402,7 @@ export function PracticePage() {
                         id="practice-word-hanzi"
                         className="font-cjk text-3xl font-semibold leading-tight tracking-tight sm:text-4xl"
                       >
-                        {wordEntry.simplified}
+                        {entryDisplay(wordEntry, settings.script)}
                       </h2>
                       <span
                         id="practice-word-pinyin"

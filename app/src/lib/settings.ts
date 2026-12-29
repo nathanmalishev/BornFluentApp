@@ -17,12 +17,16 @@ export type FontSize = (typeof FONT_SIZES)[number];
 export const FLASHCARD_MODES = ["read", "listen", "both"] as const;
 export type FlashcardMode = (typeof FLASHCARD_MODES)[number];
 
+export const SCRIPTS = ["simplified", "traditional"] as const;
+export type Script = (typeof SCRIPTS)[number];
+
 export interface UserSettings {
   pinyinMode: PinyinMode;
   showEnglish: boolean;
   toneColors: boolean;
   theme: Theme;
   fontSize: FontSize;
+  script: Script;
   playbackSpeed: number;
   autoScroll: boolean;
   continuousReading: boolean;
@@ -39,6 +43,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   toneColors: true,
   theme: "light",
   fontSize: "medium",
+  script: "simplified",
   playbackSpeed: 1.0,
   autoScroll: true,
   continuousReading: true,
@@ -55,6 +60,7 @@ export const SETTINGS_KEYS: readonly (keyof UserSettings)[] = [
   "toneColors",
   "theme",
   "fontSize",
+  "script",
   "playbackSpeed",
   "autoScroll",
   "continuousReading",
@@ -92,6 +98,11 @@ export function fontSizes(): readonly FontSize[] {
 /** Allowed flashcard study modes. */
 export function flashcardModes(): readonly FlashcardMode[] {
   return FLASHCARD_MODES;
+}
+
+/** Allowed Chinese display scripts. */
+export function scripts(): readonly Script[] {
+  return SCRIPTS;
 }
 
 /** Returns a copy of the documented default settings map. */
@@ -234,6 +245,7 @@ export function validateSettings(
   validateBooleanField(errors, "toneColors", settings.toneColors);
   validateEnumField(errors, "theme", settings.theme, THEMES);
   validateEnumField(errors, "fontSize", settings.fontSize, FONT_SIZES);
+  validateEnumField(errors, "script", settings.script, SCRIPTS);
   validateSpeedField(errors, "playbackSpeed", settings.playbackSpeed);
   validateBooleanField(errors, "autoScroll", settings.autoScroll);
   validateBooleanField(

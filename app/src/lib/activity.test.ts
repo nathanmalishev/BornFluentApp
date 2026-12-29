@@ -5,6 +5,7 @@ import {
   computeActivityAnalytics,
   computeGoalProgress,
   computeStreak,
+  computeStreakMilestones,
   dayKeysEndingAt,
   dayOffset,
   localDateKey,
@@ -202,6 +203,26 @@ describe('goal progress and analytics', () => {
     expect(thirty.totals.events).toBe(6);
   });
 
+  it('supports the cloze activity type in analytics', () => {
+    const events = [
+      event({ localDate: '2026-01-10', type: 'cloze', hskLevel: 1, score: 100 }),
+      event({ localDate: '2026-01-09', type: 'cloze', hskLevel: 1, score: 0 }),
+    ];
+    const analytics = computeActivityAnalytics(events, { todayKey: '2026-01-10', rangeDays: 7 });
+    expect(analytics.byType.cloze).toBe(2);
+    expect(analytics.totals.events).toBe(2);
+    expect(analytics.byHsk[1].events).toBe(2);
+  });
+
+  it('supports the daily challenge activity type in analytics', () => {
+    const events = [
+      event({ localDate: '2026-01-10', type: 'daily_challenge', score: 80, count: 1 }),
+    ];
+    const analytics = computeActivityAnalytics(events, { todayKey: '2026-01-10', rangeDays: 7 });
+    expect(analytics.byType.daily_challenge).toBe(1);
+    expect(analytics.totals.events).toBe(1);
+  });
+
   it('prunes events older than the retention window', () => {
     const kept = pruneActivityEvents(
       [
@@ -213,6 +234,33 @@ describe('goal progress and analytics', () => {
       5,
     );
     expect(kept.map((e) => e.localDate)).toEqual(['2026-01-10']);
+  });
+});
+
+describe('computeStreakMilestones', () => {
+  it('computes earned milestones and next milestone copy from longest/current', () => {
+    const none = computeStreakMilestones(0, 0);
+    expect(none.earnedCount).toBe(0);
+    expect(none.next).toBe(7);
+    expect(none.daysToNext).toBe(7);
+    expect(none.nextCopy).toContain('Next milestone: 7 days');
+    expect(none.milestones.map((m) => [m.days, m.earned])).toEqual([
+      [7, false],
+      [30, false],
+      [100, false],
+    ]);
+
+    const seven = computeStreakMilestones(7, 7);
+    expect(seven.earnedCount).toBe(1);
+    expect(seven.milestones[0].earned).toBe(true);
+    expect(seven.next).toBe(30);
+    expect(seven.daysToNext).toBe(23);
+
+    const all = computeStreakMilestones(12, 120);
+    expect(all.earnedCount).toBe(3);
+    expect(all.next).toBeNull();
+    expect(all.daysToNext).toBeNull();
+    expect(all.nextCopy).toBe('All streak milestones earned!');
   });
 });
 

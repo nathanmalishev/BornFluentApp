@@ -11,6 +11,7 @@ import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { formatDefinitions } from '../components/games/format';
 import { speakZh, stopSpeech } from '../components/games/speech';
+import { hapticForScore } from '../lib/haptics';
 import { useApp } from '../lib/store';
 import {
   TONE_GUESS_LEVELS,
@@ -486,6 +487,9 @@ export function ToneGuessPage() {
 
   const nextQuestion = () => {
     if (!answered || !current || !sessionSource) return;
+    if (lastRound(questionIndex, total)) {
+      hapticForScore(total > 0 ? (correctCount / total) * 100 : 0);
+    }
     applyParams(
       buildToneGuessParams(
         sessionSource,

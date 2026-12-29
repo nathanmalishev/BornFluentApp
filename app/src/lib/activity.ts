@@ -13,6 +13,8 @@ export type ActivityType =
   | 'word_reviewed'
   | 'listening_graded'
   | 'tone_guess'
+  | 'cloze'
+  | 'daily_challenge'
   | 'number_game'
   | 'practice_assessed'
   | 'custom_story_generated';
@@ -24,6 +26,8 @@ export const ACTIVITY_TYPES: readonly ActivityType[] = [
   'word_reviewed',
   'listening_graded',
   'tone_guess',
+  'cloze',
+  'daily_challenge',
   'number_game',
   'practice_assessed',
   'custom_story_generated',
@@ -352,6 +356,50 @@ export function computeStreak(
     lastActiveDate: latest,
     graceUsed,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Streak milestones
+// ---------------------------------------------------------------------------
+
+export const STREAK_MILESTONES = [7, 30, 100] as const;
+
+export interface StreakMilestone {
+  days: number;
+  earned: boolean;
+}
+
+export interface StreakMilestoneStatus {
+  milestones: StreakMilestone[];
+  earnedCount: number;
+  next: number | null;
+  daysToNext: number | null;
+  nextCopy: string;
+}
+
+/** Pure milestone computation from current/longest streak values. */
+export function computeStreakMilestones(
+  current: number,
+  longest: number,
+): StreakMilestoneStatus {
+  const safeCurrent = Math.max(0, Math.floor(Number.isFinite(current) ? current : 0));
+  const safeLongest = Math.max(
+    safeCurrent,
+    Math.floor(Number.isFinite(longest) ? longest : 0),
+  );
+  const milestones: StreakMilestone[] = STREAK_MILESTONES.map((days) => ({
+    days,
+    earned: safeLongest >= days,
+  }));
+  const earnedCount = milestones.filter((milestone) => milestone.earned).length;
+  const nextMilestone = milestones.find((milestone) => !milestone.earned) ?? null;
+  const next = nextMilestone ? nextMilestone.days : null;
+  const daysToNext = next === null ? null : Math.max(0, next - safeLongest);
+  const nextCopy =
+    next === null
+      ? 'All streak milestones earned!'
+      : `Next milestone: ${next} days · ${daysToNext} to go`;
+  return { milestones, earnedCount, next, daysToNext, nextCopy };
 }
 
 // ---------------------------------------------------------------------------

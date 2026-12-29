@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
@@ -8,6 +8,7 @@ import { cachedSizeBytes } from '../lib/mediaStore';
 import { RetentionSettings } from '../components/retention/RetentionSettings';
 import { PackList } from '../components/offline/PackList';
 import { SyncStatus } from '../components/SyncStatus';
+import { BackupRestore } from '../components/BackupRestore';
 
 const PINYIN_OPTIONS = [
   { value: 'off', label: 'Off', subtitle: 'No pinyin', icon: 'hero-eye-slash' },
@@ -26,6 +27,11 @@ const FONT_SIZE_OPTIONS = [
   { value: 'medium', label: 'Medium', subtitle: 'Default' },
   { value: 'large', label: 'Large', subtitle: 'Comfortable' },
   { value: 'xlarge', label: 'XL', subtitle: 'Largest' },
+] as const;
+
+const SCRIPT_OPTIONS = [
+  { value: 'simplified', label: 'Simplified', subtitle: '简体' },
+  { value: 'traditional', label: 'Traditional', subtitle: '繁體' },
 ] as const;
 
 const SPEED_PRESETS = ['0.5', '0.75', '1.0', '1.25', '1.5', '2.0'];
@@ -248,6 +254,41 @@ export function SettingsPage() {
   const [pending, setPending] = useState<UserSettings>({ ...settings });
   const [shadowPauseCustom, setShadowPauseCustom] = useState(() => !pausePreset(settings.shadowPauseSeconds));
   const [repeatPauseCustom, setRepeatPauseCustom] = useState(() => !pausePreset(settings.repeatPauseSeconds));
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const lastSettingsRef = useRef(settings);
+
+  // External settings updates (backup import, sync hydration) should refresh
+  // the visible controls without requiring a remount. Preserve any invalid
+  // in-progress numeric input locally until the user finishes editing it.
+  useEffect(() => {
+    if (settings === lastSettingsRef.current) return;
+    lastSettingsRef.current = settings;
+    const previousPending = pendingRef.current;
+    const pendingErrors = validateSettings(previousPending);
+    const nextPending: UserSettings = { ...settings };
+    if (pendingErrors.playbackSpeed) {
+      nextPending.playbackSpeed = previousPending.playbackSpeed;
+    }
+    if (pendingErrors.shadowPauseSeconds) {
+      nextPending.shadowPauseSeconds = previousPending.shadowPauseSeconds;
+    }
+    if (pendingErrors.repeatPauseSeconds) {
+      nextPending.repeatPauseSeconds = previousPending.repeatPauseSeconds;
+    }
+    pendingRef.current = nextPending;
+    setPending(nextPending);
+    setShadowPauseCustom(
+      pendingErrors.shadowPauseSeconds
+        ? true
+        : !pausePreset(settings.shadowPauseSeconds),
+    );
+    setRepeatPauseCustom(
+      pendingErrors.repeatPauseSeconds
+        ? true
+        : !pausePreset(settings.repeatPauseSeconds),
+    );
+  }, [settings]);
 
   const errors = useMemo(() => validateSettings(pending), [pending]);
 
@@ -428,20 +469,31 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              <div id="traditional-note" className="flex items-center gap-3 px-4 py-3.5 opacity-75">
-                <IconTile name="hero-language" tone="bg-base-300/70 text-base-content/50" />
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-[0.95rem] font-medium leading-snug">
-                    Traditional Chinese
-                    <span className="inline-flex items-center rounded-full bg-base-300/70 px-2 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wider text-base-content/50">
-                      Phase 2
-                    </span>
+              <div className="space-y-3 px-4 py-3.5">
+                <div className="space-y-0.5">
+                  <p id="script-label" className="text-[0.95rem] font-medium leading-snug">
+                    Chinese characters
                   </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-base-content/45">
-                    Simplified Chinese only for now. Traditional character display is coming later.
+                  <p className="text-xs leading-relaxed text-base-content/50">
+                    Choose how Chinese text is displayed. This changes the display only — audio and saved words stay the same.
                   </p>
                 </div>
-                <Icon name="hero-lock-closed" className="size-4 shrink-0 text-base-content/35" />
+                <div role="group" aria-labelledby="script-label">
+                  <SegmentedGroup>
+                    {SCRIPT_OPTIONS.map((option) => (
+                      <OptionChip
+                        key={option.value}
+                        id={`script-${option.value}`}
+                        field="script"
+                        value={option.value}
+                        label={option.label}
+                        subtitle={option.subtitle}
+                        active={pending.script === option.value}
+                        onClick={() => patch({ script: option.value })}
+                      />
+                    ))}
+                  </SegmentedGroup>
+                </div>
               </div>
             </SettingsCard>
           </section>
@@ -886,6 +938,16 @@ export function SettingsPage() {
             />
             <PackList />
           </div>
+        </section>
+
+        <section id="backup-section" className="space-y-2.5">
+          <SectionHeader
+            title="Backup & restore"
+            description="Export your local settings and learning progress, or restore from a file."
+          />
+          <SettingsCard>
+            <BackupRestore />
+          </SettingsCard>
         </section>
       </div>
     </AppShell>

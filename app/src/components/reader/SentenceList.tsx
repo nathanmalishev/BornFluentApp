@@ -9,6 +9,8 @@ import {
 import type { UserSettings } from '../../lib/settings';
 import type { WordStatus } from '../../lib/store';
 import type { ReaderSegment } from '../../lib/readerHelpers';
+import type { DictionaryIndex } from '../../lib/catalog';
+import { sentenceDisplay, tokenDisplay } from '../../lib/script';
 import type { SentenceView, TokenView } from './readerModel';
 
 export interface SentenceListProps {
@@ -16,6 +18,7 @@ export interface SentenceListProps {
   sentences: SentenceView[];
   currentSentenceId: number | null;
   settings: UserSettings;
+  dictionary: DictionaryIndex;
   statusForEntry: (entryId: number | null) => WordStatus | 'new';
   activeTokenKey: string | null;
   activeSentenceId?: number | null;
@@ -29,6 +32,7 @@ export function SentenceList({
   sentences,
   currentSentenceId,
   settings,
+  dictionary,
   statusForEntry,
   activeTokenKey,
   activeSentenceId = currentSentenceId,
@@ -43,6 +47,7 @@ export function SentenceList({
           sentence={sentence}
           current={sentence.id === currentSentenceId}
           settings={settings}
+          dictionary={dictionary}
           statusForEntry={statusForEntry}
           activeTokenKey={
             activeSentenceId == null || sentence.id === activeSentenceId ? activeTokenKey : null
@@ -59,6 +64,7 @@ const SentenceBlock = memo(function SentenceBlock({
   sentence,
   current,
   settings,
+  dictionary,
   statusForEntry,
   activeTokenKey,
   onSentenceClick,
@@ -67,6 +73,7 @@ const SentenceBlock = memo(function SentenceBlock({
   sentence: SentenceView;
   current: boolean;
   settings: UserSettings;
+  dictionary: DictionaryIndex;
   statusForEntry: (entryId: number | null) => WordStatus | 'new';
   activeTokenKey: string | null;
   onSentenceClick: (sentence: SentenceView) => void;
@@ -119,6 +126,7 @@ const SentenceBlock = memo(function SentenceBlock({
                   segment={segment}
                   sentence={sentence}
                   settings={settings}
+                  dictionary={dictionary}
                   statusForEntry={statusForEntry}
                   activeTokenKey={activeTokenKey}
                   onTokenClick={onTokenClick}
@@ -129,7 +137,11 @@ const SentenceBlock = memo(function SentenceBlock({
         </div>
       ) : (
         <p className={['font-cjk leading-[1.6] tracking-tight', fontSizeClass(settings.fontSize)].join(' ')}>
-          {sentence.zhText}
+          {sentenceDisplay(
+            { zhText: sentence.zhText, tokens: sentence.tokens },
+            dictionary,
+            settings.script,
+          )}
         </p>
       )}
 
@@ -149,6 +161,7 @@ function SentenceSegment({
   segment,
   sentence,
   settings,
+  dictionary,
   statusForEntry,
   activeTokenKey,
   onTokenClick,
@@ -156,6 +169,7 @@ function SentenceSegment({
   segment: ReaderSegment<TokenView>;
   sentence: SentenceView;
   settings: UserSettings;
+  dictionary: DictionaryIndex;
   statusForEntry: (entryId: number | null) => WordStatus | 'new';
   activeTokenKey: string | null;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
@@ -164,10 +178,16 @@ function SentenceSegment({
     return <span className="whitespace-pre font-cjk leading-[1.35]">{segment.text}</span>;
   }
   const token = segment.token;
+  const entry = token.entryId != null ? dictionary.byId.get(token.entryId) ?? null : null;
+  const displaySurface = tokenDisplay(
+    { surface: segment.surface, entryId: token.entryId },
+    entry,
+    settings.script,
+  );
   return (
     <TokenSpan
       token={token}
-      surface={segment.surface}
+      surface={displaySurface}
       sentence={sentence}
       settings={settings}
       status={statusForEntry(token.entryId)}
@@ -210,13 +230,13 @@ function TokenSpan({
       data-start-ms={token.timed && token.startMs !== null ? token.startMs : undefined}
       data-end-ms={token.timed && token.endMs !== null ? token.endMs : undefined}
       data-word-index={token.wordIndex ?? undefined}
-      data-surface={token.surface}
+      data-surface={surface}
       data-tone={token.tone ?? undefined}
       data-status={status}
       data-entry-id={token.entryId ?? undefined}
       data-pinyin={token.pinyin}
       data-active={active ? 'true' : undefined}
-      aria-label={token.surface}
+      aria-label={surface}
       className={[
         'group relative inline-flex flex-col items-center rounded-lg px-0.5 align-baseline transition-colors duration-150',
         'hover:bg-base-200/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',

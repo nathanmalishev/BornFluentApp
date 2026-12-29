@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon';
 import { PlecoLink } from '../components/PlecoLink';
 import { useApp, type ImportResult, type WordProgress, type WordStatus } from '../lib/store';
 import { dueLabel, intervalLabel, type FlashcardProgress } from '../lib/flashcards';
+import { entryDisplay } from '../lib/script';
 import type { DictionaryEntry } from '../lib/types';
 import {
   HskBadge,
@@ -62,14 +63,17 @@ const VocabCard = memo(function VocabCard({
   progress,
   entry,
   categoryName,
+  script,
   onMarkWord,
 }: {
   progress: WordProgress;
   entry: DictionaryEntry;
   categoryName: string | null;
+  script: 'simplified' | 'traditional';
   onMarkWord: (entryId: number, status: WordStatus) => void;
 }) {
   const interval = intervalLabel(progress);
+  const displayWord = entryDisplay(entry, script);
   return (
     <article
       id={`vocab-word-${entry.id}`}
@@ -83,9 +87,10 @@ const VocabCard = memo(function VocabCard({
                 id={`vocab-pleco-${entry.id}`}
                 word={entry.simplified}
                 pinyin={entry.pinyin}
+                ariaLabel={`Open ${displayWord} in Pleco`}
                 className="inline-flex items-baseline gap-1.5 underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                {entry.simplified}
+                {displayWord}
               </PlecoLink>
             </h3>
             {entry.pinyin && entry.pinyin !== '' && (
@@ -157,6 +162,7 @@ export function VocabPage() {
   const {
     wordProgress,
     dictionary,
+    settings,
     categories,
     markWord,
     importWords,
@@ -651,6 +657,44 @@ export function VocabPage() {
         </Link>
 
         <Link
+          id="daily-challenge-link"
+          to="/vocab/daily"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+              <Icon name="hero-calendar-days" className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold tracking-tight">Daily challenge</p>
+              <p className="text-xs text-base-content/65">
+                A short mixed challenge that keeps your streak alive.
+              </p>
+            </div>
+          </div>
+          <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+        </Link>
+
+        <Link
+          id="cloze-link"
+          to="/vocab/cloze"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+              <Icon name="hero-document-text" className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold tracking-tight">Cloze</p>
+              <p className="text-xs text-base-content/65">
+                Read a sentence and choose the missing word.
+              </p>
+            </div>
+          </div>
+          <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+        </Link>
+
+        <Link
           id="listening-game-link"
           to="/vocab/listen"
           className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -797,6 +841,7 @@ export function VocabPage() {
               progress={progress}
               entry={entry}
               categoryName={categoryName}
+              script={settings.script}
               onMarkWord={markWord}
             />
           ))}

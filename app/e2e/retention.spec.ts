@@ -46,6 +46,11 @@ test('retention: review updates streak/goal, account analytics, goal persists af
   await expect(page.locator('#progress-streak-current')).toHaveText('1');
   await expect(page.locator('#progress-week-reviews')).toHaveText('2 reviews');
   await expect(page.locator('#progress-privacy')).toContainText('On this device');
+  await expect(page.locator('#progress-milestone-7')).toHaveAttribute('data-earned', 'false');
+  await expect(page.locator('#progress-milestone-next')).toContainText('Next milestone: 7 days');
+  await expect(page.locator('#progress-weekly-recap')).toBeVisible();
+  await expect(page.locator('#progress-recap-reviews')).toHaveText('2');
+  await expect(page.locator('#progress-recap-next-link')).toBeVisible();
 
   // Account analytics view reflects local events and privacy copy.
   await page.goto('/account');
@@ -56,6 +61,7 @@ test('retention: review updates streak/goal, account analytics, goal persists af
   await expect(page.locator('#account-analytics-section')).toContainText(
     'stored on this device only',
   );
+  await expect(page.locator('#account-progress-link')).toHaveAttribute('href', '/progress');
 
   // Change the daily review goal in Settings; it saves immediately.
   await page.goto('/settings');
@@ -74,4 +80,105 @@ test('retention: review updates streak/goal, account analytics, goal persists af
   await waitForBoot(page);
   await expect(page.locator('#streak-count')).toHaveText('1');
   await expect(page.locator('#daily-goal-progress')).toContainText('2 / 8 reviews');
+});
+
+test('retention: daily challenge completes, updates progress/streak, and persists after reload', async ({
+  page,
+  request,
+}) => {
+  await resetApi(request);
+  await login(page);
+
+  await page.goto('/');
+  await waitForBoot(page);
+  await expect(page.locator('#library-daily-challenge-link')).toHaveAttribute(
+    'href',
+    '/vocab/daily',
+  );
+  await expect(page.locator('#library-daily-challenge-link')).toHaveAttribute(
+    'data-completed',
+    'false',
+  );
+
+  await page.goto('/progress');
+  await waitForBoot(page);
+  await expect(page.locator('#progress-daily-challenge-link')).toHaveAttribute(
+    'data-completed',
+    'false',
+  );
+
+  await page.goto('/vocab/daily');
+  await waitForBoot(page);
+  await expect(page.locator('#daily-status')).toHaveAttribute('data-status', 'not_started');
+  await page.click('#daily-start');
+  await expect(page.locator('#daily-arena')).toBeVisible();
+
+  let guard = 0;
+  while (guard < 15 && (await page.locator('#daily-arena').isVisible().catch(() => false))) {
+    guard += 1;
+    await page.locator('#daily-options button').first().click();
+    await expect(page.locator('#daily-feedback')).toBeVisible();
+    await page.click('#daily-next');
+    await expect(page.locator('#daily-feedback')).toHaveCount(0);
+  }
+  expect(guard).toBeGreaterThanOrEqual(8);
+
+  await expect(page.locator('#daily-status')).toHaveAttribute('data-status', 'complete');
+  await expect(page.locator('#daily-completed-score')).toBeVisible();
+  await expect(page.locator('#daily-replay')).toBeVisible();
+
+  // Completing the challenge counts as activity and updates the streak.
+  await page.goto('/progress');
+  await waitForBoot(page);
+  await expect(page.locator('#progress-streak-current')).toHaveText('1');
+  await expect(page.locator('#progress-daily-challenge-link')).toHaveAttribute(
+    'data-completed',
+    'true',
+  );
+  await expect(page.locator('#progress-activity-breakdown')).toContainText('Daily challenge');
+
+  // Reloading keeps today's completion.
+  await page.goto('/vocab/daily');
+  await waitForBoot(page);
+  await expect(page.locator('#daily-status')).toHaveAttribute('data-status', 'complete');
+  await expect(page.locator('#daily-completed-score')).toContainText('Score');
+
+  await page.goto('/');
+  await waitForBoot(page);
+  await expect(page.locator('#library-daily-challenge-link')).toHaveAttribute(
+    'data-completed',
+    'true',
+  );
+});
+
+
+test('progress follow-ups: milestones, weekly recap, account link, and 393x852 no-overflow', async ({
+  page,
+  request,
+}) => {
+  await resetApi(request);
+  await login(page);
+
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/progress');
+  await waitForBoot(page);
+  await expect(page.locator('#progress-milestones')).toBeVisible();
+  await expect(page.locator('#progress-milestone-7')).toBeVisible();
+  await expect(page.locator('#progress-milestone-30')).toBeVisible();
+  await expect(page.locator('#progress-milestone-100')).toBeVisible();
+  await expect(page.locator('#progress-weekly-recap')).toBeVisible();
+  await expect(page.locator('#progress-month-range')).toBeVisible();
+  await expect(page.locator('#progress-month-legend')).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+
+  await page.goto('/account');
+  await waitForBoot(page);
+  await expect(page.locator('#account-progress-link')).toHaveAttribute('href', '/progress');
+  await page.click('#account-progress-link');
+  await expect(page).toHaveURL(/\/progress$/);
+  await waitForBoot(page);
+  await expect(page.locator('#progress-page')).toBeVisible();
 });

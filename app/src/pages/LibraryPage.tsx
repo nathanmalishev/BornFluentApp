@@ -46,6 +46,7 @@ import {
 } from '../components/library/styles';
 import type { LibraryCard } from '../components/library/types';
 import { StreakGoalCard } from '../components/retention/StreakGoalCard';
+import { useDailyChallengeRecord } from '../components/retention/useDailyChallengeRecord';
 
 export function LibraryPage() {
   const {
@@ -64,6 +65,7 @@ export function LibraryPage() {
     activitySummary,
   } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
+  const dailyChallenge = useDailyChallengeRecord(user?.id);
 
   const [communityEntries, setCommunityEntries] = useState<CommunityStory[]>([]);
   const [communityLevels, setCommunityLevels] = useState<number[]>([]);
@@ -678,6 +680,16 @@ export function LibraryPage() {
           )}
           {signedIn && (
             <Link
+              id="library-cloze-link"
+              to="/vocab/cloze"
+              className={LIBRARY_ACTION_CLASS}
+            >
+              <Icon name="hero-document-text" className="size-4 shrink-0 text-primary" />
+              Cloze
+            </Link>
+          )}
+          {signedIn && (
+            <Link
               id="library-listening-game-link"
               to="/vocab/listen"
               className={LIBRARY_ACTION_CLASS}
@@ -976,12 +988,37 @@ export function LibraryPage() {
         </section>
 
         {signedIn && (
-          <StreakGoalCard
-            streak={streak}
-            goal={goalProgress}
-            days={activitySummary.last7.days}
-            todayKey={activitySummary.todayKey}
-          />
+          <>
+            <StreakGoalCard
+              streak={streak}
+              goal={goalProgress}
+              days={activitySummary.last7.days}
+              todayKey={activitySummary.todayKey}
+            />
+            <Link
+              id="library-daily-challenge-link"
+              to="/vocab/daily"
+              data-completed={dailyChallenge.completed ? 'true' : 'false'}
+              className="flex items-center justify-between gap-3 rounded-3xl border border-primary/25 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/45 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <Icon name="hero-calendar-days" className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold tracking-tight">
+                    {dailyChallenge.completed ? 'Daily challenge complete' : 'Daily challenge'}
+                  </span>
+                  <span className="block text-xs text-base-content/60">
+                    {dailyChallenge.completed
+                      ? 'Practice again or view your streak'
+                      : 'One short mixed challenge keeps your streak alive'}
+                  </span>
+                </span>
+              </span>
+              <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+            </Link>
+          </>
         )}
       </div>
     </AppShell>

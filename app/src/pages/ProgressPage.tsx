@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
-import type { ActivityType } from '../lib/activity';
+import { useDailyChallengeRecord } from '../components/retention/useDailyChallengeRecord';
+import { computeStreakMilestones, type ActivityType } from '../lib/activity';
 
 const ACTIVITY_LABELS: Record<ActivityType, string> = {
   story_read: 'Story reading',
@@ -12,6 +13,8 @@ const ACTIVITY_LABELS: Record<ActivityType, string> = {
   word_reviewed: 'Word reviews',
   listening_graded: 'Listening practice',
   tone_guess: 'Tone guess',
+  cloze: 'Cloze reading',
+  daily_challenge: 'Daily challenge',
   number_game: 'Number practice',
   practice_assessed: 'Speaking practice',
   custom_story_generated: 'Custom stories',
@@ -24,6 +27,8 @@ const ACTIVITY_ICONS: Record<ActivityType, string> = {
   word_reviewed: 'hero-rectangle-stack',
   listening_graded: 'hero-language',
   tone_guess: 'hero-fire',
+  cloze: 'hero-document-text',
+  daily_challenge: 'hero-calendar-days',
   number_game: 'hero-hashtag',
   practice_assessed: 'hero-microphone',
   custom_story_generated: 'hero-sparkles',
@@ -35,6 +40,7 @@ function formatScore(value: number | null, suffix = ' / 100'): string {
 
 export function ProgressPage() {
   const {
+    user,
     wordProgress,
     storyProgress,
     dictionary,
@@ -49,6 +55,42 @@ export function ProgressPage() {
   useEffect(() => {
     void refreshFromServer();
   }, [refreshFromServer]);
+
+  const dailyChallenge = useDailyChallengeRecord(user?.id);
+  const milestoneStatus = useMemo(
+    () => computeStreakMilestones(streak.current, streak.longest),
+    [streak.current, streak.longest],
+  );
+  const recapNext = useMemo(() => {
+    if (!goalProgress.complete) {
+      const reviewRemaining = Math.max(0, goalProgress.reviewsGoal - goalProgress.reviews);
+      const minuteRemaining = Math.max(0, Math.ceil(goalProgress.minutesGoal - goalProgress.minutes));
+      const parts: string[] = [];
+      if (reviewRemaining > 0) {
+        parts.push(`${reviewRemaining} ${reviewRemaining === 1 ? 'review' : 'reviews'}`);
+      }
+      if (minuteRemaining > 0) {
+        parts.push(`${minuteRemaining} min`);
+      }
+      return {
+        to: reviewRemaining > 0 ? '/vocab/review' : '/vocab',
+        label: `Finish today's goal${parts.length > 0 ? ` · ${parts.join(' · ')} left` : ''}`,
+        icon: 'hero-bolt',
+      };
+    }
+    if (!dailyChallenge.completed) {
+      return {
+        to: '/vocab/daily',
+        label: "Try today's daily challenge",
+        icon: 'hero-calendar-days',
+      };
+    }
+    return {
+      to: '/vocab/review',
+      label: 'Keep the momentum · review due words',
+      icon: 'hero-rectangle-stack',
+    };
+  }, [goalProgress, dailyChallenge.completed]);
 
   const wordStats = useMemo(() => {
     const words = Object.values(wordProgress);
@@ -255,6 +297,112 @@ export function ProgressPage() {
               />
             </div>
           </div>
+
+          <Link
+            id="progress-daily-challenge-link"
+            to="/vocab/daily"
+            data-completed={dailyChallenge.completed ? 'true' : 'false'}
+            className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <Icon name="hero-calendar-days" className="size-4" />
+            {dailyChallenge.completed
+              ? 'Daily challenge complete · Practice again'
+              : "Start today's daily challenge"}
+          </Link>
+
+          <div
+            id="progress-milestones"
+            className="mt-4 rounded-2xl border border-base-300/60 bg-base-100/45 p-3.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-base-content/75">Streak milestones</span>
+              <span id="progress-milestone-next" className="text-right text-[0.65rem] text-base-content/70">
+                {milestoneStatus.nextCopy}
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {milestoneStatus.milestones.map((milestone) => (
+                <div
+                  key={milestone.days}
+                  id={`progress-milestone-${milestone.days}`}
+                  data-earned={milestone.earned ? 'true' : 'false'}
+                  className={`flex flex-col items-center gap-0.5 rounded-xl border px-2 py-2 text-center ${
+                    milestone.earned
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                      : 'border-base-300/60 bg-base-200/40 text-base-content/60'
+                  }`}
+                >
+                  <Icon
+                    name={milestone.earned ? 'hero-trophy' : 'hero-lock-closed'}
+                    className="size-4"
+                  />
+                  <span className="text-sm font-semibold tabular-nums">{milestone.days} days</span>
+                  <span className="text-[0.6rem] font-medium uppercase tracking-wider">
+                    {milestone.earned ? 'Earned' : 'Locked'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="progress-weekly-recap" className="space-y-2.5">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
+            Weekly recap
+          </h2>
+          <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl border border-base-300/60 bg-base-100/45 p-3">
+                <p className="text-[0.62rem] font-medium uppercase tracking-wider text-base-content/50">
+                  Reviews this week
+                </p>
+                <p id="progress-recap-reviews" className="mt-0.5 text-xl font-semibold tabular-nums">
+                  {activitySummary.last7.totals.reviews}
+                </p>
+              </div>
+              <div className="rounded-xl border border-base-300/60 bg-base-100/45 p-3">
+                <p className="text-[0.62rem] font-medium uppercase tracking-wider text-base-content/50">
+                  Minutes this week
+                </p>
+                <p id="progress-recap-minutes" className="mt-0.5 text-xl font-semibold tabular-nums">
+                  {activitySummary.last7.totals.minutes} min
+                </p>
+              </div>
+              <div className="rounded-xl border border-base-300/60 bg-base-100/45 p-3">
+                <p className="text-[0.62rem] font-medium uppercase tracking-wider text-base-content/50">
+                  Active days
+                </p>
+                <p
+                  id="progress-recap-active-days"
+                  className="mt-0.5 text-xl font-semibold tabular-nums"
+                >
+                  {activitySummary.last7.totals.activeDays} / 7
+                </p>
+              </div>
+              <div className="rounded-xl border border-base-300/60 bg-base-100/45 p-3">
+                <p className="text-[0.62rem] font-medium uppercase tracking-wider text-base-content/50">
+                  Stories completed
+                </p>
+                <p id="progress-recap-stories" className="mt-0.5 text-xl font-semibold tabular-nums">
+                  {activitySummary.last7.storiesCompleted}
+                </p>
+                <p className="mt-0.5 text-[0.65rem] text-base-content/50">
+                  {activitySummary.last30.storiesCompleted} this month
+                </p>
+              </div>
+            </div>
+            <Link
+              id="progress-recap-next-link"
+              to={recapNext.to}
+              className="mt-3 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Icon name={recapNext.icon} className="size-4" />
+                {recapNext.label}
+              </span>
+              <Icon name="hero-chevron-right" className="size-4 shrink-0" />
+            </Link>
+          </div>
         </section>
 
         <section className="space-y-2.5">
@@ -388,12 +536,19 @@ export function ProgressPage() {
             </div>
 
             <div className="mt-4">
-              <p className="text-[0.65rem] font-medium uppercase tracking-wider text-base-content/50">
-                30-day activity
-              </p>
+              <div className="flex flex-wrap items-end justify-between gap-1">
+                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-base-content/50">
+                  30-day activity
+                </p>
+                <p id="progress-month-range" className="text-[0.6rem] tabular-nums text-base-content/45">
+                  {monthDays.length > 0
+                    ? `${monthDays[0].date.slice(5)} – ${monthDays[monthDays.length - 1].date.slice(5)}`
+                    : ''}
+                </p>
+              </div>
               <div
                 id="progress-month-grid"
-                className="mt-2 grid grid-cols-10 gap-1.5"
+                className="mt-2 grid grid-cols-7 gap-1 sm:grid-cols-10 sm:gap-1.5"
                 aria-label="Activity over the last 30 days"
               >
                 {monthDays.map((day) => (
@@ -404,7 +559,7 @@ export function ProgressPage() {
                     data-events={day.events}
                     title={`${day.date}: ${day.events} ${day.events === 1 ? 'activity' : 'activities'}`}
                     aria-label={`${day.date}: ${day.active ? `${day.events} activities` : 'no activity'}`}
-                    className={`inline-flex aspect-square items-center justify-center rounded-md text-[0.5rem] font-semibold tabular-nums ${
+                    className={`inline-flex min-h-6 aspect-square items-center justify-center rounded-md text-[0.55rem] font-semibold tabular-nums sm:text-[0.5rem] ${
                       day.active
                         ? day.events >= 5
                           ? 'bg-primary text-primary-content'
@@ -416,7 +571,10 @@ export function ProgressPage() {
                   </span>
                 ))}
               </div>
-              <div className="mt-2 flex items-center justify-end gap-3 text-[0.6rem] text-base-content/45">
+              <div
+                id="progress-month-legend"
+                className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[0.6rem] text-base-content/45"
+              >
                 <span className="inline-flex items-center gap-1">
                   <span className="size-2 rounded-sm bg-base-300/70" aria-hidden="true" />
                   No activity
@@ -503,10 +661,20 @@ export function ProgressPage() {
         ) : (
           <div
             id="progress-activity-empty"
-            className="rounded-2xl border border-dashed border-base-300/70 bg-base-200/30 p-4 text-xs leading-relaxed text-base-content/55"
+            className="space-y-2 rounded-2xl border border-dashed border-base-300/70 bg-base-200/30 p-4 text-xs leading-relaxed text-base-content/55"
           >
-            No recorded activity yet. Review a word, read a story, or play a game to fill in your
-            streak analytics.
+            <p>
+              No recorded activity yet. Review a word, read a story, or play a game to fill in your
+              streak analytics.
+            </p>
+            <Link
+              id="progress-empty-daily-link"
+              to="/vocab/daily"
+              className="inline-flex items-center gap-1.5 font-semibold text-primary hover:text-primary/80"
+            >
+              <Icon name="hero-calendar-days" className="size-3.5" />
+              Start today&apos;s daily challenge
+            </Link>
           </div>
         )}
 

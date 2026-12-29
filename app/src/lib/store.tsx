@@ -65,6 +65,8 @@ import {
   enqueueCategory,
   enqueueDeletedCategory,
   enqueueDeletedListeningMiss,
+  enqueueDeletedStoryProgress,
+  enqueueDeletedWordProgress,
   enqueueListeningMiss,
   enqueueSettings,
   enqueueStoryProgress,
@@ -79,6 +81,8 @@ import {
   pendingOutboxCount,
   pendingStoryKeys,
   pendingWordKeys,
+  suppressedStoryKeys,
+  suppressedWordKeys,
   prepareOutbox,
   removeOutboxRecord,
   syncConflictSignature,
@@ -103,6 +107,13 @@ import {
 import type { ApiUser, DictionaryEntry, Story } from './types';
 import { DEFAULT_SETTINGS, normalizeSettings, type UserSettings } from './settings';
 import { cancelDailyReminder, rescheduleReminderIfNeeded } from './reminders';
+import {
+  applyBackup,
+  findCustomEntryIdCollisions,
+  type BackupApplySummary,
+  type BackupMode,
+  type BackupSnapshot,
+} from './backup';
 import {
   isValidImportStatus,
   isValidImportToken,
@@ -549,13 +560,19 @@ function applyServerSyncToState(
     setField(
       'wordProgress',
       mergeByUpdatedAt(current.wordProgress, remoteWords, {
-        pendingKeys: pendingWordKeys(outbox),
+        pendingKeys: new Set([
+          ...pendingWordKeys(outbox),
+          ...suppressedWordKeys(outbox),
+        ]),
       }),
     );
     setField(
       'storyProgress',
       mergeByUpdatedAt(current.storyProgress, remoteStories, {
-        pendingKeys: pendingStoryKeys(outbox),
+        pendingKeys: new Set([
+          ...pendingStoryKeys(outbox),
+          ...suppressedStoryKeys(outbox),
+        ]),
       }),
     );
     setField(
@@ -599,6 +616,7 @@ export interface AppContextValue {
   wordProgress: Record<string, WordProgress>;
   storyProgress: Record<string, StoryProgress>;
   categories: Category[];
+  customDictionaryEntries: DictionaryEntry[];
   listeningMisses: Record<string, ListeningMiss>;
   offline: OfflineState;
   retention: RetentionPreferences;
@@ -633,6 +651,8 @@ export interface AppContextValue {
   logout: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   updateSettings: (patch: Partial<UserSettings>, opts?: { persist?: boolean }) => void;
+  getBackupSnapshot: () => BackupSnapshot;
+  applyBackupImport: (incoming: BackupSnapshot, mode: BackupMode) => BackupApplySummary;
   applyThemeChoice: (theme: string) => void;
   getWordProgress: (entryId: number) => WordProgress | null;
   markWord: (
@@ -1635,6 +1655,201 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [applyTheme, enqueueSync, mutate],
   );
 
+  const getBackupSnapshot = useCallback((): BackupSnapshot => {
+    const s = stateRef.current;
+    return {
+      settings: s.settings,
+      wordProgress: s.wordProgress,
+      storyProgress: s.storyProgress,
+      categories: s.categories,
+      customDictionaryEntries: s.customDictionaryEntries,
+      listeningMisses: s.listeningMisses,
+      retention: s.retention,
+    };
+  }, []);
+
+  /**
+   * Applies a validated backup snapshot locally and keeps the sync outbox
+   * safe: replace clears pending backup-managed records before enqueueing the
+   * restored state; merge enqueues only records that actually changed.
+   */
+  const applyBackupImport = useCallback(
+    (incoming: BackupSnapshot, mode: BackupMode): BackupApplySummary => {
+      const prevState = stateRef.current;
+      const prevCustomIds = new Set(
+        prevState.customDictionaryEntries.map((entry) => entry.id),
+      );
+      const baseEntries = (dictionaryRef.current?.entries ?? []).filter(
+        (entry) => !prevCustomIds.has(entry.id),
+      );
+      const reservedIds = new Set(baseEntries.map((entry) => entry.id));
+      const collisions = findCustomEntryIdCollisions(
+        incoming.customDictionaryEntries,
+        reservedIds,
+      );
+      const sanitizedIncoming =
+        collisions.length > 0
+          ? {
+              ...incoming,
+              customDictionaryEntries: incoming.customDictionaryEntries.filter(
+                (entry) => !reservedIds.has(entry.id),
+              ),
+            }
+          : incoming;
+      let result: ReturnType<typeof applyBackup> | null = null;
+      const next = mutate((s) => {
+        result = applyBackup(
+          {
+            settings: s.settings,
+            wordProgress: s.wordProgress,
+            storyProgress: s.storyProgress,
+            categories: s.categories,
+            customDictionaryEntries: s.customDictionaryEntries,
+            listeningMisses: s.listeningMisses,
+            retention: s.retention,
+          },
+          sanitizedIncoming,
+          mode,
+        );
+        return {
+          ...s,
+          settings: result.snapshot.settings,
+          wordProgress: result.snapshot.wordProgress,
+          storyProgress: result.snapshot.storyProgress,
+          categories: result.snapshot.categories,
+          customDictionaryEntries: result.snapshot.customDictionaryEntries,
+          listeningMisses: result.snapshot.listeningMisses,
+          retention: result.snapshot.retention,
+        };
+      });
+      if (!result) return {
+        wordProgress: { added: 0, updated: 0, skipped: 0, removed: 0 },
+        storyProgress: { added: 0, updated: 0, skipped: 0, removed: 0 },
+        categories: { added: 0, updated: 0, skipped: 0, removed: 0 },
+        customDictionaryEntries: { added: 0, updated: 0, skipped: 0, removed: 0 },
+        listeningMisses: { added: 0, updated: 0, skipped: 0, removed: 0 },
+        settingsChanged: false,
+        retentionChanged: false,
+      };
+      const applied = result as ReturnType<typeof applyBackup>;
+      if (collisions.length > 0) {
+        applied.summary.customDictionaryEntries.skipped += collisions.length;
+      }
+      if (next.settings.theme !== prevState.settings.theme) {
+        applyTheme(next.settings.theme);
+      }
+      if (
+        JSON.stringify(prevState.customDictionaryEntries) !==
+        JSON.stringify(next.customDictionaryEntries)
+      ) {
+        const nextCustomIds = new Set(next.customDictionaryEntries.map((entry) => entry.id));
+        const nextIndex = buildDictionaryIndex([
+          ...baseEntries.filter((entry) => !nextCustomIds.has(entry.id)),
+          ...next.customDictionaryEntries,
+        ]);
+        dictionaryRef.current = nextIndex;
+        setDictionary(nextIndex);
+      }
+
+      if (next.sessionToken && next.user) {
+        const userId = next.user.id ?? null;
+        const outboxUserId = userId;
+        let nextOutbox = outboxRef.current;
+        if (mode === 'replace') {
+          // Keep unresolved remote-tombstone/deletion state so an earlier
+          // replace's removals are not forgotten before they reach the server.
+          // Incoming records cancel matching entries as they are enqueued.
+          nextOutbox = {
+            ...nextOutbox,
+            settings: null,
+            wordProgress: {},
+            categories: {},
+            deletedCategories: { ...nextOutbox.deletedCategories },
+            storyProgress: {},
+            listeningMisses: {},
+            deletedListeningMisses: { ...nextOutbox.deletedListeningMisses },
+            suppressedWordProgress: { ...nextOutbox.suppressedWordProgress },
+            suppressedStoryProgress: { ...nextOutbox.suppressedStoryProgress },
+          };
+          nextOutbox = enqueueSettings(
+            nextOutbox,
+            outboxUserId,
+            next.settings as unknown as Record<string, unknown>,
+          );
+          for (const key of applied.removed.wordProgress) {
+            const id =
+              prevState.wordProgress[key]?.dictionaryEntryId ?? Number(key);
+            if (Number.isInteger(id)) {
+              nextOutbox = enqueueDeletedWordProgress(nextOutbox, outboxUserId, id);
+            }
+          }
+          for (const key of applied.removed.storyProgress) {
+            const id = prevState.storyProgress[key]?.storyId ?? Number(key);
+            if (Number.isInteger(id)) {
+              nextOutbox = enqueueDeletedStoryProgress(nextOutbox, outboxUserId, id);
+            }
+          }
+          for (const categoryId of applied.removed.categories) {
+            const category = prevState.categories.find(
+              (item) => item.id === categoryId,
+            );
+            if (category) {
+              nextOutbox = enqueueDeletedCategory(nextOutbox, outboxUserId, category);
+            }
+          }
+          for (const key of applied.removed.listeningMisses) {
+            const id =
+              prevState.listeningMisses[key]?.sentenceId ?? Number(key);
+            if (Number.isInteger(id)) {
+              nextOutbox = enqueueDeletedListeningMiss(nextOutbox, outboxUserId, id);
+            }
+          }
+        } else if (applied.summary.settingsChanged) {
+          nextOutbox = enqueueSettings(
+            nextOutbox,
+            outboxUserId,
+            next.settings as unknown as Record<string, unknown>,
+          );
+        }
+        const wordKeys =
+          mode === 'replace' ? Object.keys(next.wordProgress) : applied.changed.wordProgress;
+        for (const key of wordKeys) {
+          const row = next.wordProgress[key];
+          if (row) nextOutbox = enqueueWordProgress(nextOutbox, outboxUserId, row);
+        }
+        const storyKeys =
+          mode === 'replace'
+            ? Object.keys(next.storyProgress)
+            : applied.changed.storyProgress;
+        for (const key of storyKeys) {
+          const row = next.storyProgress[key];
+          if (row) nextOutbox = enqueueStoryProgress(nextOutbox, outboxUserId, row);
+        }
+        const missKeys =
+          mode === 'replace'
+            ? Object.keys(next.listeningMisses)
+            : applied.changed.listeningMisses;
+        for (const key of missKeys) {
+          const row = next.listeningMisses[key];
+          if (row) nextOutbox = enqueueListeningMiss(nextOutbox, outboxUserId, row);
+        }
+        const categoryIds =
+          mode === 'replace'
+            ? next.categories.map((category) => category.id)
+            : applied.changed.categories;
+        for (const categoryId of categoryIds) {
+          const category = next.categories.find((item) => item.id === categoryId);
+          if (category) nextOutbox = enqueueCategory(nextOutbox, outboxUserId, category);
+        }
+        persistOutbox(nextOutbox);
+        if (hasPendingOutbox(nextOutbox)) scheduleFlush(0);
+      }
+
+      return applied.summary;
+    },
+    [applyTheme, mutate, persistOutbox, scheduleFlush],
+  );
+
   const applyThemeChoice = useCallback(
     (theme: string) => {
       applyTheme(theme);
@@ -2620,6 +2835,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       wordProgress: state.wordProgress,
       storyProgress: state.storyProgress,
       categories: state.categories,
+      customDictionaryEntries: state.customDictionaryEntries,
       listeningMisses: state.listeningMisses,
       offline: effectiveOffline,
       retention: state.retention,
@@ -2645,6 +2861,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       logout,
       deleteAccount,
       updateSettings,
+      getBackupSnapshot,
+      applyBackupImport,
       applyThemeChoice,
       getWordProgress,
       markWord,
@@ -2685,6 +2903,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     catalog,
     dictionary,
     state,
+    state.customDictionaryEntries,
     effectiveOffline,
     updateRetention,
     activityEvents,
@@ -2708,6 +2927,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     logout,
     deleteAccount,
     updateSettings,
+    getBackupSnapshot,
+    applyBackupImport,
     applyThemeChoice,
     getWordProgress,
     markWord,

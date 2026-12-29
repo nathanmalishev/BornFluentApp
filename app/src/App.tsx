@@ -28,6 +28,9 @@ const routeLoaders = {
   categories: () => import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
   flashcards: () => import('./pages/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage })),
   toneGuess: () => import('./pages/ToneGuessPage').then((m) => ({ default: m.ToneGuessPage })),
+  cloze: () => import('./pages/ClozePage').then((m) => ({ default: m.ClozePage })),
+  dailyChallenge: () =>
+    import('./pages/DailyChallengePage').then((m) => ({ default: m.DailyChallengePage })),
   practiceSetup: () =>
     import('./pages/PracticeSetupPage').then((m) => ({ default: m.PracticeSetupPage })),
   listening: () =>
@@ -54,6 +57,8 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/vocab/categories') return 'categories';
   if (pathname === '/vocab/review') return 'flashcards';
   if (pathname === '/vocab/tone-guess') return 'toneGuess';
+  if (pathname === '/vocab/cloze') return 'cloze';
+  if (pathname === '/vocab/daily') return 'dailyChallenge';
   if (pathname === '/vocab/listen') return 'listening';
   if (pathname === '/vocab/listen/numbers') return 'numberListen';
   if (pathname === '/vocab/listen/numbers/spot') return 'numberSpot';
@@ -84,6 +89,8 @@ const CarModePage = lazy(routeLoaders.carMode);
 const CategoriesPage = lazy(routeLoaders.categories);
 const FlashcardsPage = lazy(routeLoaders.flashcards);
 const ToneGuessPage = lazy(routeLoaders.toneGuess);
+const ClozePage = lazy(routeLoaders.cloze);
+const DailyChallengePage = lazy(routeLoaders.dailyChallenge);
 const ListeningGamePage = lazy(routeLoaders.listening);
 const NumberListeningPage = lazy(routeLoaders.numberListen);
 const NumberSpotPage = lazy(routeLoaders.numberSpot);
@@ -379,6 +386,22 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <ToneGuessPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/vocab/cloze"
+          element={
+            <RequireAuth>
+              <ClozePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/vocab/daily"
+          element={
+            <RequireAuth>
+              <DailyChallengePage />
             </RequireAuth>
           }
         />

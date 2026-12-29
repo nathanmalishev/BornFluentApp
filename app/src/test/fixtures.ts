@@ -1,5 +1,25 @@
 import type { Catalog, DictionaryEntry, DictionaryFile, Story } from '../lib/types';
 
+const TRADITIONAL_FORMS: Record<string, string> = {
+  学习: '學習',
+  老师: '老師',
+  谢谢: '謝謝',
+  学校: '學校',
+  我们: '我們',
+  书: '書',
+  苹果: '蘋果',
+  猫: '貓',
+  吃饭: '吃飯',
+  喜欢: '喜歡',
+  中国: '中國',
+  旅游: '旅遊',
+  读: '讀',
+};
+
+function traditionalFor(simplified: string): string {
+  return TRADITIONAL_FORMS[simplified] ?? simplified;
+}
+
 export const testDictionary: DictionaryEntry[] = [
   ['你', 'nǐ', ['you'], 1],
   ['好', 'hǎo', ['good; well'], 1],
@@ -28,7 +48,7 @@ export const testDictionary: DictionaryEntry[] = [
 ].map(([simplified, pinyin, definitions, hskLevel], i) => ({
   id: i + 1,
   simplified: simplified as string,
-  traditional: simplified as string,
+  traditional: traditionalFor(simplified as string),
   pinyin: pinyin as string,
   definitions: definitions as string[],
   hskLevel: hskLevel as number,

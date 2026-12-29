@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { PlecoLink } from '../components/PlecoLink';
+import { entryDisplay, sentenceDisplay } from '../lib/script';
+import { hapticSelection } from '../lib/haptics';
 import { useApp, type Rating } from '../lib/store';
 import { playSentenceClip, playWordClip, stopClip } from '../lib/audio/clipPlayer';
 import {
@@ -420,6 +422,7 @@ export function FlashcardsPage() {
     ? catalog.sentenceStory.get(current.referenceSentenceId) ?? null
     : null;
   const cardKey = current ? `${current.dictionaryEntryId}-${session.reviewedCount}` : '';
+  const displayWord = currentEntry ? entryDisplay(currentEntry, settings.script) : '';
 
   // Audio hook parity with the LiveView `.FlashcardAudio` colocated hook.
   const lastCardKeyRef = useRef<string | null>(null);
@@ -518,6 +521,7 @@ export function FlashcardsPage() {
 
   function handleRate(rating: Rating) {
     if (!session.revealed || !current || session.finished) return;
+    hapticSelection();
     reviewWord(current.dictionaryEntryId, rating);
     const next = applyFlashcardRating(session, rating, current.dictionaryEntryId);
     patchParams(buildSessionParams(next));
@@ -876,7 +880,7 @@ export function FlashcardsPage() {
                       id="flashcard-hanzi"
                       className="font-cjk text-6xl font-semibold leading-none tracking-tight sm:text-7xl"
                     >
-                      {currentEntry.simplified}
+                      {displayWord}
                     </p>
                   )}
 
@@ -922,7 +926,7 @@ export function FlashcardsPage() {
                         id="flashcard-pleco"
                         word={currentEntry.simplified}
                         pinyin={currentEntry.pinyin}
-                        ariaLabel={`Open ${currentEntry.simplified} in Pleco`}
+                        ariaLabel={`Open ${displayWord} in Pleco`}
                         className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                       >
                         Open in Pleco
@@ -949,7 +953,7 @@ export function FlashcardsPage() {
                           id="flashcard-sentence-text"
                           className="whitespace-normal break-words font-cjk text-sm leading-relaxed text-base-content/80"
                         >
-                          {reference.sentence.zhText}
+                          {sentenceDisplay(reference.sentence, dictionary, settings.script)}
                         </p>
                       )}
                     </div>

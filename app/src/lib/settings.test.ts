@@ -4,6 +4,7 @@ import {
   FLASHCARD_MODES,
   FONT_SIZES,
   PINYIN_MODES,
+  SCRIPTS,
   THEMES,
   defaults,
   flashcardModes,
@@ -11,6 +12,7 @@ import {
   isValidSettings,
   normalizeSettings,
   pinyinModes,
+  scripts,
   themes,
   validateSettings,
 } from "./settings";
@@ -23,6 +25,7 @@ describe("defaults", () => {
       toneColors: true,
       theme: "light",
       fontSize: "medium",
+      script: "simplified",
       playbackSpeed: 1.0,
       autoScroll: true,
       continuousReading: true,
@@ -41,6 +44,8 @@ describe("defaults", () => {
     expect(themes()).toEqual(["dark", "light", "warm"]);
     expect(fontSizes()).toEqual(["small", "medium", "large", "xlarge"]);
     expect(flashcardModes()).toEqual(["read", "listen", "both"]);
+    expect(scripts()).toEqual(["simplified", "traditional"]);
+    expect(SCRIPTS).toEqual(["simplified", "traditional"]);
     expect(PINYIN_MODES).toEqual(["off", "smart", "full"]);
     expect(THEMES).toEqual(["dark", "light", "warm"]);
     expect(FONT_SIZES).toEqual(["small", "medium", "large", "xlarge"]);
@@ -88,6 +93,7 @@ describe("validateSettings", () => {
       toneColors: false,
       theme: "light",
       fontSize: "xlarge",
+      script: "traditional",
       playbackSpeed: 1.25,
       autoScroll: false,
       continuousReading: true,
@@ -109,6 +115,9 @@ describe("validateSettings", () => {
       "is invalid",
     ]);
     expect(validateSettings({ flashcardMode: "silent" }).flashcardMode).toEqual([
+      "is invalid",
+    ]);
+    expect(validateSettings({ script: "cantonese" }).script).toEqual([
       "is invalid",
     ]);
   });

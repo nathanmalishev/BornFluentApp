@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { resetApi, login, waitForBoot } from './helpers';
 
@@ -249,4 +250,156 @@ test('custom story: terms gate, wizard, word validation, create request, stories
   await expect(page.locator('#custom-request-list')).toBeVisible();
   await expect(page.locator('#custom-request-list')).toContainText('My Cat');
   await expect(page.locator('#custom-request-list')).toContainText(/Generating|Processing|Queued/i);
+});
+
+test('script preference: toggle in settings changes reader and vocab display, keeps canonical Pleco', async ({ page, request }) => {
+  await resetApi(request);
+  await login(page);
+
+  await page.goto('/settings');
+  await waitForBoot(page);
+  await expect(page.locator('#script-simplified')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#script-traditional');
+  await expect(page.locator('#script-traditional')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(600);
+
+  // Reader token surfaces switch to traditional.
+  await page.goto('/stories/1');
+  await waitForBoot(page);
+  const token = page.locator('button[data-token-id]', { hasText: '什麼' }).first();
+  await expect(token).toBeVisible();
+  await expect(token).toHaveAttribute('data-surface', '什麼');
+
+  // Vocab cards display traditional while Pleco keeps canonical simplified.
+  await page.goto('/vocab');
+  await waitForBoot(page);
+  await page.click('#vocab-import-toggle');
+  await expect(page.locator('#vocab-import-panel')).toBeVisible();
+  await page.fill('#vocab-import-words', '学习');
+  await page.selectOption('#vocab-import-status', 'learning');
+  await page.click('#vocab-import-submit');
+  const card = page.locator('#vocab-list');
+  await expect(card).toContainText('學習');
+  const pleco = page.locator('[id^="vocab-pleco-"]', { hasText: '學習' }).first();
+  await expect(pleco).toHaveAttribute('data-pleco-url', /%E5%AD%A6%E4%B9%A0/);
+});
+
+test('cloze game: setup, answer feedback, progress, and return to setup', async ({ page, request }) => {
+  await resetApi(request);
+  await login(page);
+
+  await page.goto('/vocab');
+  await waitForBoot(page);
+  await expect(page.locator('#cloze-link')).toHaveAttribute('href', '/vocab/cloze');
+  await page.goto('/');
+  await waitForBoot(page);
+  await expect(page.locator('#library-cloze-link')).toHaveAttribute('href', '/vocab/cloze');
+
+  await page.goto('/vocab/cloze');
+  await waitForBoot(page);
+  await expect(page.locator('#cloze-setup')).toBeVisible();
+  await expect(page.locator('#cloze-level-1')).toBeVisible();
+  await expect(page.locator('#cloze-source-stories')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#cloze-level-1');
+  await page.click('#cloze-start');
+  await expect(page.locator('#cloze-arena')).toBeVisible();
+  await expect(page.locator('#cloze-selection-label')).toContainText('HSK 1 · Stories');
+  await expect(page.locator('#cloze-progress')).toContainText('Question 1 of');
+  const options = page.locator('#cloze-options button');
+  await expect(options.first()).toBeVisible();
+  expect(await options.count()).toBeGreaterThanOrEqual(3);
+
+  await options.first().click();
+  await expect(page.locator('#cloze-feedback')).toBeVisible();
+  await expect(page.locator('#cloze-feedback-title')).toBeVisible();
+  await expect(page.locator('#cloze-answer-word')).toBeVisible();
+  await page.click('#cloze-next');
+  await expect(page.locator('#cloze-progress')).toContainText('Question 2 of');
+
+  await page.click('#cloze-change-set');
+  await expect(page.locator('#cloze-setup')).toBeVisible();
+});
+
+
+test('backup: export clean JSON, reject invalid file, import restores progress after confirmation', async ({
+  page,
+  request,
+}) => {
+  await resetApi(request);
+  await login(page);
+
+  await page.goto('/settings');
+  await waitForBoot(page);
+  await expect(page.locator('#backup-section')).toBeVisible();
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.click('#backup-export-button');
+  const download = await downloadPromise;
+  const filePath = await download.path();
+  const text = fs.readFileSync(filePath!, 'utf8');
+  const exported = JSON.parse(text);
+  expect(exported.app).toBe('bornfluent');
+  expect(exported.version).toBe(1);
+  expect(exported.data.settings).toBeTruthy();
+  expect(text).not.toContain('sessionToken');
+  expect(text).not.toContain('serverRevision');
+  await expect(page.locator('#backup-status')).toContainText('Downloaded');
+
+  await page.setInputFiles('#backup-import-input', {
+    name: 'bad.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{not json'),
+  });
+  await expect(page.locator('#backup-error')).toContainText('not valid JSON');
+  await expect(page.locator('#backup-preview')).toHaveCount(0);
+
+  const stamp = new Date().toISOString();
+  const backup = {
+    version: 1,
+    exportedAt: stamp,
+    app: 'bornfluent',
+    data: {
+      settings: { script: 'traditional' },
+      wordProgress: {
+        '420': {
+          dictionaryEntryId: 420,
+          status: 'known',
+          dueAt: null,
+          intervalDays: 0,
+          easeFactor: 2.5,
+          reps: 0,
+          lapses: 0,
+          knownStreak: 0,
+          lastReviewedAt: null,
+          categoryId: null,
+          referenceSentenceId: null,
+          updatedAt: stamp,
+        },
+      },
+      storyProgress: {},
+      categories: [],
+      customDictionaryEntries: [],
+      listeningMisses: {},
+      retention: {},
+    },
+  };
+  await page.setInputFiles('#backup-import-input', {
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(page.locator('#backup-preview')).toBeVisible();
+  await expect(page.locator('#backup-preview-word-progress')).toHaveText('1');
+  await page.click('#backup-confirm-import');
+  await expect(page.locator('#backup-status')).toContainText('Merged backup');
+  await page.waitForTimeout(600);
+
+  await page.goto('/vocab');
+  await waitForBoot(page);
+  await expect(page.locator('#vocab-list')).toContainText('學習');
+  await expect(page.locator('#vocab-list')).toContainText('Known');
+
+  await page.goto('/settings');
+  await waitForBoot(page);
+  await expect(page.locator('#script-traditional')).toHaveAttribute('aria-pressed', 'true');
 });

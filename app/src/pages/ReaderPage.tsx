@@ -18,6 +18,12 @@ import { api } from '../lib/api';
 import type { Story } from '../lib/types';
 import type { UserSettings } from '../lib/settings';
 import { pausePreset, percentComplete } from '../lib/readerHelpers';
+import { tokenDisplay } from '../lib/script';
+import {
+  cancelAllPreloads,
+  cancelPreload,
+  preloadClipKey,
+} from '../lib/audio/clipPlayer';
 import { ReaderTopBar } from '../components/reader/ReaderTopBar';
 import { ChapterTabs } from '../components/reader/ChapterTabs';
 import { SentenceList } from '../components/reader/SentenceList';
@@ -338,6 +344,51 @@ function ReaderScreen({ story }: { story: Story }) {
   const section = chapterSections[chapterIndex] ?? null;
   const currentSentence = section?.sentences[sentenceIndex] ?? null;
   const currentSentenceId = currentSentence?.id ?? null;
+
+  const nextAudioKey = useMemo(() => {
+    if (!section) return null;
+    const rawSentences = section.chapter.sentences ?? [];
+    const currentIdx = rawSentences.findIndex((item) => item.id === currentSentenceId);
+    const nextSentence = currentIdx >= 0 ? rawSentences[currentIdx + 1] : null;
+    if (nextSentence?.audioKey) return nextSentence.audioKey;
+    const nextChapter = chapters[chapterIndex + 1];
+    if (nextChapter?.audioKey) return nextChapter.audioKey;
+    return null;
+  }, [section, currentSentenceId, chapters, chapterIndex]);
+
+  useEffect(() => {
+    if (!nextAudioKey) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    let idleId: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      if (cancelled) return;
+      void preloadClipKey(nextAudioKey, { signal: controller.signal }).catch(() => undefined);
+    };
+    const idle = (globalThis as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    if (typeof idle === 'function') {
+      idleId = idle(run, { timeout: 1500 });
+    } else {
+      timer = setTimeout(run, 250);
+    }
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (idleId !== undefined) (globalThis as any).cancelIdleCallback?.(idleId);
+      if (timer !== undefined) clearTimeout(timer);
+      cancelPreload(nextAudioKey);
+    };
+  }, [nextAudioKey]);
+
+  const wasPlayingRef = useRef(false);
+  useEffect(() => {
+    if (wasPlayingRef.current && !snapshot.playing) cancelAllPreloads();
+    wasPlayingRef.current = snapshot.playing;
+  }, [snapshot.playing]);
 
   // -------------------------------------------------------------------------
   // Media resolution + queue entries (one chapter MP3 per entry)
@@ -947,6 +998,7 @@ function ReaderScreen({ story }: { story: Story }) {
       clearShadowTimers();
       if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
       flushPendingProgress();
+      cancelAllPreloads();
       void stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1134,17 +1186,27 @@ function ReaderScreen({ story }: { story: Story }) {
     [switchChapterTo],
   );
 
-  const handleTokenClick = useCallback((sentence: SentenceView, token: TokenView) => {
-    setWordSheet({
-      tokenKey: token.key,
-      sentenceId: sentence.id,
-      entryId: token.entryId,
-      surface: token.surface,
-      pinyin: token.pinyin,
-      hskLevel: token.hskLevel,
-      definitions: token.definitions,
-    });
-  }, []);
+  const handleTokenClick = useCallback(
+    (sentence: SentenceView, token: TokenView) => {
+      const entry = token.entryId != null ? dictionary.byId.get(token.entryId) ?? null : null;
+      const displaySurface = tokenDisplay(
+        { surface: token.surface, entryId: token.entryId },
+        entry,
+        settings.script,
+      );
+      setWordSheet({
+        tokenKey: token.key,
+        sentenceId: sentence.id,
+        entryId: token.entryId,
+        surface: token.surface,
+        displaySurface,
+        pinyin: token.pinyin,
+        hskLevel: token.hskLevel,
+        definitions: token.definitions,
+      });
+    },
+    [dictionary, settings.script],
+  );
 
   const handleMarkWord = useCallback(
     (markStatus: MarkStatus) => {
@@ -1754,6 +1816,7 @@ function ReaderScreen({ story }: { story: Story }) {
                           sentences={item.sentences}
                           currentSentenceId={currentSentenceId}
                           settings={settings}
+                          dictionary={dictionary}
                           statusForEntry={statusForEntry}
                           activeTokenKey={activeTokenKey}
                           activeSentenceId={activeWord?.sentenceId ?? currentSentenceId}
@@ -1804,6 +1867,7 @@ function ReaderScreen({ story }: { story: Story }) {
                     sentences={section.sentences}
                     currentSentenceId={currentSentenceId}
                     settings={settings}
+                    dictionary={dictionary}
                     statusForEntry={statusForEntry}
                     activeTokenKey={activeTokenKey}
                     activeSentenceId={activeWord?.sentenceId ?? currentSentenceId}

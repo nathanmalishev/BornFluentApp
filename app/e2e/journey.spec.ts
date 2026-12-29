@@ -197,11 +197,9 @@ test('settings: preferences persist and save flash', async ({ page, request }) =
   await expect(page.locator('#tone-colors-input')).not.toBeChecked();
   await page.click('#theme-light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.click('#save-settings-button');
-  await expect(page.getByText('Settings saved.')).toBeVisible();
 
-  // Reload: settings hydrated from local store / sync (let IDB write flush).
-  await page.waitForTimeout(500);
+  // Settings auto-save; wait for the local IndexedDB write to flush.
+  await page.waitForTimeout(600);
   await page.reload();
   await waitForBoot(page);
   await expect(page.locator('#pinyin-mode-full')).toHaveAttribute('aria-pressed', 'true');

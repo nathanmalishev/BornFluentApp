@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   toneColors: true,
   theme: 'light',
   fontSize: 'medium',
+  script: 'simplified',
   playbackSpeed: 1.0,
   autoScroll: true,
   continuousReading: true,

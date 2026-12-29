@@ -178,6 +178,10 @@ export interface RenderAppOptions extends FetchMockOptions {
   route?: string;
   /** Persisted local state overrides (stored in IndexedDB before boot). */
   state?: Record<string, any>;
+  /** Extra IndexedDB kv records seeded before boot (e.g. daily challenge). */
+  extraKv?: Record<string, unknown>;
+  /** Keep existing IndexedDB data to simulate an app reload. */
+  preserveData?: boolean;
 }
 
 export async function renderApp(opts: RenderAppOptions = {}) {
@@ -185,9 +189,16 @@ export async function renderApp(opts: RenderAppOptions = {}) {
   cleanup();
   setApiBaseUrl('http://api.test');
   __resetMediaStoreForTests();
-  await clearAllData().catch(() => undefined);
+  if (!opts.preserveData) {
+    await clearAllData().catch(() => undefined);
+  }
   localStorage.clear();
   setAuthToken(null);
+  if (opts.extraKv) {
+    for (const [key, value] of Object.entries(opts.extraKv)) {
+      await kvSet(key, value);
+    }
+  }
   if (opts.signedIn) {
     setAuthToken('test-token');
     const persisted = {

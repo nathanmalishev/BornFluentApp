@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { renderApp, screen, waitFor, testCatalog, defaultApiMock } from '../test/utils';
 import { kvGet } from '../lib/db';
+import { cancelAllPreloads, preloadedClipKeys } from '../lib/audio/clipPlayer';
 
 afterEach(() => {
   try {
@@ -349,5 +350,30 @@ describe('ReaderPage', () => {
       );
     });
     expect(container.querySelector('#reader-upvote-count')?.textContent).toBe('1');
+  });
+
+  it('preloads the next sentence audio during idle time', async () => {
+    cancelAllPreloads();
+    await renderApp({ route: '/stories/1', signedIn: true });
+    await waitFor(
+      () => {
+        expect(preloadedClipKeys()).toContain('seed/audio/test/chapter-1/sentence-2.mp3');
+      },
+      { timeout: 2500 },
+    );
+    cancelAllPreloads();
+  });
+
+  it('cancels pending preloads when leaving the reader', async () => {
+    cancelAllPreloads();
+    const { unmount } = await renderApp({ route: '/stories/1', signedIn: true });
+    await waitFor(
+      () => {
+        expect(preloadedClipKeys()).toContain('seed/audio/test/chapter-1/sentence-2.mp3');
+      },
+      { timeout: 2500 },
+    );
+    unmount();
+    await waitFor(() => expect(preloadedClipKeys()).toEqual([]));
   });
 });

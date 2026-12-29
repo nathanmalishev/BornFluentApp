@@ -26,6 +26,9 @@ export interface SyncOutbox {
   storyProgress: Record<string, OutboxEntry>;
   listeningMisses: Record<string, OutboxEntry>;
   deletedListeningMisses: Record<string, OutboxEntry<number>>;
+  /** Local-only suppression tombstones for records with no server delete API. */
+  suppressedWordProgress: Record<string, OutboxEntry<number>>;
+  suppressedStoryProgress: Record<string, OutboxEntry<number>>;
 }
 
 export interface OutboxBatch {
@@ -52,6 +55,8 @@ export function createEmptyOutbox(userId: number | null = null): SyncOutbox {
     storyProgress: {},
     listeningMisses: {},
     deletedListeningMisses: {},
+    suppressedWordProgress: {},
+    suppressedStoryProgress: {},
   };
 }
 
@@ -93,6 +98,12 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
   const storyProgress = normalizeEntryMap(value.storyProgress);
   const listeningMisses = normalizeEntryMap(value.listeningMisses);
   const deletedListeningMisses = normalizeEntryMap<number>(value.deletedListeningMisses);
+  const suppressedWordProgress = normalizeEntryMap<number>(
+    value.suppressedWordProgress,
+  );
+  const suppressedStoryProgress = normalizeEntryMap<number>(
+    value.suppressedStoryProgress,
+  );
   for (const map of [
     wordProgress,
     categories,
@@ -100,6 +111,8 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
     storyProgress,
     listeningMisses,
     deletedListeningMisses,
+    suppressedWordProgress,
+    suppressedStoryProgress,
   ]) {
     for (const entry of Object.values(map)) bump(entry);
   }
@@ -113,6 +126,8 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
     storyProgress,
     listeningMisses,
     deletedListeningMisses,
+    suppressedWordProgress,
+    suppressedStoryProgress,
   };
 }
 
@@ -146,10 +161,13 @@ export function enqueueWordProgress(
   const base = prepareOutbox(outbox, userId);
   const seq = base.nextSeq;
   const key = String(progress.dictionaryEntryId);
+  const { [key]: _clearedSuppression, ...suppressedWordProgress } =
+    base.suppressedWordProgress;
   return {
     ...base,
     nextSeq: seq + 1,
     wordProgress: { ...base.wordProgress, [key]: entry(seq, progress) },
+    suppressedWordProgress,
   };
 }
 
@@ -161,10 +179,13 @@ export function enqueueStoryProgress(
   const base = prepareOutbox(outbox, userId);
   const seq = base.nextSeq;
   const key = String(progress.storyId);
+  const { [key]: _clearedSuppression, ...suppressedStoryProgress } =
+    base.suppressedStoryProgress;
   return {
     ...base,
     nextSeq: seq + 1,
     storyProgress: { ...base.storyProgress, [key]: entry(seq, progress) },
+    suppressedStoryProgress,
   };
 }
 
@@ -242,6 +263,46 @@ export function enqueueDeletedListeningMiss(
   };
 }
 
+export function enqueueDeletedWordProgress(
+  outbox: SyncOutbox,
+  userId: number | null,
+  dictionaryEntryId: number,
+): SyncOutbox {
+  const base = prepareOutbox(outbox, userId);
+  const seq = base.nextSeq;
+  const key = String(dictionaryEntryId);
+  const { [key]: _removedProgress, ...wordProgress } = base.wordProgress;
+  return {
+    ...base,
+    nextSeq: seq + 1,
+    wordProgress,
+    suppressedWordProgress: {
+      ...base.suppressedWordProgress,
+      [key]: entry(seq, dictionaryEntryId),
+    },
+  };
+}
+
+export function enqueueDeletedStoryProgress(
+  outbox: SyncOutbox,
+  userId: number | null,
+  storyId: number,
+): SyncOutbox {
+  const base = prepareOutbox(outbox, userId);
+  const seq = base.nextSeq;
+  const key = String(storyId);
+  const { [key]: _removedProgress, ...storyProgress } = base.storyProgress;
+  return {
+    ...base,
+    nextSeq: seq + 1,
+    storyProgress,
+    suppressedStoryProgress: {
+      ...base.suppressedStoryProgress,
+      [key]: entry(seq, storyId),
+    },
+  };
+}
+
 export function pendingOutboxCount(outbox: SyncOutbox): number {
   return (
     (outbox.settings ? 1 : 0) +
@@ -272,6 +333,14 @@ export function pendingWordKeys(outbox: SyncOutbox): Set<string> {
 
 export function pendingStoryKeys(outbox: SyncOutbox): Set<string> {
   return new Set(Object.keys(outbox.storyProgress));
+}
+
+export function suppressedWordKeys(outbox: SyncOutbox): Set<string> {
+  return new Set(Object.keys(outbox.suppressedWordProgress ?? {}));
+}
+
+export function suppressedStoryKeys(outbox: SyncOutbox): Set<string> {
+  return new Set(Object.keys(outbox.suppressedStoryProgress ?? {}));
 }
 
 export function pendingListeningKeys(outbox: SyncOutbox): Set<string> {
