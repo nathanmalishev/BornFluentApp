@@ -238,7 +238,9 @@ describe('Russian reader/vocab helpers', () => {
       4000,
       'ru',
     );
-    expect(points.length).toBe(3);
+    // One pause/replay point for the whole UI sentence block.
+    expect(points.length).toBe(1);
+    expect(points[0]).toBe(3120);
     expect(toneOf('до́м')).toBeNull();
     expect(showReading('full', 'new', 'до́м', 'ru')).toBe(true);
     expect(showReading('smart', 'known', 'до́м', 'ru')).toBe(false);

@@ -630,9 +630,6 @@ export function ClozePage() {
                     {current.sentence.enText}
                   </p>
                 )}
-                <p id="cloze-story-label" className="mt-2 text-[0.65rem] font-medium uppercase tracking-wider text-base-content/40">
-                  {current.story.titleEn || current.story.titleZh}
-                </p>
               </div>
 
               <div id="cloze-options" className="grid grid-cols-2 gap-3">

@@ -498,22 +498,6 @@ export function firstPresentParam(
   return null;
 }
 
-const SENTENCE_TERMINAL_PUNCTUATION_BY_LANGUAGE: Record<LanguageCode, Set<string>> = {
-  zh: new Set(["。", "！", "？", "…"]),
-  ru: new Set([".", "!", "?", "…"]),
-};
-const SENTENCE_CLOSING_QUOTES = new Set([
-  "”",
-  "’",
-  "」",
-  "』",
-  "）",
-  ")",
-  '"',
-  "'",
-  "»",
-  "«",
-]);
 const SENTENCE_PAUSE_LEAD_MS = 120;
 
 interface TimedToken {
@@ -522,67 +506,6 @@ interface TimedToken {
   startMs: number;
   endMs: number;
   position: number;
-}
-
-interface Boundary {
-  termStart: number;
-  endIndex: number;
-  fallback: boolean;
-  final?: boolean;
-}
-
-function isSentenceEndGrapheme(char: string, language: LanguageCode = 'zh'): boolean {
-  return (
-    SENTENCE_TERMINAL_PUNCTUATION_BY_LANGUAGE[language].has(char) ||
-    SENTENCE_CLOSING_QUOTES.has(char)
-  );
-}
-
-function scanSentenceBoundaries(
-  chars: string[],
-  index: number,
-  acc: Boundary[],
-  language: LanguageCode = 'zh',
-): Boundary[] {
-  if (index >= chars.length) return acc;
-  const char = chars[index];
-  if (SENTENCE_TERMINAL_PUNCTUATION_BY_LANGUAGE[language].has(char)) {
-    let end = index;
-    while (end < chars.length && isSentenceEndGrapheme(chars[end], language)) {
-      end += 1;
-    }
-    const boundary: Boundary = {
-      termStart: index,
-      endIndex: end,
-      fallback: false,
-    };
-    return scanSentenceBoundaries(chars, end, [...acc, boundary], language);
-  }
-  return scanSentenceBoundaries(chars, index + 1, acc, language);
-}
-
-function sentenceBoundaryIndexes(
-  chars: string[],
-  language: LanguageCode = 'zh',
-): Required<Boundary>[] {
-  let boundaries = scanSentenceBoundaries(chars, 0, [], language);
-  const last = boundaries.length > 0 ? boundaries[boundaries.length - 1] : null;
-  const trailing = last ? chars.slice(last.endIndex) : chars;
-  if (trailing.join("").trim() !== "") {
-    boundaries = [
-      ...boundaries,
-      {
-        termStart: chars.length,
-        endIndex: chars.length,
-        fallback: true,
-      },
-    ];
-  }
-  const lastIndex = boundaries.length - 1;
-  return boundaries.map((boundary, index) => ({
-    ...boundary,
-    final: index === lastIndex,
-  }));
 }
 
 function normalizeTimedTokens(tokens: unknown): TimedToken[] {
@@ -611,65 +534,6 @@ function normalizeTimedTokens(tokens: unknown): TimedToken[] {
   return result;
 }
 
-function compareTuple(a: number[], b: number[]): number {
-  const len = Math.min(a.length, b.length);
-  for (let i = 0; i < len; i += 1) {
-    if (a[i] < b[i]) return -1;
-    if (a[i] > b[i]) return 1;
-  }
-  return a.length - b.length;
-}
-
-function tokenBefore(
-  termStart: number,
-  tokens: TimedToken[],
-): TimedToken | null {
-  let best: TimedToken | null = null;
-  let bestKey: number[] | null = null;
-  for (const token of tokens) {
-    if (
-      typeof token.charStart !== "number" ||
-      !Number.isInteger(token.charStart) ||
-      !(token.charStart < termStart)
-    ) {
-      continue;
-    }
-    const key = [
-      token.charStart,
-      token.charEnd ?? token.charStart,
-      token.position,
-    ];
-    if (bestKey === null || compareTuple(key, bestKey) > 0) {
-      best = token;
-      bestKey = key;
-    }
-  }
-  return best;
-}
-
-function nextTokenAfter(
-  boundaryEnd: number,
-  tokens: TimedToken[],
-): TimedToken | null {
-  let best: TimedToken | null = null;
-  let bestKey: number[] | null = null;
-  for (const token of tokens) {
-    if (
-      typeof token.charStart !== "number" ||
-      !Number.isInteger(token.charStart) ||
-      !(token.charStart >= boundaryEnd)
-    ) {
-      continue;
-    }
-    const key = [token.charStart, token.position];
-    if (bestKey === null || compareTuple(key, bestKey) < 0) {
-      best = token;
-      bestKey = key;
-    }
-  }
-  return best;
-}
-
 function maxTokenEndMs(tokens: TimedToken[]): number | null {
   if (tokens.length === 0) return null;
   let max = tokens[0].endMs;
@@ -691,62 +555,17 @@ function pauseTime(
   );
 }
 
-function boundaryTimeMs(
-  boundary: Boundary & { final?: boolean },
-  tokens: TimedToken[],
-  startMs: number,
-  endMs: number,
-): number | null {
-  const token = tokenBefore(boundary.termStart, tokens);
-  if (token !== null && boundary.final === true) {
-    return pauseTime(startMs, endMs, startMs + token.endMs, endMs);
-  }
-  if (token !== null) {
-    const next = nextTokenAfter(boundary.endIndex, tokens);
-    const limit = next === null ? endMs : startMs + next.startMs;
-    return pauseTime(
-      startMs,
-      endMs,
-      startMs + token.endMs,
-      Math.min(endMs, limit),
-    );
-  }
-  if (boundary.final === true) {
-    const tokenEnd = maxTokenEndMs(tokens);
-    if (tokenEnd === null) return endMs;
-    return pauseTime(startMs, endMs, startMs + tokenEnd, endMs);
-  }
-  return null;
-}
-
-function segmentStartMs(
-  index: number,
-  boundaries: (Boundary & { final?: boolean })[],
-  tokens: TimedToken[],
-  startMs: number,
-  endMs: number,
-): number {
-  if (index === 0) return startMs;
-  const previousBoundary = boundaries[index - 1];
-  const next = nextTokenAfter(previousBoundary.endIndex, tokens);
-  if (next === null) {
-    return (
-      boundaryTimeMs(previousBoundary, tokens, startMs, endMs) ?? startMs
-    );
-  }
-  return startMs + next.startMs;
-}
-
 /**
- * Returns `{start_ms, end_ms}` segments for each sentence-ending punctuation
- * mark inside a rendered sentence block.
+ * Returns `{start_ms, end_ms}` for each UI sentence block (one per block).
+ * Pauses/repeats happen at the end of the whole block of speech, matching the
+ * sentence blocks rendered by the reader — not at punctuation inside a block.
  */
 export function sentencePauseSegments(
   zhText: string | null | undefined,
   tokens: unknown,
   startMsInput: unknown,
   endMsInput: unknown,
-  language: LanguageCode = 'zh',
+  _language: LanguageCode = 'zh',
 ): TimeSegment[] {
   if (typeof zhText !== "string") {
     const start = Number.isInteger(startMsInput)
@@ -766,59 +585,18 @@ export function sentencePauseSegments(
       ? (endMsInput as number)
       : startMs + 1;
 
-  const chars = graphemes(zhText);
-  const boundaries = sentenceBoundaryIndexes(chars, language);
   const timedTokens = normalizeTimedTokens(tokens);
-
-  const segments: TimeSegment[] = [];
-  boundaries.forEach((boundary, index) => {
-    const segmentStart = segmentStartMs(
-      index,
-      boundaries,
-      timedTokens,
-      startMs,
-      endMs,
-    );
-    const boundaryEnd = boundaryTimeMs(
-      boundary,
-      timedTokens,
-      startMs,
-      endMs,
-    );
-    if (boundaryEnd !== null) {
-      segments.push({ start_ms: segmentStart, end_ms: boundaryEnd });
-    }
-  });
-
-  const reduced: TimeSegment[] = [];
-  for (const segment of segments) {
-    const previousEnd =
-      reduced.length === 0
-        ? startMs
-        : reduced[reduced.length - 1].end_ms;
-    const clampedEnd = Math.max(
-      startMs + 1,
-      Math.min(segment.end_ms, endMs),
-    );
-    if (clampedEnd > previousEnd) {
-      const candidateStart = Math.max(segment.start_ms, previousEnd);
-      const clampedStart = Math.max(
-        startMs,
-        Math.min(candidateStart, clampedEnd - 1),
-      );
-      reduced.push({ start_ms: clampedStart, end_ms: clampedEnd });
-    }
-  }
-
-  if (reduced.length === 0) {
-    return endMs > startMs ? [{ start_ms: startMs, end_ms: endMs }] : [];
-  }
-  return reduced;
+  const tokenEnd = maxTokenEndMs(timedTokens);
+  const end =
+    tokenEnd === null
+      ? endMs
+      : pauseTime(startMs, endMs, startMs + tokenEnd, endMs);
+  return [{ start_ms: startMs, end_ms: Math.max(startMs + 1, end) }];
 }
 
 /**
  * Returns chapter-absolute timestamps (milliseconds) where shadow playback
- * should pause: the end of every sentence-ending punctuation mark.
+ * should pause: the end of each UI sentence block.
  */
 export function sentencePausePoints(
   zhText: string | null | undefined,

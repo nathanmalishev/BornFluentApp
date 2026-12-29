@@ -278,37 +278,36 @@ describe("formatting/parsing helpers", () => {
 });
 
 describe("sentence_pause_points/4", () => {
-  it("pauses at every full stop inside a sentence block, in chapter-absolute ms", () => {
+  it("pauses once at the end of a UI sentence block, not at punctuation inside it", () => {
     const zhText = "第一句。第二句！";
     const tokens = [
       { charStart: 0, charEnd: 3, startMs: 0, endMs: 400, position: 0 },
       { charStart: 4, charEnd: 7, startMs: 1000, endMs: 1400, position: 1 },
     ];
-    expect(sentencePausePoints(zhText, tokens, 1000, 3000)).toEqual([1520, 2520]);
+    expect(sentencePausePoints(zhText, tokens, 1000, 3000)).toEqual([2520]);
   });
 
-  it("returns per-sentence replay segments starting at the first token after each full stop", () => {
+  it("returns one replay segment covering the whole sentence block", () => {
     const zhText = "第一句。第二句！";
     const tokens = [
       { charStart: 0, charEnd: 3, startMs: 0, endMs: 400, position: 0 },
       { charStart: 4, charEnd: 7, startMs: 1000, endMs: 1400, position: 1 },
     ];
     expect(sentencePauseSegments(zhText, tokens, 1000, 3000)).toEqual([
-      { start_ms: 1000, end_ms: 1520 },
-      { start_ms: 2000, end_ms: 2520 },
+      { start_ms: 1000, end_ms: 2520 },
     ]);
   });
 
-  it("handles ellipses and closing quotes as part of the sentence-ending punctuation", () => {
+  it("ignores internal punctuation such as ellipses and closing quotes", () => {
     const zhText = "好……”走。";
     const tokens = [
       { charStart: 0, charEnd: 1, startMs: 0, endMs: 300, position: 0 },
       { charStart: 4, charEnd: 5, startMs: 700, endMs: 900, position: 1 },
     ];
-    expect(sentencePausePoints(zhText, tokens, 0, 2000)).toEqual([420, 1020]);
+    expect(sentencePausePoints(zhText, tokens, 0, 2000)).toEqual([1020]);
   });
 
-  it("falls back to the sentence end when there is no terminal punctuation or token timing", () => {
+  it("falls back to the sentence end when there is no token timing", () => {
     const tokens = [
       { charStart: 0, charEnd: 2, startMs: 0, endMs: 500, position: 0 },
     ];
