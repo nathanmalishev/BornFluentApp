@@ -67,6 +67,8 @@ export interface CarQueueDraft {
    * adjacent group instead of stepping through individual clips.
    */
   groupKey?: string;
+  /** Navigation group shared by every clip of one story (including repeats). */
+  storyKey?: string;
   meta: CarQueueMeta;
 }
 
@@ -226,6 +228,7 @@ function buildSentenceDrafts(params: {
   };
 
   const groupKey = `${story.id}:${storyIndex}:${storyPlay}:${chapter.id}:${sentence.id}`;
+  const storyKey = `${storyIndex}:${story.id}`;
 
   let zh: CarQueueDraft | null = null;
   if (zhMediaKey) {
@@ -235,6 +238,7 @@ function buildSentenceDrafts(params: {
       startMs,
       endMs,
       groupKey,
+      storyKey,
       meta: {
         ...baseMeta,
         mediaKey: zhMediaKey,
@@ -251,6 +255,7 @@ function buildSentenceDrafts(params: {
       id: `${story.id}:${storyIndex}:${storyPlay}:${chapter.id}:${sentence.id}:en:0`,
       mediaKey: enKey,
       groupKey,
+      storyKey,
       meta: {
         ...baseMeta,
         mediaKey: enKey,
@@ -384,6 +389,7 @@ export async function resolveCarQueue(drafts: CarQueueDraft[]): Promise<QueueEnt
         url: media.webUrl,
         nativeUrl: media.nativeUrl,
         groupKey: draft.groupKey,
+        storyKey: draft.storyKey,
         meta: draft.meta,
       };
       if (typeof draft.startMs === 'number') entry.startMs = draft.startMs;

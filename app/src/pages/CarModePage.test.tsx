@@ -390,7 +390,7 @@ describe('CarModePage', () => {
     expect(byId('car-player')).toHaveAttribute('data-seek-ms', '1234');
   });
 
-  it('integrates OS/web media buttons with car mode sentence groups, play and pause', async () => {
+  it('integrates OS/web media buttons with car mode stories, play and pause', async () => {
     const handlers: Record<string, (details?: any) => void> = {};
     const fakeMediaSession = {
       metadata: null as unknown,
@@ -428,13 +428,15 @@ describe('CarModePage', () => {
     try {
       await renderApp({ route: '/car-mode', signedIn: false });
       fireEvent.click(byId('car-story-option-1'));
+      fireEvent.click(byId('car-story-option-2'));
       fireEvent.click(byId('car-continue-button'));
       // English mode creates multiple clips per sentence (zh, en, zh replay),
-      // so media next/previous must skip whole sentence groups.
+      // so media next/previous must skip whole stories, not individual clips.
       fireEvent.click(byId('car-english-mode-toggle'));
       fireEvent.click(byId('car-start-button'));
 
       await waitFor(() => expect(byId('car-player')).toBeInTheDocument());
+      expect(byId('car-current-story-title')).toHaveTextContent('My First Day');
       expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 1/2');
       expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。');
 
@@ -448,17 +450,18 @@ describe('CarModePage', () => {
         await Promise.resolve();
       });
       await waitFor(() =>
-        expect(byId('car-current-zh-text')).toHaveTextContent('我喜欢学习。'),
+        expect(byId('car-current-story-title')).toHaveTextContent('My Friend'),
       );
-      expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 2/2');
+      expect(byId('car-current-zh-text')).toHaveTextContent('我的朋友喜欢猫。');
 
       await act(async () => {
         handlers.previoustrack?.();
         await Promise.resolve();
       });
       await waitFor(() =>
-        expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。'),
+        expect(byId('car-current-story-title')).toHaveTextContent('My First Day'),
       );
+      expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。');
       expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 1/2');
 
       expect(byId('car-play-button')).toHaveAttribute('aria-label', 'Pause car mode');

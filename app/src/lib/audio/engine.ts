@@ -38,7 +38,38 @@ export interface QueueEntry {
    * boundary while automatic playback still advances entry by entry.
    */
   groupKey?: string;
+  /**
+   * Optional story navigation group. When present, user-initiated next/prev
+   * skip whole stories (Car Mode's primary car transport behavior).
+   */
+  storyKey?: string;
   meta?: QueueEntryMeta;
+}
+
+/** First entry of the story after the entry at `index` (falls back to group). */
+export function nextStoryIndex(entries: QueueEntry[], index: number): number | null {
+  if (index < 0 || index + 1 >= entries.length) return null;
+  const currentStory = entries[index]?.storyKey;
+  if (!currentStory) return nextGroupIndex(entries, index);
+  let next = index + 1;
+  while (next < entries.length && entries[next]?.storyKey === currentStory) next += 1;
+  return next < entries.length ? next : null;
+}
+
+/** First entry of the story before the entry at `index` (falls back to group). */
+export function previousStoryIndex(entries: QueueEntry[], index: number): number | null {
+  if (index <= 0 || index >= entries.length) return null;
+  const currentStory = entries[index]?.storyKey;
+  if (!currentStory) return previousGroupIndex(entries, index);
+  let start = index;
+  while (start > 0 && entries[start - 1]?.storyKey === currentStory) start -= 1;
+  if (start === 0) return null;
+  let previous = start - 1;
+  const previousStory = entries[previous]?.storyKey;
+  if (previousStory) {
+    while (previous > 0 && entries[previous - 1]?.storyKey === previousStory) previous -= 1;
+  }
+  return previous;
 }
 
 /** First entry of the group after the entry at `index` (or the next entry). */
@@ -415,7 +446,7 @@ export class WebAudioEngine implements AudioEngine {
 
   async next(): Promise<void> {
     if (this.entries.length === 0) return;
-    const next = nextGroupIndex(this.entries, this.index);
+    const next = nextStoryIndex(this.entries, this.index);
     if (next == null) {
       this.finishQueue();
       return;
@@ -427,7 +458,7 @@ export class WebAudioEngine implements AudioEngine {
 
   async previous(): Promise<void> {
     if (this.entries.length === 0) return;
-    const previous = previousGroupIndex(this.entries, this.index);
+    const previous = previousStoryIndex(this.entries, this.index);
     if (previous == null) {
       await this.seek(0);
       return;
@@ -653,6 +684,7 @@ export class NativeAudioEngine implements AudioEngine {
       endMs: e.endMs ?? 0,
       gapAfterMs: e.gapAfterMs ?? 0,
       groupKey: e.groupKey || '',
+      storyKey: e.storyKey || '',
       title: e.meta?.title || '',
       artist: e.meta?.artist || 'BornFluent',
       album: e.meta?.album || 'BornFluent',

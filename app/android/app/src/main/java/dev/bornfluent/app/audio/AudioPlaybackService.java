@@ -14,25 +14,32 @@ import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.MediaDescription;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
+import android.media.browse.MediaBrowser;
 import android.media.PlaybackParams;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.Process;
 import android.os.SystemClock;
+import android.service.media.MediaBrowserService;
 import android.util.Log;
 
 import dev.bornfluent.app.MainActivity;
 import dev.bornfluent.app.R;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -47,9 +54,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * {@link Listener}s. Lock-screen / headset controls are routed through a
  * platform MediaSession and the foreground notification.</p>
  */
-public class AudioPlaybackService extends Service {
+public class AudioPlaybackService extends MediaBrowserService {
 
     private static final String TAG = "BornFluentAudio";
+
+    private static final String MEDIA_BROWSER_SERVICE_ACTION = "android.media.browse.MediaBrowserService";
+    private static final String BROWSER_ROOT_ID = "bornfluent_root";
+    private static final String MEDIA_ID_RESUME = "bornfluent:resume";
+    private static final String MEDIA_ID_EMPTY = "bornfluent:empty";
 
     public static final String ACTION_PLAY = "dev.bornfluent.app.audio.action.PLAY";
     public static final String ACTION_PAUSE = "dev.bornfluent.app.audio.action.PAUSE";
@@ -174,6 +186,13 @@ public class AudioPlaybackService extends Service {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         createNotificationChannel();
         createMediaSession();
+        try {
+            if (mediaSession != null) {
+                setSessionToken(mediaSession.getSessionToken());
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to publish MediaBrowserService session token", e);
+        }
         registerNoisyReceiver();
         // A service started via startForegroundService must enter the
         // foreground promptly. This also shows the paused/idle notification.
@@ -208,7 +227,82 @@ public class AudioPlaybackService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) {
+        if (intent != null && MEDIA_BROWSER_SERVICE_ACTION.equals(intent.getAction())) {
+            return super.onBind(intent);
+        }
         return binder;
+    }
+
+    // -----------------------------------------------------------------------
+    // Android Auto media browser (minimal: current Car Mode item)
+    // -----------------------------------------------------------------------
+
+    @Override
+    public BrowserRoot onGetRoot(String clientPackageName, int clientUid, Bundle rootHints) {
+        if (!isTrustedBrowserClient(clientPackageName, clientUid)) {
+            return null;
+        }
+        return new BrowserRoot(BROWSER_ROOT_ID, null);
+    }
+
+    @Override
+    public void onLoadChildren(String parentId, Result<List<MediaBrowser.MediaItem>> result) {
+        if (BROWSER_ROOT_ID.equals(parentId)) {
+            result.sendResult(buildBrowseItems());
+        } else {
+            result.sendResult(Collections.<MediaBrowser.MediaItem>emptyList());
+        }
+    }
+
+    private boolean isTrustedBrowserClient(String clientPackageName, int clientUid) {
+        if (clientPackageName == null || clientPackageName.isEmpty()) return false;
+        if (getPackageName().equals(clientPackageName)) return true;
+        if (clientUid == 0 || clientUid == Process.SYSTEM_UID) return true;
+        return "com.google.android.projection.gearhead".equals(clientPackageName)
+            || "com.google.android.gms".equals(clientPackageName)
+            || "com.google.android.googlequicksearchbox".equals(clientPackageName)
+            || "com.android.systemui".equals(clientPackageName);
+    }
+
+    private List<MediaBrowser.MediaItem> buildBrowseItems() {
+        List<MediaBrowser.MediaItem> items = new ArrayList<>();
+        AudioQueueState.Entry current = state.getCurrentEntry();
+        if (current == null || state.isEnded()) {
+            MediaDescription empty = new MediaDescription.Builder()
+                .setMediaId(MEDIA_ID_EMPTY)
+                .setTitle("Car Mode")
+                .setSubtitle("Start Car Mode in BornFluent on your phone")
+                .build();
+            items.add(new MediaBrowser.MediaItem(empty, 0));
+            return items;
+        }
+        String title = nonEmpty(current.title, "BornFluent");
+        String artist = nonEmpty(current.artist, "Car mode");
+        boolean playing = playingIntent && !state.isEnded();
+        String subtitle = (playing ? "Playing" : "Paused") + " \u00b7 " + artist;
+        String description = nonEmpty(current.album, "BornFluent");
+        int nextStory = state.nextStoryStart(state.getIndex());
+        if (nextStory >= 0) {
+            AudioQueueState.Entry nextEntry = state.getEntry(nextStory);
+            if (nextEntry != null && nextEntry.title != null && !nextEntry.title.isEmpty()
+                    && !nextEntry.title.equals(title)) {
+                description = description + " \u00b7 Next: " + nextEntry.title;
+            }
+        }
+        MediaDescription desc = new MediaDescription.Builder()
+            .setMediaId(MEDIA_ID_RESUME)
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setDescription(description)
+            .build();
+        items.add(new MediaBrowser.MediaItem(desc, MediaBrowser.MediaItem.FLAG_PLAYABLE));
+        return items;
+    }
+
+    private void handlePlayFromMediaId(String mediaId) {
+        if (MEDIA_ID_RESUME.equals(mediaId) && !state.isEmpty()) {
+            play();
+        }
     }
 
     @Override
@@ -421,7 +515,7 @@ public class AudioPlaybackService extends Service {
         }
         cancelGap();
         stopProgressLoop();
-        if (state.moveNextGroup()) {
+        if (state.moveNextStory()) {
             if (autoPlay) {
                 playingIntent = true;
             }
@@ -451,7 +545,7 @@ public class AudioPlaybackService extends Service {
         }
         cancelGap();
         stopProgressLoop();
-        if (!state.movePreviousGroup()) {
+        if (!state.movePreviousStory()) {
             return seek(0);
         }
         if (playingIntent) {
@@ -1016,6 +1110,11 @@ public class AudioPlaybackService extends Service {
                 @Override
                 public void onPlay() {
                     play();
+                }
+
+                @Override
+                public void onPlayFromMediaId(String mediaId, Bundle extras) {
+                    handlePlayFromMediaId(mediaId);
                 }
 
                 @Override

@@ -26,6 +26,8 @@ public class AudioQueueState {
         public final String artworkUrl;
         /** Navigation group shared by clips of one Car Mode sentence (zh/en/replay). */
         public final String groupKey;
+        /** Navigation group shared by every clip of one story (including repeats). */
+        public final String storyKey;
 
         public Entry(
             String id,
@@ -38,7 +40,7 @@ public class AudioQueueState {
             String album,
             String artworkUrl
         ) {
-            this(id, url, startMs, endMs, gapAfterMs, title, artist, album, artworkUrl, "");
+            this(id, url, startMs, endMs, gapAfterMs, title, artist, album, artworkUrl, "", "");
         }
 
         public Entry(
@@ -53,6 +55,22 @@ public class AudioQueueState {
             String artworkUrl,
             String groupKey
         ) {
+            this(id, url, startMs, endMs, gapAfterMs, title, artist, album, artworkUrl, groupKey, "");
+        }
+
+        public Entry(
+            String id,
+            String url,
+            long startMs,
+            long endMs,
+            long gapAfterMs,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl,
+            String groupKey,
+            String storyKey
+        ) {
             this.id = id == null ? "" : id;
             this.url = url == null ? "" : url;
             this.startMs = startMs;
@@ -63,6 +81,7 @@ public class AudioQueueState {
             this.album = album == null || album.isEmpty() ? "BornFluent" : album;
             this.artworkUrl = artworkUrl == null ? "" : artworkUrl;
             this.groupKey = groupKey == null ? "" : groupKey;
+            this.storyKey = storyKey == null ? "" : storyKey;
         }
     }
 
@@ -206,6 +225,62 @@ public class AudioQueueState {
     /** Jump to the start of the previous navigation group. */
     public boolean movePreviousGroup() {
         int previous = previousGroupStart(index);
+        if (previous < 0) return false;
+        index = previous;
+        ended = false;
+        return true;
+    }
+
+    /**
+     * Index of the first entry of the next story (or falls back to sentence
+     * group / adjacent entry when entries have no story key).
+     */
+    public int nextStoryStart(int from) {
+        if (from < 0 || from + 1 >= entries.size()) return -1;
+        String currentStory = entries.get(from).storyKey;
+        if (currentStory == null || currentStory.isEmpty()) return nextGroupStart(from);
+        int next = from + 1;
+        while (next < entries.size() && currentStory.equals(entries.get(next).storyKey)) {
+            next++;
+        }
+        return next < entries.size() ? next : -1;
+    }
+
+    /**
+     * Index of the first entry of the previous story (or falls back to
+     * sentence group / adjacent entry when entries have no story key).
+     */
+    public int previousStoryStart(int from) {
+        if (from <= 0 || from >= entries.size()) return -1;
+        String currentStory = entries.get(from).storyKey;
+        if (currentStory == null || currentStory.isEmpty()) return previousGroupStart(from);
+        int start = from;
+        while (start > 0 && currentStory.equals(entries.get(start - 1).storyKey)) {
+            start--;
+        }
+        if (start == 0) return -1;
+        int previous = start - 1;
+        String previousStory = entries.get(previous).storyKey;
+        if (previousStory != null && !previousStory.isEmpty()) {
+            while (previous > 0 && previousStory.equals(entries.get(previous - 1).storyKey)) {
+                previous--;
+            }
+        }
+        return previous;
+    }
+
+    /** Jump to the start of the next story (Car Mode next-story transport). */
+    public boolean moveNextStory() {
+        int next = nextStoryStart(index);
+        if (next < 0) return false;
+        index = next;
+        ended = false;
+        return true;
+    }
+
+    /** Jump to the start of the previous story. */
+    public boolean movePreviousStory() {
+        int previous = previousStoryStart(index);
         if (previous < 0) return false;
         index = previous;
         ended = false;

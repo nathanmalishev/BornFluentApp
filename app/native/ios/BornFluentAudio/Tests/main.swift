@@ -92,6 +92,28 @@ checkEqual(AudioQueuePlanner.previousGroupStartIndex(before: 3, entries: grouped
 check(AudioQueuePlanner.previousGroupStartIndex(before: 0, entries: grouped) == nil, "no previous before first group")
 check(AudioQueuePlanner.previousGroupStartIndex(before: 2, entries: grouped) == nil, "no previous inside first group")
 
+// Story-level navigation (Car Mode car transport next/back).
+let storyJSON = """
+[
+  {"id":"s1-zh","url":"file:///s1-zh.mp3","groupKey":"s1","storyKey":"story1"},
+  {"id":"s1-en","url":"file:///s1-en.mp3","groupKey":"s1","storyKey":"story1"},
+  {"id":"s2-zh","url":"file:///s2-zh.mp3","groupKey":"s2","storyKey":"story1"},
+  {"id":"t1-zh","url":"file:///t1-zh.mp3","groupKey":"t1","storyKey":"story2"},
+  {"id":"t1-en","url":"file:///t1-en.mp3","groupKey":"t1","storyKey":"story2"}
+]
+"""
+let storyEntries = AudioQueuePlanner.parseEntries(json: storyJSON)
+checkEqual(storyEntries[0].storyKey, "story1", "parses storyKey")
+checkEqual(AudioQueuePlanner.nextStoryStartIndex(after: 0, entries: storyEntries), 3, "next story from first clip")
+checkEqual(AudioQueuePlanner.nextStoryStartIndex(after: 2, entries: storyEntries), 3, "next story skips rest of story")
+check(AudioQueuePlanner.nextStoryStartIndex(after: 3, entries: storyEntries) == nil, "no next story after last")
+checkEqual(AudioQueuePlanner.previousStoryStartIndex(before: 4, entries: storyEntries), 0, "previous story from mid-group")
+checkEqual(AudioQueuePlanner.previousStoryStartIndex(before: 3, entries: storyEntries), 0, "previous story from story start")
+check(AudioQueuePlanner.previousStoryStartIndex(before: 2, entries: storyEntries) == nil, "no previous story inside first story")
+// Queue with group keys but no story keys falls back to sentence groups.
+checkEqual(AudioQueuePlanner.nextStoryStartIndex(after: 0, entries: grouped), 3, "story next falls back to sentence group")
+checkEqual(AudioQueuePlanner.previousStoryStartIndex(before: 4, entries: grouped), 0, "story previous falls back to sentence group")
+
 // Without group keys entries advance one by one (reader chapter queue).
 checkEqual(AudioQueuePlanner.nextGroupStartIndex(after: 0, entries: entries), 1, "ungrouped next falls back to adjacent entry")
 checkEqual(AudioQueuePlanner.previousGroupStartIndex(before: 1, entries: entries), 0, "ungrouped previous falls back to adjacent entry")

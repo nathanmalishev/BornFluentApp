@@ -132,7 +132,8 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
                             o.optString("artist", "BornFluent"),
                             o.optString("album", "BornFluent"),
                             o.optString("artworkUrl", ""),
-                            o.optString("groupKey", "")
+                            o.optString("groupKey", ""),
+                            o.optString("storyKey", "")
                         )
                     );
                 }

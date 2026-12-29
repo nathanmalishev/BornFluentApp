@@ -95,13 +95,20 @@ describe('car queue builder', () => {
     expect(new Set(sentenceTwo.map((d) => d.groupKey)).size).toBe(1);
     expect(sentenceTwo[0].groupKey).not.toBe(sentenceOne[0].groupKey);
 
-    // Repeated plays of the same sentence are distinct groups.
+    // Repeated plays of the same sentence are distinct sentence groups, but
+    // stay in the same story group so car next/back skips the whole story.
     const repeated = buildCarQueue([story], {
       ...baseOptions,
       repeatStory: true,
       repeatStoryCount: 2,
     });
     expect(repeated[0].groupKey).not.toBe(repeated[3].groupKey);
+    expect(repeated[0].storyKey).toBeTruthy();
+    expect(new Set(repeated.map((d) => d.storyKey)).size).toBe(1);
+
+    // A second story gets its own story key.
+    const twoStories = buildCarQueue([testStories[0], testStories[1]], baseOptions);
+    expect(twoStories[0].storyKey).not.toBe(twoStories[3].storyKey);
   });
 
   it('falls back to a chapter audio slice when a sentence has no standalone clip', () => {

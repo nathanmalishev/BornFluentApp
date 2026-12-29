@@ -15,6 +15,8 @@ public struct AudioQueueEntry: Equatable {
     public let artworkUrl: String
     /// Navigation group shared by clips of one Car Mode sentence (zh/en/replay).
     public let groupKey: String
+    /// Navigation group shared by every clip of one story (including repeats).
+    public let storyKey: String
 
     public init(
         id: String = "",
@@ -26,7 +28,8 @@ public struct AudioQueueEntry: Equatable {
         artist: String = "",
         album: String = "",
         artworkUrl: String = "",
-        groupKey: String = ""
+        groupKey: String = "",
+        storyKey: String = ""
     ) {
         self.id = id
         self.url = url
@@ -38,6 +41,7 @@ public struct AudioQueueEntry: Equatable {
         self.album = album
         self.artworkUrl = artworkUrl
         self.groupKey = groupKey
+        self.storyKey = storyKey
     }
 }
 
@@ -127,6 +131,7 @@ public enum AudioQueuePlanner {
         let album = stringValue(dict["album"])
         let artworkUrl = stringValue(dict["artworkUrl"])
         let groupKey = stringValue(dict["groupKey"])
+        let storyKey = stringValue(dict["storyKey"])
         return AudioQueueEntry(
             id: id,
             url: url,
@@ -137,7 +142,8 @@ public enum AudioQueuePlanner {
             artist: artist,
             album: album,
             artworkUrl: artworkUrl,
-            groupKey: groupKey
+            groupKey: groupKey,
+            storyKey: storyKey
         )
     }
 
@@ -178,11 +184,10 @@ public enum AudioQueuePlanner {
         return index - 1
     }
 
-    /// Entry to play for a user-initiated "next" (lock-screen / headset /
-    /// notification). Skips the rest of the current navigation group so Car
-    /// Mode advances one sentence at a time instead of one clip (English,
-    /// replay, repeat) at a time. Falls back to the adjacent entry when
-    /// entries have no group key (e.g. the chapter queue used by the reader).
+    /// Entry to play for a user-initiated "next" within a sentence group.
+    /// Skips the rest of the current navigation group instead of stepping
+    /// through individual clips. Falls back to the adjacent entry when entries
+    /// have no group key (e.g. the chapter queue used by the reader).
     public static func nextGroupStartIndex(after index: Int, entries: [AudioQueueEntry]) -> Int? {
         guard index >= 0, index < entries.count, index + 1 < entries.count else { return nil }
         let currentGroup = entries[index].groupKey
@@ -192,6 +197,41 @@ public enum AudioQueuePlanner {
             next += 1
         }
         return next < entries.count ? next : nil
+    }
+
+    /// Entry to play for a user-initiated "next story". Skips every remaining
+    /// clip/repeat of the current story; falls back to sentence groups or the
+    /// adjacent entry when entries have no story key.
+    public static func nextStoryStartIndex(after index: Int, entries: [AudioQueueEntry]) -> Int? {
+        guard index >= 0, index < entries.count, index + 1 < entries.count else { return nil }
+        let currentStory = entries[index].storyKey
+        if currentStory.isEmpty { return nextGroupStartIndex(after: index, entries: entries) }
+        var next = index + 1
+        while next < entries.count && entries[next].storyKey == currentStory {
+            next += 1
+        }
+        return next < entries.count ? next : nil
+    }
+
+    /// Entry to play for a user-initiated "previous story". Goes to the first
+    /// clip of the previous story (falling back to sentence groups/adjacent).
+    public static func previousStoryStartIndex(before index: Int, entries: [AudioQueueEntry]) -> Int? {
+        guard index > 0, index < entries.count else { return nil }
+        let currentStory = entries[index].storyKey
+        if currentStory.isEmpty { return previousGroupStartIndex(before: index, entries: entries) }
+        var start = index
+        while start > 0 && entries[start - 1].storyKey == currentStory {
+            start -= 1
+        }
+        if start == 0 { return nil }
+        var previous = start - 1
+        let previousStory = entries[previous].storyKey
+        if !previousStory.isEmpty {
+            while previous > 0 && entries[previous - 1].storyKey == previousStory {
+                previous -= 1
+            }
+        }
+        return previous
     }
 
     /// Entry to play for a user-initiated "previous". Goes to the first clip of

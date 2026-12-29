@@ -116,6 +116,61 @@ public class AudioQueueStateTest {
         assertFalse(state.movePreviousGroup());
     }
 
+    private static AudioQueueState.Entry storyEntry(String id, String groupKey, String storyKey) {
+        return new AudioQueueState.Entry(
+            id, "https://example.test/" + id + ".mp3", 0, 1000, 0, id, "Artist", "Album", "", groupKey, storyKey
+        );
+    }
+
+    @Test
+    public void nextAndPreviousStoriesSkipWholeStory() {
+        List<AudioQueueState.Entry> entries = new ArrayList<>(
+            Arrays.asList(
+                storyEntry("s1-zh", "s1", "story1"),
+                storyEntry("s1-en", "s1", "story1"),
+                storyEntry("s2-zh", "s2", "story1"),
+                storyEntry("t1-zh", "t1", "story2"),
+                storyEntry("t1-en", "t1", "story2")
+            )
+        );
+        AudioQueueState state = new AudioQueueState();
+        state.setQueue(entries, 0, 1.0);
+
+        assertEquals(3, state.nextStoryStart(0));
+        assertEquals(3, state.nextStoryStart(2));
+        assertEquals(-1, state.nextStoryStart(3));
+        assertEquals(0, state.previousStoryStart(4));
+        assertEquals(0, state.previousStoryStart(3));
+        assertEquals(-1, state.previousStoryStart(2));
+
+        assertTrue(state.moveNextStory());
+        assertEquals(3, state.getIndex());
+        assertEquals("t1-zh", state.getCurrentEntry().id);
+        assertTrue(state.movePreviousStory());
+        assertEquals(0, state.getIndex());
+        assertEquals("s1-zh", state.getCurrentEntry().id);
+        assertFalse(state.movePreviousStory());
+    }
+
+    @Test
+    public void storyNavigationFallsBackToGroupsWithoutStoryKeys() {
+        List<AudioQueueState.Entry> grouped = new ArrayList<>(
+            Arrays.asList(
+                groupedEntry("s1-zh", "s1"),
+                groupedEntry("s1-en", "s1"),
+                groupedEntry("s1-replay", "s1"),
+                groupedEntry("s2-zh", "s2"),
+                groupedEntry("s2-en", "s2")
+            )
+        );
+        AudioQueueState state = new AudioQueueState();
+        state.setQueue(grouped, 0, 1.0);
+        assertTrue(state.moveNextStory());
+        assertEquals(3, state.getIndex());
+        assertTrue(state.movePreviousStory());
+        assertEquals(0, state.getIndex());
+    }
+
     @Test
     public void nextAndPreviousGroupsFallBackToAdjacentUngroupedEntries() {
         AudioQueueState state = new AudioQueueState();

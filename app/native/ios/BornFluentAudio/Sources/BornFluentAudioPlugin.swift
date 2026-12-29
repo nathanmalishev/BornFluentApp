@@ -431,7 +431,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         gapActive = false
         gapRemainingMs = 0
         stopSilence()
-        if let next = AudioQueuePlanner.nextGroupStartIndex(after: index, entries: entries) {
+        if let next = AudioQueuePlanner.nextStoryStartIndex(after: index, entries: entries) {
             index = next
             loadCurrent(autoPlay: playIntent, seekToRelativeMs: 0, notifyEntryChange: true)
         } else if playIntent {
@@ -448,7 +448,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         gapActive = false
         gapRemainingMs = 0
         stopSilence()
-        if let previous = AudioQueuePlanner.previousGroupStartIndex(before: index, entries: entries) {
+        if let previous = AudioQueuePlanner.previousStoryStartIndex(before: index, entries: entries) {
             index = previous
             loadCurrent(autoPlay: playIntent, seekToRelativeMs: 0, notifyEntryChange: true)
         } else {
