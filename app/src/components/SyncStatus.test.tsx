@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
 import { SyncStatusView, syncStatusText } from './SyncStatus';
 import type { SyncStatusState } from '../lib/store';
 
@@ -44,7 +44,7 @@ describe('sync status copy', () => {
         { status: 'error', pendingCount: 1, lastSyncedAt: null, lastError: 'Invalid' },
         now,
       ),
-    ).toBe("Couldn't sync · Retry");
+    ).toBe("Couldn't sync");
     expect(
       syncStatusText(
         { status: 'idle', pendingCount: 0, lastSyncedAt: null, lastError: null },
@@ -55,33 +55,21 @@ describe('sync status copy', () => {
 });
 
 describe('SyncStatusView', () => {
-  function renderView(state: SyncStatusState, opts: { online?: boolean; busy?: boolean; onSyncNow?: () => void } = {}) {
-    const onSyncNow = opts.onSyncNow ?? vi.fn();
-    render(
-      <SyncStatusView
-        state={state}
-        online={opts.online ?? true}
-        busy={opts.busy}
-        onSyncNow={onSyncNow}
-      />,
-    );
-    return onSyncNow;
+  function renderView(state: SyncStatusState) {
+    render(<SyncStatusView state={state} />);
   }
 
-  it('renders the error/retry state and calls sync when Retry is clicked', () => {
-    const onSyncNow = renderView({
+  it('renders the error state with details and no manual sync button', () => {
+    renderView({
       status: 'error',
       pendingCount: 2,
       lastSyncedAt: '2026-01-10T11:50:00.000Z',
       lastError: 'Please check your connection.',
     });
-    expect(document.getElementById('sync-status')).toHaveTextContent("Couldn't sync · Retry");
+    expect(document.getElementById('sync-status')).toHaveTextContent("Couldn't sync");
     expect(document.getElementById('sync-pending-count')).toHaveTextContent('2');
     expect(document.getElementById('sync-last-error')).toHaveTextContent('Please check your connection.');
-    const button = document.getElementById('sync-now-button')!;
-    expect(button).toHaveTextContent('Retry');
-    fireEvent.click(button);
-    expect(onSyncNow).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('sync-now-button')).toBeNull();
   });
 
   it('renders synced/offline/syncing states and accessible ids', () => {
@@ -93,7 +81,7 @@ describe('SyncStatusView', () => {
     });
     expect(document.getElementById('sync-status')).toHaveTextContent('Synced just now');
     expect(document.getElementById('sync-pending-count')).toHaveTextContent('0');
-    expect(document.getElementById('sync-now-button')).not.toBeDisabled();
+    expect(document.getElementById('sync-now-button')).toBeNull();
     cleanup();
 
     renderView({
@@ -101,9 +89,9 @@ describe('SyncStatusView', () => {
       pendingCount: 4,
       lastSyncedAt: null,
       lastError: null,
-    }, { online: false });
+    });
     expect(document.getElementById('sync-status')).toHaveTextContent('Offline · 4 changes waiting');
-    expect(document.getElementById('sync-now-button')).toBeDisabled();
+    expect(document.getElementById('sync-now-button')).toBeNull();
     cleanup();
 
     renderView({
@@ -113,6 +101,5 @@ describe('SyncStatusView', () => {
       lastError: null,
     });
     expect(document.getElementById('sync-status')).toHaveTextContent('Syncing…');
-    expect(document.getElementById('sync-now-button')).toBeDisabled();
   });
 });

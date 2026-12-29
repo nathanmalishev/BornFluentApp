@@ -1101,7 +1101,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         !(err instanceof ApiError) || status === 0 || status === 408 || status === 429 || status >= 500;
       if (!retryable) {
         // 4xx validation/unauthorized: keep pending changes, surface error,
-        // and wait for a manual retry instead of retrying forever.
+        // and wait for a later natural sync trigger instead of retrying forever.
         patchSyncStatus({ status: 'error', lastError: message, pendingCount: pending });
         return;
       }

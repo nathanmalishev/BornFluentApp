@@ -445,15 +445,6 @@ export function LibraryPage() {
           </div>
         </header>
 
-        {signedIn && (
-          <StreakGoalCard
-            streak={streak}
-            goal={goalProgress}
-            days={activitySummary.last7.days}
-            todayKey={activitySummary.todayKey}
-          />
-        )}
-
         {continueHero && (
           <section id="library-continue-section" className="space-y-3">
             <div className="flex items-end justify-between gap-3">
@@ -983,6 +974,15 @@ export function LibraryPage() {
             </div>
           )}
         </section>
+
+        {signedIn && (
+          <StreakGoalCard
+            streak={streak}
+            goal={goalProgress}
+            days={activitySummary.last7.days}
+            todayKey={activitySummary.todayKey}
+          />
+        )}
       </div>
     </AppShell>
   );

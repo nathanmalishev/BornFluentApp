@@ -45,7 +45,7 @@ function remoteSyncWord(overrides: Record<string, any> = {}) {
 }
 
 describe('sync status + retry UX', () => {
-  it('shows offline pending count, surfaces 4xx errors without auto-retry, and manual Retry syncs', async () => {
+  it('shows offline pending count, surfaces 4xx errors without auto-retry, and retries on the next natural sync', async () => {
     const base = defaultApiMock({ signedIn: true });
     let rejectPost = true;
     let postCount = 0;
@@ -76,7 +76,7 @@ describe('sync status + retry UX', () => {
     // Offline status + pending count updates live.
     window.dispatchEvent(new Event('offline'));
     await waitFor(() => expect(byId('sync-status')).toHaveTextContent('Offline'));
-    await waitFor(() => expect(byId('sync-now-button')).toBeDisabled());
+    expect(byId('sync-now-button')).toBeNull();
 
     // Navigate to Vocab and make a change while offline.
     fireEvent.click(byId('nav-vocab')!);
@@ -96,15 +96,19 @@ describe('sync status + retry UX', () => {
     // Back online triggers flush -> 422 error; it must NOT auto-retry.
     window.dispatchEvent(new Event('online'));
     await waitFor(() => expect(postCount).toBe(1));
-    await waitFor(() => expect(byId('sync-status')).toHaveTextContent("Couldn't sync · Retry"));
+    await waitFor(() => expect(byId('sync-status')).toHaveTextContent("Couldn't sync"));
     expect(byId('sync-last-error')).toHaveTextContent('Could not sync these changes.');
     expect(byId('sync-pending-count')).toHaveTextContent('1');
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(postCount).toBe(1);
 
-    // Manual Retry pushes the pending change and returns to Synced.
+    // The next natural sync trigger (returning to the app) pushes the pending change.
     rejectPost = false;
-    fireEvent.click(byId('sync-now-button')!);
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(postCount).toBeGreaterThanOrEqual(2));
     await waitFor(() => expect(byId('sync-status')).toHaveTextContent('Synced just now'));
     expect(byId('sync-pending-count')).toHaveTextContent('0');
