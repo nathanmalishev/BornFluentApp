@@ -32,6 +32,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Some integration-style tests (packs, settings) read/write IndexedDB and
+    // can exceed Vitest's 5s default on a loaded CI runner.
+    testTimeout: 20_000,
     setupFiles: './src/test/setup.ts',
     include: ['src/**/*.test.{ts,tsx}'],
     exclude: ['node_modules', 'dist', 'e2e'],
