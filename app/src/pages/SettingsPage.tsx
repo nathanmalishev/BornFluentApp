@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
@@ -244,28 +244,21 @@ function pillButtonSoft() {
 
 export function SettingsPage() {
   const app = useApp();
-  const { settings, updateSettings, pushFlash } = app;
+  const { settings, updateSettings } = app;
   const [pending, setPending] = useState<UserSettings>({ ...settings });
-  const [saving, setSaving] = useState(false);
   const [shadowPauseCustom, setShadowPauseCustom] = useState(() => !pausePreset(settings.shadowPauseSeconds));
   const [repeatPauseCustom, setRepeatPauseCustom] = useState(() => !pausePreset(settings.repeatPauseSeconds));
 
   const errors = useMemo(() => validateSettings(pending), [pending]);
-  const hasErrors = Object.keys(errors).length > 0;
 
-  function patch(p: Partial<UserSettings>, opts: { previewTheme?: boolean } = {}) {
+  function patch(p: Partial<UserSettings>) {
     const next = { ...pending, ...p };
     setPending(next);
-    if (opts.previewTheme && p.theme) app.applyThemeChoice(p.theme);
-  }
-
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (hasErrors) return;
-    setSaving(true);
-    updateSettings(pending);
-    pushFlash('info', 'Settings saved.');
-    setTimeout(() => setSaving(false), 150);
+    // Auto-save each changed setting as soon as its value is valid. Invalid
+    // in-progress number input stays local and shows its validation error.
+    if (Object.keys(validateSettings({ ...settings, ...p })).length === 0) {
+      updateSettings(p);
+    }
   }
 
   // Offline section state
@@ -308,7 +301,7 @@ export function SettingsPage() {
           </p>
         </header>
 
-        <form id="settings-form" onSubmit={onSubmit} className="space-y-6">
+        <div id="settings-form" className="space-y-6">
           {/* Reading */}
           <section className="space-y-2.5">
             <SectionHeader
@@ -406,7 +399,7 @@ export function SettingsPage() {
                         subtitle={option.subtitle}
                         swatch={option.swatch}
                         active={pending.theme === option.value}
-                        onClick={() => patch({ theme: option.value }, { previewTheme: true })}
+                        onClick={() => patch({ theme: option.value })}
                       />
                     ))}
                   </SegmentedGroup>
@@ -664,21 +657,7 @@ export function SettingsPage() {
             </SettingsCard>
           </section>
 
-          <div id="settings-save" className="space-y-2 px-1 pt-0.5">
-            <button
-              type="submit"
-              id="save-settings-button"
-              disabled={saving || hasErrors}
-              className="flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-[0.95rem] font-semibold text-primary-content shadow-lg shadow-primary/20 transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
-            >
-              <Icon name="hero-check" className="size-5" />
-              {saving ? 'Saving...' : 'Save settings'}
-            </button>
-            <p className="text-center text-[0.7rem] text-base-content/45">
-              Saving applies your theme and reader preferences right away.
-            </p>
-          </div>
-        </form>
+        </div>
 
         {/* Sync */}
         <section className="space-y-2.5" id="settings-sync-section">

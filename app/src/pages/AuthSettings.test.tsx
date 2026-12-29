@@ -100,7 +100,7 @@ describe('RegisterPage', () => {
 });
 
 describe('SettingsPage', () => {
-  it('renders preferences, updates pending options and saves', async () => {
+  it('renders preferences and auto-saves each change', async () => {
     await renderApp({
       route: '/settings',
       signedIn: true,
@@ -123,16 +123,25 @@ describe('SettingsPage', () => {
       },
     });
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Dark/ })).toHaveAttribute('aria-pressed', 'true');
+
     fireEvent.click(screen.getByRole('button', { name: /Full/ }));
     expect(screen.getByRole('button', { name: /Full/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByLabelText('Show English by default'));
+    expect(screen.getByLabelText('Show English by default')).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: /Warm/ }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('warm');
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+
+    await waitFor(async () => {
+      const saved: any = await kvGet('app-state-v1');
+      expect(saved.settings.pinyinMode).toBe('full');
+      expect(saved.settings.showEnglish).toBe(true);
+      expect(saved.settings.theme).toBe('warm');
+    });
   });
 
-  it('defaults to the soft white theme and allows switching between themes', async () => {
+  it('defaults to the soft white theme and auto-saves theme switches', async () => {
     await renderApp({ route: '/settings', signedIn: true });
     expect(screen.getByRole('button', { name: /White/ })).toHaveAttribute('aria-pressed', 'true');
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
@@ -147,8 +156,10 @@ describe('SettingsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /White/ }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    await waitFor(async () => {
+      const saved: any = await kvGet('app-state-v1');
+      expect(saved.settings.theme).toBe('light');
+    });
   });
 
   it('renders the offline section and toggles auto-cache', async () => {
