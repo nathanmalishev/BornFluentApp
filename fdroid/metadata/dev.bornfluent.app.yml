@@ -1,0 +1,80 @@
+# Draft F-Droid metadata for copy into the fdroiddata repository under
+# metadata/dev.bornfluent.app.yml. See docs/FDROID_SUBMISSION.md.
+AntiFeatures:
+  NonFreeNet:
+    en-US: >-
+      Optional accounts, progress sync, community stories, custom AI story
+      generation, and pronunciation assessment use the operator-hosted HTTPS
+      backend at https://bornfluent.fly.dev. Core reading, bundled dictionary,
+      flashcards, offline packs, background audio, and Car Mode work without
+      network access.
+
+Categories:
+  # F-Droid's current category taxonomy calls this "Science & Education"
+  # (the older "Education" category is no longer valid).
+  - Science & Education
+
+License: Apache-2.0
+
+AuthorName: BornFluent contributors
+AuthorEmail: support@bornfluent.app
+WebSite: https://bornfluent.fly.dev/support
+SourceCode: https://github.com/nathanmalishev/BornFluentApp
+IssueTracker: https://github.com/nathanmalishev/BornFluentApp/issues
+
+Name: BornFluent
+Summary: Mandarin graded stories, audio, SRS flashcards & listening games
+
+RepoType: git
+Repo: https://github.com/nathanmalishev/BornFluentApp.git
+
+Builds:
+  # Owner: create this release tag on the public repo (or replace commit with
+  # the release commit SHA) after publishing the repository.
+  - versionName: '1.0'
+    versionCode: 1
+    commit: v1.0.0
+    subdir: app/android
+    # Debian trixie ships Node 20.19.2 + npm 9.2, which satisfies Vite 7's
+    # Node >=20.19 requirement. apt-get is a no-op if already installed.
+    sudo:
+      - apt-get update
+      - apt-get install -y --no-install-recommends nodejs npm
+    # Run Node/Capacitor generation in the build phase (after source scan and
+    # source tarball creation) so node_modules and native npm binaries are not
+    # scanned or bundled in the source tarball. `npx cap sync android` copies
+    # app/dist into the gitignored android/app/src/main/assets/public, and
+    # patch-native-config.mjs adds the local BornFluentAudio plugin to the
+    # generated capacitor.config.json. No scandelete/scanignore is needed.
+    # The tiny capacitor-cordova-android-plugins Gradle stub is tracked so
+    # F-Droid's pre-build `gradle clean` succeeds before cap sync runs.
+    build:
+      - cd ../..
+      - npm ci --prefix app --no-audit --no-fund
+      - npm run build --prefix app
+      - (cd app && npx cap sync android)
+      - node scripts/patch-native-config.mjs
+    gradle:
+      - yes
+    # Relative to subdir (app/android); Gradle produces an unsigned APK when
+    # app/android/keystore.properties is absent (as in a clean source checkout).
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.0'
+CurrentVersionCode: 1
+
+MaintainerNotes: |-
+  - The app has no Google Play Services/Firebase/GMS Gradle dependency or
+    runtime classes. AndroidManifest.xml contains an Android Auto metadata entry
+    (com.google.android.gms.car.application -> @xml/automotive_app_desc) and
+    AudioPlaybackService accepts Android Auto/GMS media-browser client package
+    names in a trusted-client allow-list; these are platform strings only.
+  - F-Droid signs the APK by default; Play-signed APKs use a different signature.
+  - Core content is bundled under app/public/ (catalog, dictionary, covers);
+    content/ raw seed audio is only used by api-mock/dev scripts and is not
+    needed by this build recipe.
+  - No GMS/Firebase/Play Services Gradle dependency or class is present; the
+    google-services build classpath/apply block was removed. Android Auto
+    metadata string is documented above.

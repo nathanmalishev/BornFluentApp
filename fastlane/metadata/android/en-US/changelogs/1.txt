@@ -1,0 +1,5 @@
+Initial F-Droid release (version 1.0, versionCode 1).
+- Offline-first Chinese (HSK 1-9) and Russian (CEFR A1-C2) graded reader with audio
+- Tap-to-look-up dictionary, pinyin/stress marks, SRS flashcards, and games
+- Offline media packs, background playback, and Car Mode
+- Optional accounts for sync, community stories, and custom AI stories

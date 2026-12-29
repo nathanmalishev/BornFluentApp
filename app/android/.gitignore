@@ -89,9 +89,9 @@ lint/tmp/
 # Android Profiling
 *.hprof
 
-# Cordova plugins for Capacitor
-capacitor-cordova-android-plugins
-
+# Cordova plugins for Capacitor: keep the small generated Gradle stub in git so
+# an F-Droid clean checkout can run `gradle clean` before `cap sync android`
+# regenerates it; its build/ output stays ignored by the build/ rule above.
 # Copied web assets
 app/src/main/assets/public
 

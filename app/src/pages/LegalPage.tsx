@@ -82,8 +82,8 @@ function Attribution({ date }: { date: string }) {
           Russian vocabulary and stories
         </h2>
         <p>
-          The bundled Russian starter dictionary is an original curated development fixture.
-          Production Russian dictionary data is intended to derive from OpenRussian /
+          The bundled Russian starter dictionary is an original curated development fixture
+          (licensed with the app). Production Russian dictionary data is intended to derive from OpenRussian /
           Wiktionary / Kaikki (CC BY-SA 4.0) with permissive frequency lists (Leipzig CC BY
           4.0, Leeds CC BY 2.5, DetCorpus CC0). Morphology tooling: pymorphy3 and Natasha
           (MIT); accentuation: RUAccent (MIT). Full notices are bundled in
@@ -91,12 +91,22 @@ function Attribution({ date }: { date: string }) {
         </p>
 
         <h2 className="text-base font-semibold text-base-content">
-          Audio and generation tooling
+          Audio, artwork, and generation tooling
         </h2>
         <p>
           Story and word audio is synthesized with Azure AI Speech neural voices under the
           app operator&apos;s Azure account. Story generation and verification use DeepSeek
-          models.
+          models. Story text, SVG cover artwork, and generated audio are original BornFluent
+          content created under the operator&apos;s accounts and distributed with the app;
+          no third-party non-free recordings or artwork are bundled.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">Fonts and app code</h2>
+        <p>
+          Inter (Copyright 2016 The Inter Project Authors) and Noto Sans SC (Copyright
+          Google Inc.) are bundled under the SIL Open Font License 1.1. App source code and
+          original scripts are licensed under Apache-2.0; full third-party notices are in
+          ASSET_LICENSES.md in the source repository.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">License links</h2>
@@ -135,6 +145,20 @@ function Attribution({ date }: { date: string }) {
             className="font-medium text-primary underline underline-offset-2"
           >
             creativecommons.org/publicdomain/zero/1.0/
+          </a>{' '}
+          · SIL OFL 1.1:{' '}
+          <a
+            href="https://openfontlicense.org/open-font-license-official-text/"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            openfontlicense.org
+          </a>{' '}
+          · Apache-2.0:{' '}
+          <a
+            href="https://www.apache.org/licenses/LICENSE-2.0"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            apache.org/licenses/LICENSE-2.0
           </a>
         </p>
       </section>

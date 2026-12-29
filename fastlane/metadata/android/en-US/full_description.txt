@@ -1,0 +1,20 @@
+BornFluent is an offline-first graded reader for learning Chinese (Mandarin) and Russian.
+
+Read HSK 1-9 graded Chinese stories (and CEFR A1-C2 Russian stories) with tap-to-look-up vocabulary, pinyin/stress-mark reading aids, tone coloring, and synced sentence audio. Build vocabulary with spaced-repetition flashcards and review due words on a schedule that adapts to you.
+
+Everything you need for daily study works offline: bundled stories, dictionary, vocabulary progress, and optional offline packs for story, sentence, and word audio. Background playback and a hands-free Car Mode let you keep listening while driving or commuting.
+
+Practice with tone guessing, sentence listening games, number listening/spotting games, and pronunciation feedback (microphone required for speaking practice). Track streaks, daily goals, and progress locally on your device.
+
+Optional online features (account required): sync progress across devices, browse and upvote community stories, and generate custom AI stories from your own word list. The app is local-first, has no ads or third-party analytics trackers, and its core reading, listening, and flashcard features remain usable offline.
+
+Features:
+- Graded Chinese (HSK 1-9) and Russian (CEFR A1-C2) stories with audio
+- Tap words for definitions, pinyin/stress marks, and example sentences
+- Spaced-repetition vocabulary and flashcards
+- Offline downloads, background audio, and Car Mode
+- Tone, listening, number, and pronunciation practice games
+- Optional community stories, custom AI stories, and progress sync
+- Local-only streaks, daily goals, and progress analytics
+
+BornFluent is open source under the Apache-2.0 license. Third-party content attribution is available on the app's Attribution page and in the source repository's ASSET_LICENSES.md.
