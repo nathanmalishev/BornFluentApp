@@ -477,6 +477,6 @@ describe('LibraryPage streak / goal card', () => {
     expect(card).toBeInTheDocument();
     expect(document.getElementById('streak-count')).toHaveTextContent('1');
     expect(document.getElementById('daily-goal-progress')).toHaveTextContent('2 / 5 reviews');
-    expect(card?.getAttribute('href')).toBe('/account');
+    expect(card?.getAttribute('href')).toBe('/progress');
   });
 });

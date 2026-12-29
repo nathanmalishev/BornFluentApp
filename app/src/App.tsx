@@ -15,6 +15,7 @@ import { VocabPage } from './pages/VocabPage';
 import { PracticePage } from './pages/PracticePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccountPage } from './pages/AccountPage';
+import { ProgressPage } from './pages/ProgressPage';
 
 // Route-level code splitting keeps secondary screens (reader, tone guess,
 // listening, custom stories...) off the initial parse path. Every bottom-nav
@@ -434,6 +435,14 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <AccountPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/progress"
+          element={
+            <RequireAuth>
+              <ProgressPage />
             </RequireAuth>
           }
         />

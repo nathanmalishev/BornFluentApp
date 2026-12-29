@@ -39,6 +39,14 @@ test('retention: review updates streak/goal, account analytics, goal persists af
   const todayCell = page.locator('#streak-week-strip [data-active="true"]');
   await expect(todayCell).toHaveCount(1);
 
+  // Tapping the streak card opens the dedicated progress screen.
+  await page.click('#streak-card');
+  await expect(page).toHaveURL(/\/progress$/);
+  await expect(page.locator('#progress-page')).toBeVisible();
+  await expect(page.locator('#progress-streak-current')).toHaveText('1');
+  await expect(page.locator('#progress-week-reviews')).toHaveText('2 reviews');
+  await expect(page.locator('#progress-privacy')).toContainText('On this device');
+
   // Account analytics view reflects local events and privacy copy.
   await page.goto('/account');
   await waitForBoot(page);

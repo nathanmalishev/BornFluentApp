@@ -56,7 +56,7 @@ describe('StreakGoalCard', () => {
     expect(document.getElementById('streak-card')).toBeInTheDocument();
     expect(document.getElementById('streak-count')).toHaveTextContent('0');
     expect(document.getElementById('daily-goal-progress')).toHaveTextContent('0 / 5 reviews');
-    expect(document.getElementById('streak-card')?.getAttribute('href')).toBe('/account');
+    expect(document.getElementById('streak-card')?.getAttribute('href')).toBe('/progress');
     const cells = document.querySelectorAll('#streak-week-strip [data-date]');
     expect(cells).toHaveLength(7);
     expect(cells[6]).toHaveAttribute('data-date', '2026-01-10');

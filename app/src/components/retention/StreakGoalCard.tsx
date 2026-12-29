@@ -25,7 +25,7 @@ export function StreakGoalCard({ streak, goal, days, todayKey }: StreakGoalCardP
   return (
     <Link
       id="streak-card"
-      to="/account"
+      to="/progress"
       aria-label={`${streakLabel} streak. Today's goal: ${goalCopy(goal)}${goal.complete ? ', complete' : ''}. Open progress details.`}
       className="block rounded-3xl border border-base-300/60 bg-base-200/45 p-4 shadow-sm transition-colors hover:border-primary/35 hover:bg-base-200/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
@@ -118,7 +118,7 @@ export function StreakGoalCard({ streak, goal, days, todayKey }: StreakGoalCardP
                 data-active={day.active ? 'true' : 'false'}
                 title={`${day.date}${day.active ? ' · active' : ' · no activity'}`}
                 aria-label={`${day.date}: ${day.active ? 'active' : 'no activity'}`}
-                className={`size-5 rounded-full border text-[0.55rem] font-semibold ${
+                className={`inline-flex size-5 items-center justify-center rounded-full border text-[0.55rem] font-semibold leading-none tabular-nums ${
                   day.active
                     ? 'border-primary/40 bg-primary/80 text-primary-content'
                     : 'border-base-300/70 bg-base-100/40 text-base-content/35'
