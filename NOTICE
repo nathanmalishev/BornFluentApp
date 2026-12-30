@@ -1,6 +1,8 @@
 BornFluent
 Copyright 2025-2026 BornFluent contributors
 
-This repository is licensed under the Apache License, Version 2.0
-(see LICENSE). Bundled third-party data, fonts, and content provenance
-are documented in ASSET_LICENSES.md and in the `licenses/` directory.
+This repository is licensed under the BornFluent Source Code License
+(see LICENSE): you may copy, modify, and distribute the source code as long
+as you do not charge for it. Bundled third-party data, fonts, and content
+provenance are documented in ASSET_LICENSES.md and in the `licenses/`
+directory, and retain their own licenses.

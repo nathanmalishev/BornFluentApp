@@ -13,7 +13,7 @@ release commits/tags, and opening the `fdroiddata` MR).
 | Source code | `https://github.com/nathanmalishev/BornFluentApp` (publication by owner) |
 | Issue tracker | `https://github.com/nathanmalishev/BornFluentApp/issues` |
 | Website / support | `https://bornfluent.fly.dev/support` (`support@bornfluent.app`) |
-| License | Apache-2.0 (`LICENSE`) |
+| License | BornFluent Source Code License (`LICENSE`; no-charge redistribution) |
 | Categories | Science & Education (current fdroiddata taxonomy; the older `Education` key is invalid) |
 | Anti-feature | `NonFreeNet` (optional online backend; core app is offline-first) |
 | Signing | F-Droid-signed APK by default; upstream/Play signing is separate |
@@ -24,7 +24,12 @@ release commits/tags, and opening the `fdroiddata` MR).
 ## Licensing and asset provenance
 
 - **App code, original scripts, docs, and original content** are licensed under
-  **Apache-2.0** (full SPDX text in [`LICENSE`](../LICENSE)).
+  the **BornFluent Source Code License** (full text in [`LICENSE`](../LICENSE)):
+  you may copy, modify, and distribute the source code as long as you do not
+  charge for it. **F-Droid note:** this is a custom non-commercial source
+  license, not an FSF/OSI-approved free-software license, so F-Droid eligibility
+  must be reviewed before submission (the metadata draft's `License:` field
+  must match the actual license).
 - **Bundled assets** are documented in [`ASSET_LICENSES.md`](../ASSET_LICENSES.md):
   - Chinese data: HSK 3.0 (`ivankra/hsk30`, MIT), CC-CEDICT (CC BY-SA 4.0, with
     changes stated), frequency ranks (`drkameleon/complete-hsk-vocabulary`, MIT).
@@ -134,7 +139,9 @@ must point to JDK 21 and the Android SDK.
   - `changelogs/1.txt` — release notes for `versionCode 1`
 - **`fdroid/metadata/dev.bornfluent.app.yml`** — draft for
   `metadata/dev.bornfluent.app.yml` in `fdroiddata`:
-  - `License: Apache-2.0`, valid `Categories`, `SourceCode`, `IssueTracker`,
+  - `License: LicenseRef-BornFluent` (update/confirm with F-Droid maintainers if
+    submitting; the custom no-charge license may not meet F-Droid's FOSS
+    license policy), valid `Categories`, `SourceCode`, `IssueTracker`,
     `WebSite`, and localized `NonFreeNet` rationale.
   - `RepoType: git`, `Repo: https://github.com/nathanmalishev/BornFluentApp.git`.
   - `AutoUpdateMode: Version`, `UpdateCheckMode: Tags`, `CurrentVersion: '1.0'`,
@@ -258,7 +265,7 @@ No git remote/history/tag changes were made by this work.
     platform metadata only;
   - Node 20.19+/JDK 21/Android SDK 35 build steps and the `build:` phase
     rationale (node_modules not scanned);
-  - Apache-2.0 code + `ASSET_LICENSES.md` for CC-CEDICT/fonts/generated content;
+  - BornFluent Source Code License + `ASSET_LICENSES.md` for CC-CEDICT/fonts/generated content;
   - F-Droid-signed default (Play signature does not match).
 - [ ] For future releases, repeat the version/changelog/tag steps in
   "Versioning and changelog convention" and append the new `Builds:` entry.

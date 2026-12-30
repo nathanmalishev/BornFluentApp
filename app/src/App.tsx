@@ -74,7 +74,7 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/custom') return 'customNew';
   if (pathname.startsWith('/custom/new/')) return 'customDetails';
   if (pathname === '/custom/stories') return 'customStories';
-  if (['/privacy', '/terms', '/support', '/data-deletion', '/attribution'].includes(pathname)) return 'legal';
+  if (['/privacy', '/terms', '/support', '/data-deletion', '/attribution', '/license'].includes(pathname)) return 'legal';
   return null;
 }
 
@@ -460,6 +460,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     { path: p('/support'), element: <LegalPage kind="support" /> },
     { path: p('/data-deletion'), element: <LegalPage kind="data-deletion" /> },
     { path: p('/attribution'), element: <LegalPage kind="attribution" /> },
+    { path: p('/license'), element: <LegalPage kind="license" /> },
     { path: p('/users/log-in'), element: <LoginPage /> },
     { path: p('/users/register'), element: <RegisterPage /> },
     { path: p('/vocab'), element: authGuarded(<VocabPage />) },

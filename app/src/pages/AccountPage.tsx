@@ -514,6 +514,10 @@ export function AccountPage() {
               <Link to={languagePath(language, '/terms')} className="font-medium text-primary underline underline-offset-2">
                 Terms of Use
               </Link>
+              ,{' '}
+              <Link to={languagePath(language, '/license')} className="font-medium text-primary underline underline-offset-2">
+                Source Code License
+              </Link>
               , and{' '}
               <Link to={languagePath(language, '/data-deletion')} className="font-medium text-primary underline underline-offset-2">
                 data deletion instructions

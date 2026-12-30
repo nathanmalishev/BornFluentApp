@@ -60,6 +60,10 @@ export function AppShell({
                   Terms
                 </Link>
                 <span aria-hidden="true">·</span>
+                <Link to={link('/license')} className="transition-colors hover:text-base-content">
+                  License
+                </Link>
+                <span aria-hidden="true">·</span>
                 <Link to={link('/attribution')} className="transition-colors hover:text-base-content">
                   Attribution
                 </Link>

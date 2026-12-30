@@ -38,7 +38,7 @@ function LegalLink({
 export function LegalPage({
   kind,
 }: {
-  kind: 'privacy' | 'terms' | 'support' | 'data-deletion' | 'attribution';
+  kind: 'privacy' | 'terms' | 'support' | 'data-deletion' | 'attribution' | 'license';
 }) {
   const date = effectiveDate();
   return (
@@ -51,6 +51,8 @@ export function LegalPage({
         <Support />
       ) : kind === 'attribution' ? (
         <Attribution date={date} />
+      ) : kind === 'license' ? (
+        <SourceLicense date={date} />
       ) : (
         <DataDeletion />
       )}
@@ -105,8 +107,13 @@ function Attribution({ date }: { date: string }) {
         <p>
           Inter (Copyright 2016 The Inter Project Authors) and Noto Sans SC (Copyright
           Google Inc.) are bundled under the SIL Open Font License 1.1. App source code and
-          original scripts are licensed under Apache-2.0; full third-party notices are in
-          ASSET_LICENSES.md in the source repository.
+          original scripts are licensed under the{' '}
+          <LegalLink to="/license" className="font-medium text-primary underline underline-offset-2">
+            BornFluent Source Code License
+          </LegalLink>
+          : you may copy and distribute the source code as long as you do not charge for it.
+          Full third-party notices, including Apache-2.0 dependencies, are in ASSET_LICENSES.md
+          in the source repository.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">License links</h2>
@@ -160,6 +167,68 @@ function Attribution({ date }: { date: string }) {
           >
             apache.org/licenses/LICENSE-2.0
           </a>
+        </p>
+      </section>
+    </article>
+  );
+}
+
+function SourceLicense({ date }: { date: string }) {
+  return (
+    <article id="license-page" className="space-y-6 py-2">
+      <header className="space-y-1">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Legal</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Source Code License</h1>
+        <p className="text-xs text-base-content/55">Last updated: {date}</p>
+      </header>
+
+      <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm leading-relaxed text-base-content/80">
+        <p>
+          <strong>Short version:</strong> you can copy, modify, and distribute the BornFluent
+          source code, in whole or in part, as long as you do not charge for it.
+        </p>
+      </section>
+
+      <section className="space-y-3 text-sm leading-relaxed text-base-content/80">
+        <h2 className="text-base font-semibold text-base-content">License terms</h2>
+        <p>BornFluent Source Code License, Version 1.0</p>
+        <p>Copyright 2025-2026 BornFluent contributors</p>
+        <p>
+          Permission is hereby granted, free of charge, to any person obtaining a copy of the
+          BornFluent source code and associated documentation files (the &quot;Software&quot;), to
+          copy, modify, merge, publish, and distribute copies of the Software, in whole or in part,
+          subject to the following conditions:
+        </p>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>
+            <strong>No charge.</strong> You may not sell the Software, license it for a fee, or
+            charge any fee or other consideration for the Software, any copy or modification of the
+            Software, or any distribution that includes the Software.
+          </li>
+          <li>
+            <strong>Notice.</strong> The above copyright notice and this permission notice must be
+            included in all copies or substantial portions of the Software.
+          </li>
+        </ol>
+
+        <h2 className="text-base font-semibold text-base-content">Third-party materials</h2>
+        <p>
+          Third-party libraries, fonts, media, and learning content included in or used with the
+          app remain under their own licenses. See the{' '}
+          <LegalLink to="/attribution" className="font-medium text-primary underline underline-offset-2">
+            Attribution page
+          </LegalLink>{' '}
+          and ASSET_LICENSES.md in the source repository.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">No warranty</h2>
+        <p>
+          THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+          PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+          HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+          CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+          THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         </p>
       </section>
     </article>
@@ -436,6 +505,20 @@ function Terms({ date }: { date: string }) {
           these terms. Repeated or severe violations may result in account termination.
         </p>
 
+        <h2 className="text-base font-semibold text-base-content">Source code license</h2>
+        <p>
+          The BornFluent source code is licensed under the{' '}
+          <LegalLink to="/license" className="font-medium text-primary underline underline-offset-2">
+            BornFluent Source Code License
+          </LegalLink>
+          . You may copy, modify, and distribute the source code as long as you do not charge for
+          it. Third-party components remain under their own licenses; see the{' '}
+          <LegalLink to="/attribution" className="font-medium text-primary underline underline-offset-2">
+            Attribution page
+          </LegalLink>
+          .
+        </p>
+
         <h2 className="text-base font-semibold text-base-content">
           Third-party and open-data attribution
         </h2>
@@ -509,12 +592,15 @@ function Support() {
           or email us.
         </p>
         <h2 className="text-base font-semibold text-base-content">Legal</h2>
-        <p className="flex gap-4">
+        <p className="flex flex-wrap gap-4">
           <LegalLink to="/privacy" className="font-medium text-primary underline underline-offset-2">
             Privacy Policy
           </LegalLink>
           <LegalLink to="/terms" className="font-medium text-primary underline underline-offset-2">
             Terms of Use
+          </LegalLink>
+          <LegalLink to="/license" className="font-medium text-primary underline underline-offset-2">
+            Source Code License
           </LegalLink>
         </p>
       </section>
