@@ -1,5 +1,25 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
+import { afterEach } from 'vitest';
+import { cleanup } from '@testing-library/react';
+
+// Vitest runs without globals here, so Testing Library cannot register its own
+// auto-cleanup. Unmount rendered trees after every test; otherwise pending
+// React scheduler/passive-effect work from the last test in a file can fire
+// after jsdom is torn down ("ReferenceError: window is not defined").
+const drainImmediate: (cb: () => void) => unknown =
+  typeof setImmediate === 'function'
+    ? setImmediate
+    : (cb) => setTimeout(cb, 0);
+
+afterEach(async () => {
+  cleanup();
+  // Let pending React scheduler tasks (macrotasks) run while jsdom still
+  // exists, before this file's environment is torn down.
+  await new Promise<void>((resolve) => {
+    drainImmediate(resolve);
+  });
+});
 
 // jsdom lacks matchMedia / scrollTo / ResizeObserver
 if (typeof window !== 'undefined') {
