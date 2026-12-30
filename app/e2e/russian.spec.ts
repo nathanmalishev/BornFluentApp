@@ -59,7 +59,7 @@ test('Russian library, vocab, cloze, settings and hidden Chinese-only routes', a
 
 test('Russian reader, word sheet and cross-language redirect', async ({ page }) => {
   await login(page, 'demo', 'password1234', 'ru');
-  await page.goto('/ru/stories/2');
+  await page.goto('/ru/stories/12');
   await waitForBoot(page);
   await expect(page.locator('#reader-page')).toBeVisible();
   await page.locator('[data-token-id]').first().click();

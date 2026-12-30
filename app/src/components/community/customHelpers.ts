@@ -1,8 +1,102 @@
 export type CustomStoryKind = 'prompt' | 'word_list' | 'known_words';
 export type CustomStoryFormat = 'story' | 'dialogue';
 export type CustomVocabPreference = 'level' | 'my_words';
+export type StoryLength = 'short' | 'medium' | 'long' | 'super_long';
 
 export const CUSTOM_KINDS: CustomStoryKind[] = ['prompt', 'word_list', 'known_words'];
+
+export interface StoryLengthOption {
+  id: StoryLength;
+  label: string;
+  paragraphs: string;
+  description: string;
+  /** Estimated maximum word tokens used for generation and credit cost. */
+  tokens: number;
+}
+
+export const STORY_LENGTH_OPTIONS: readonly StoryLengthOption[] = [
+  {
+    id: 'short',
+    label: 'Short',
+    paragraphs: '1–2 paragraphs',
+    description: 'A quick scene or single moment.',
+    tokens: 60,
+  },
+  {
+    id: 'medium',
+    label: 'Medium',
+    paragraphs: '2–3 paragraphs',
+    description: 'A classic short story arc.',
+    tokens: 120,
+  },
+  {
+    id: 'long',
+    label: 'Long',
+    paragraphs: '3–4 paragraphs',
+    description: 'More room for characters and detail.',
+    tokens: 200,
+  },
+  {
+    id: 'super_long',
+    label: 'Super Long',
+    paragraphs: '4–5 paragraphs',
+    description: 'A full, multi-scene narrative.',
+    tokens: 300,
+  },
+] as const;
+
+export const DEFAULT_STORY_LENGTH: StoryLength = 'medium';
+
+export function isStoryLength(value: unknown): value is StoryLength {
+  return value === 'short' || value === 'medium' || value === 'long' || value === 'super_long';
+}
+
+export function storyLengthOption(id: StoryLength): StoryLengthOption {
+  return STORY_LENGTH_OPTIONS.find((option) => option.id === id) ?? STORY_LENGTH_OPTIONS[1];
+}
+
+export function clampStoryTokens(
+  tokens: number,
+  bounds: { min: number; max: number },
+): number {
+  if (!Number.isFinite(tokens)) return bounds.min;
+  return Math.min(bounds.max, Math.max(bounds.min, Math.round(tokens)));
+}
+
+export function storyLengthTokens(
+  id: StoryLength,
+  bounds: { min: number; max: number } = { min: 30, max: 500 },
+): number {
+  return clampStoryTokens(storyLengthOption(id).tokens, bounds);
+}
+
+/** Map a legacy (or server-returned) token budget to the closest length preset. */
+export function storyLengthForTokens(tokens: number): StoryLength {
+  if (!Number.isFinite(tokens)) return DEFAULT_STORY_LENGTH;
+  let best = STORY_LENGTH_OPTIONS[0];
+  let bestDistance = Math.abs(tokens - best.tokens);
+  for (const option of STORY_LENGTH_OPTIONS.slice(1)) {
+    const distance = Math.abs(tokens - option.tokens);
+    if (distance < bestDistance) {
+      best = option;
+      bestDistance = distance;
+    }
+  }
+  return best.id;
+}
+
+export function storyLengthLabelForTokens(tokens: number): string {
+  return storyLengthOption(storyLengthForTokens(tokens)).label;
+}
+
+/** Rounded average level, clamped to the language's supported range. */
+export function averageLevel(levels: number[], language: LanguageCode = 'zh'): number | null {
+  const valid = levels.filter((level) => typeof level === 'number' && Number.isFinite(level));
+  if (valid.length === 0) return null;
+  const { levelRange } = languageConfig(language);
+  const average = valid.reduce((sum, level) => sum + level, 0) / valid.length;
+  return Math.min(levelRange.max, Math.max(levelRange.min, Math.round(average)));
+}
 
 export function isCustomKind(value: string | undefined): value is CustomStoryKind {
   return value === 'prompt' || value === 'word_list' || value === 'known_words';
@@ -115,6 +209,18 @@ export function detailsHeading(kind: CustomStoryKind): string {
       return 'Add your words';
     case 'known_words':
       return 'Use your word list';
+  }
+}
+
+export function detailsSubheading(kind: CustomStoryKind, language: LanguageCode = 'zh'): string {
+  const target = language === 'ru' ? 'Russian' : 'Chinese';
+  switch (kind) {
+    case 'prompt':
+      return `Shape the scenario, then pick a format, voice, and length for your ${target} story.`;
+    case 'word_list':
+      return `Add a pool of ${target} words to weave into the story.`;
+    case 'known_words':
+      return `Choose which saved words to use, add an optional prompt, and we'll set the level from your words.`;
   }
 }
 

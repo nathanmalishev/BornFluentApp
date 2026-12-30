@@ -63,7 +63,7 @@ creditsCharged, vocabPreference, voice, wordList, status, error, storyId, create
 
 All `/api/v1` endpoints accept an optional `language` query parameter. Missing or empty means Chinese (`zh`, default, byte-compatible). Supported aliases: `zh`, `zh-cn`, `chinese`, `mandarin`, `ru`, `ru-ru`, `russian` (trimmed, case-insensitive). An unknown or duplicated value returns `422 validation_error` with `fields.language` (`["is not a supported language"]` / `["is invalid"]`). `/api/v1/media/*key` ignores the parameter — the key prefix (`seed/...` vs `ru/seed/...`) selects the namespace.
 
-- **Catalog / dictionary:** `?language=ru` returns the bundled Russian catalog (23 stories, integer levels 1..6 = CEFR A1..C2, `language: "ru"`) and dictionary (317 entries, stress-marked `pinyin`, `audioKey` under `ru/seed/audio/words/...`). Existing field names (`titleZh`, `zhText`, `pinyin`, `hskLevel`) carry Russian values.
+- **Catalog / dictionary:** `?language=ru` returns the bundled Russian catalog (9 playable stories, integer levels 3..6 = CEFR B1..C2, `language: "ru"`; the 4 media-less starter fixtures and 10 stories with speaker/voice continuity defects are excluded) and dictionary (317 entries, stress-marked `pinyin`, `audioKey` under `ru/seed/audio/words/...`). Existing field names (`titleZh`, `zhText`, `pinyin`, `hskLevel`) carry Russian values.
 - **Media manifest:** `?language=ru` lists `ru/seed/...` keys (992 files); `zh` lists `seed/...`. Media file URLs remain key-based with no language query.
 - **Levels:** Chinese uses `hskLevel` 1..9 (`HSK n`); Russian uses 1..6 (`A1`..`C2`). `GET /listening/misses` returns `missed_counts` keys `"1".."6"` for `ru` (1..9 for `zh`); `GET /community/levels` returns levels 1..6 for `ru`.
 - **Community / custom:** stories, liked items and custom requests are filtered by the request language. `GET /custom/options` returns Russian voices (`ru-RU-SvetlanaNeural`, `ru-RU-DariyaNeural`, `ru-RU-DmitryNeural`); Russian word-list validation recognizes Cyrillic/hyphenated forms and levels 1..6; custom requests validate `hsk_level` 1..6 and default to Svetlana.
@@ -154,11 +154,14 @@ a snapshot. Conflict rule: last-write-wins per record using client `updatedAt` (
 | GET | `/api/v1/community/stories?level=` | optional Bearer | — | `{stories: [CommunityStory], liked: [CommunityStory] or []}` |
 | GET | `/api/v1/community/liked?level=` | Bearer | — | `{stories: [CommunityStory]}` |
 | POST | `/api/v1/community/stories/:id/upvote` | Bearer | — | `{upvoted, upvotes_count}` |
+| DELETE | `/api/v1/community/stories/:id` | Bearer (owner only) | — | `{deleted, story_id}`; `403 forbidden` for another user's story |
 | GET | `/api/v1/community/levels` | — | — | `{levels: [1..9 with counts]}` |
 
 `CommunityStory` = `{story: Story, author_username, word_list: [word], upvotes_count,
 upvoted: boolean, created_at}`. Backed by `CustomStories.list_community_stories/2`,
-`list_liked_community_stories/2`, `toggle_upvote/2`.
+`list_liked_community_stories/2`, `toggle_upvote/2`. Only the author (`author_username`
+matching the signed-in user) may delete a community story; deleted stories disappear from
+community lists, liked lists, levels counts and upvote/report lookups.
 Custom story payloads must include `accept_terms` gating behavior identical to the web
 (reading requires accepted terms; API returns the story regardless and the client gates on
 `user.termsAcceptedAt`).
@@ -171,7 +174,7 @@ Custom story payloads must include `accept_terms` gating behavior identical to t
 |---|---|---|---|---|
 | GET | `/api/v1/custom/options` | Bearer | — | `{voices: [{id, label}], max_story_tokens: {min: 30, max: 500, default: 90}, credit_cost_per_token: 1}` |
 | POST | `/api/v1/custom/word-list/validate` | Bearer | `{text}` | `{recognized: [word], unrecognized: [word], hsk_level_hint: {suggested: level?, words: [{word, level}]?, message?}}` |
-| POST | `/api/v1/custom/requests` | Bearer | `{kind, format, title?, prompt?, word_list_text?, hsk_level, vocab_preference, voice, max_story_tokens}` | `201 {request: CustomStoryRequest}` |
+| POST | `/api/v1/custom/requests` | Bearer | `{kind, format, title?, prompt?, word_list_text?, hsk_level, vocab_preference, voice, max_story_tokens, category_id?}` | `201 {request: CustomStoryRequest}` |
 | GET | `/api/v1/custom/requests` | Bearer | `?limit=` | `{requests: [CustomStoryRequest], credits: n}` |
 | GET | `/api/v1/custom/requests/:id` | Bearer | — | `{request: CustomStoryRequest}` |
 
@@ -179,6 +182,11 @@ Custom story payloads must include `accept_terms` gating behavior identical to t
   `hsk_level_hint/2`; return the same recognized/unrecognized semantics as the wizard.
 - Create uses `CustomStories.create_request/3` (checks terms acceptance, reserves credits,
   enqueues `GenerateStoryWorker`). Validation errors → `422` error envelope with `fields`.
+- `kind: "known_words"` also accepts an optional `prompt`, a `word_list_text` containing the
+  selected saved words (e.g. from the chosen category), and an optional `category_id`.
+  Clients pick a story length preset (Short/Medium/Long/Super Long) and send the matching
+  `max_story_tokens` budget; credits are reserved against that budget and rejected with
+  `fields.credits` when the balance is insufficient.
 - Status transitions `queued → processing → published | failed` are produced by Oban; the
   client polls `GET /custom/requests` (or `GET /custom/requests/:id`) every ~2.5s while any
   request is non-terminal. `published` requests include `storyId`.

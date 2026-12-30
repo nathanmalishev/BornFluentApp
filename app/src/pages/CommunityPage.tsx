@@ -5,7 +5,7 @@ import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
 import { Icon } from '../components/Icon';
 import { StoryCard } from '../components/community/StoryCard';
-import { api, errorMessage } from '../lib/api';
+import { api, ApiError, errorMessage } from '../lib/api';
 import type { CommunityStory } from '../lib/types';
 import { useApp } from '../lib/store';
 
@@ -29,7 +29,7 @@ function filterPillClass(active: boolean): string {
 }
 
 export function CommunityPage() {
-  const { signedIn, pushFlash, online, language } = useApp();
+  const { signedIn, user, pushFlash, online, language } = useApp();
   const config = languageConfig(language);
   const [stories, setStories] = useState<CommunityStory[]>([]);
   const [liked, setLiked] = useState<CommunityStory[]>([]);
@@ -41,6 +41,8 @@ export function CommunityPage() {
   const [reportReason, setReportReason] = useState('offensive');
   const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<CommunityStory | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const pendingUpvotes = useRef<Set<number>>(new Set());
 
   const load = useCallback(async () => {
@@ -166,9 +168,71 @@ export function CommunityPage() {
       pushFlash('error', 'Sign in to report community stories.');
       return;
     }
+    setDeleteTarget(null);
     setReportTarget(entry);
     setReportReason('offensive');
     setReportDetails('');
+  }
+
+  function openDelete(entry: CommunityStory) {
+    if (!signedIn || !user?.username) {
+      pushFlash('error', 'Sign in to delete your community stories.');
+      return;
+    }
+    if (
+      (entry.author_username || '').toLowerCase() !== user.username.toLowerCase()
+    ) {
+      pushFlash('error', 'You can only delete your own community stories.');
+      return;
+    }
+    if (!online) {
+      pushFlash('error', 'Deleting community stories needs an internet connection.');
+      return;
+    }
+    setReportTarget(null);
+    setDeleteTarget(entry);
+  }
+
+  function removeStoryFromLists(storyId: number) {
+    setStories((prev) => prev.filter((entry) => entry.story.id !== storyId));
+    setLiked((prev) => prev.filter((entry) => entry.story.id !== storyId));
+    try {
+      sessionStorage.removeItem(`bf:external-story:${storyId}`);
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
+  async function submitDelete() {
+    if (!deleteTarget || deleteBusy) return;
+    if (!online) {
+      pushFlash('error', 'Deleting community stories needs an internet connection.');
+      return;
+    }
+    const storyId = deleteTarget.story.id;
+    const title =
+      deleteTarget.story.titleEn || deleteTarget.story.titleZh || `story ${storyId}`;
+    setDeleteBusy(true);
+    try {
+      await api.deleteCommunityStory(storyId);
+      removeStoryFromLists(storyId);
+      setDeleteTarget(null);
+      pushFlash('info', `Deleted “${title}”.`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        removeStoryFromLists(storyId);
+        setDeleteTarget(null);
+        pushFlash('info', 'That story was already removed.');
+      } else {
+        const message =
+          err instanceof ApiError && err.status === 403
+            ? err.message
+            : 'Could not delete that story.';
+        pushFlash('error', message);
+      }
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   async function submitReport() {
@@ -292,6 +356,44 @@ export function CommunityPage() {
           </div>
         )}
 
+        {deleteTarget ? (
+          <section
+            id="community-delete-panel"
+            role="alertdialog"
+            aria-label="Delete community story"
+            className="space-y-3 rounded-2xl border border-error/30 bg-error/5 p-4 shadow-sm"
+          >
+            <div>
+              <h2 className="text-sm font-semibold text-error">Delete story</h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-base-content/60">
+                Delete “{deleteTarget.story.titleEn || deleteTarget.story.titleZh}” by @
+                {deleteTarget.author_username || 'learner'}? This removes it from the community
+                permanently and cannot be undone.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                id="community-delete-confirm"
+                disabled={deleteBusy}
+                onClick={() => void submitDelete()}
+                className="inline-flex min-h-11 items-center justify-center rounded-2xl bg-error px-4 py-2 text-xs font-semibold text-error-content disabled:opacity-50"
+              >
+                {deleteBusy ? 'Deleting…' : 'Delete story'}
+              </button>
+              <button
+                type="button"
+                id="community-delete-cancel"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-base-300 bg-base-100/50 px-4 py-2 text-xs font-semibold text-base-content/75"
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : null}
+
         {reportTarget ? (
           <section
             id="community-report-panel"
@@ -392,6 +494,7 @@ export function CommunityPage() {
                   onUpvote={(id) => void handleUpvote(id)}
                   onReport={openReport}
                   onBlockAuthor={(username) => void blockAuthor(username)}
+                  onDelete={openDelete}
                 />
               ))}
             </div>
@@ -429,6 +532,7 @@ export function CommunityPage() {
               onUpvote={(id) => void handleUpvote(id)}
               onReport={openReport}
               onBlockAuthor={(username) => void blockAuthor(username)}
+              onDelete={openDelete}
             />
           ))}
         </div>

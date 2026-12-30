@@ -177,9 +177,23 @@ describe('Custom story wizard', () => {
     expect(container.querySelector('#custom-hsk-level option[value="1"]')).toBeInTheDocument();
     expect(container.querySelector('#custom-hsk-level option[value="9"]')).toBeInTheDocument();
     expect(container.querySelector('#custom-voice option[value="zh-CN-XiaoxiaoNeural"]')).toBeInTheDocument();
-    expect(container.querySelector('#custom-max-story-tokens')).toHaveAttribute('min', '30');
-    expect(container.querySelector('#custom-max-story-tokens')).toHaveAttribute('max', '500');
-    expect(container.querySelector('#custom-max-story-tokens')).toHaveValue(90);
+    expect(container.querySelector('#custom-max-story-tokens')).not.toBeInTheDocument();
+    expect(container.querySelector('#custom-story-length-short')).toBeInTheDocument();
+    expect(container.querySelector('#custom-story-length-medium')).toBeChecked();
+    expect(container.querySelector('#custom-story-length-long')).toBeInTheDocument();
+    expect(container.querySelector('#custom-story-length-super_long')).toBeInTheDocument();
+    expect(container.querySelector('#custom-story-length-tokens-short')).toHaveTextContent(
+      '≈ 60 tokens',
+    );
+    expect(container.querySelector('#custom-story-length-cost-short')).toHaveTextContent(
+      '60 credits',
+    );
+    expect(container.querySelector('#custom-story-length-tokens-super_long')).toHaveTextContent(
+      '≈ 300 tokens',
+    );
+    expect(container.querySelector('#custom-cost-summary')).toHaveTextContent(
+      'Medium · ≈ 120 tokens · 120 credits',
+    );
     expect(container.querySelector('#custom-story-submit')).not.toBeDisabled();
     expect(container.querySelector('#custom-format-story')).toBeChecked();
     expect(container.querySelector('#custom-format-dialogue')).toBeInTheDocument();
@@ -205,7 +219,7 @@ describe('Custom story wizard', () => {
 
     const restored = await renderApp({
       route:
-        '/custom/new/word_list?title=My%20Trip&format=dialogue&word_list=%E5%AD%A6%E6%A0%A1&hsk_level=2&max_story_tokens=120&vocab_preference=my_words&voice=zh-CN-YunxiNeural',
+        '/custom/new/word_list?title=My%20Trip&format=dialogue&word_list=%E5%AD%A6%E6%A0%A1&hsk_level=2&length=long&vocab_preference=my_words&voice=zh-CN-YunxiNeural',
       signedIn: true,
       api: customApi({}),
     });
@@ -216,7 +230,7 @@ describe('Custom story wizard', () => {
     expect(restored.container.querySelector('#custom-word-list')).toHaveValue('学校');
     expect(restored.container.querySelector('#custom-format-dialogue')).toBeChecked();
     expect(restored.container.querySelector('#custom-hsk-level')).toHaveValue('2');
-    expect(restored.container.querySelector('#custom-max-story-tokens')).toHaveValue(120);
+    expect(restored.container.querySelector('#custom-story-length-long')).toBeChecked();
     expect(restored.container.querySelector('#custom-vocab-preference-my_words')).toBeChecked();
     await waitFor(() =>
       expect(restored.container.querySelector('#custom-voice')).toHaveValue('zh-CN-YunxiNeural'),
@@ -237,10 +251,13 @@ describe('Custom story wizard', () => {
       expect(known.container.querySelector('#custom-known-words-info')).toBeInTheDocument(),
     );
     expect(known.container.querySelector('#custom-known-words-info')).toHaveTextContent(
-      'Using 2 word(s) from your word list at HSK 3 or below.',
+      'Using 2 word(s) from all categories. Auto level: HSK 1',
     );
     expect(known.container.querySelector('#custom-word-list')).not.toBeInTheDocument();
-    expect(known.container.querySelector('#custom-story-prompt')).not.toBeInTheDocument();
+    expect(known.container.querySelector('#custom-story-prompt')).toBeInTheDocument();
+    expect(known.container.querySelector('#custom-word-category')).toBeInTheDocument();
+    expect(known.container.querySelector('#custom-hsk-level')).not.toBeInTheDocument();
+    expect(known.container.querySelector('#custom-auto-level')).toHaveTextContent('Auto · HSK 1');
     expect(known.container.querySelector('#custom-vocab-preference-level')).not.toBeInTheDocument();
   });
 
@@ -323,7 +340,7 @@ describe('Custom story wizard', () => {
       hsk_level: 1,
       vocab_preference: 'level',
       voice: 'zh-CN-XiaoxiaoNeural',
-      max_story_tokens: 90,
+      max_story_tokens: 120,
     });
   });
 
@@ -352,21 +369,113 @@ describe('Custom story wizard', () => {
       'true',
     );
 
-    fireEvent.change(container.querySelector('#custom-max-story-tokens')!, {
-      target: { value: '60' },
-    });
+    fireEvent.click(container.querySelector('#custom-story-length-short')!);
     await waitFor(() =>
       expect(container.querySelector('#custom-credits-notice')).not.toBeInTheDocument(),
     );
     expect(container.querySelector('#custom-story-submit')).not.toBeDisabled();
+    expect(container.querySelector('#custom-cost-summary')).toHaveTextContent(
+      'Short · ≈ 60 tokens · 60 credits',
+    );
 
-    fireEvent.change(container.querySelector('#custom-max-story-tokens')!, {
-      target: { value: '120' },
-    });
+    fireEvent.click(container.querySelector('#custom-story-length-medium')!);
     await waitFor(() =>
       expect(container.querySelector('#custom-credits-notice')).toBeInTheDocument(),
     );
     expect(container.querySelector('#custom-story-submit')).toBeDisabled();
+  });
+
+  test('known_words uses a prompt, filters by category, averages the level, and guards empty categories', async () => {
+    const log: RequestLog = { createBodies: [], validateTexts: [] };
+    const { container } = await renderApp({
+      route: '/custom/new/known_words',
+      signedIn: true,
+      state: {
+        categories: [
+          { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 3, name: 'Empty', createdAt: '2026-01-01T00:00:00Z' },
+        ],
+        wordProgress: {
+          '1': { dictionaryEntryId: 1, status: 'known', categoryId: 1 },
+          '20': { dictionaryEntryId: 20, status: 'learning', categoryId: 1 },
+          '21': { dictionaryEntryId: 21, status: 'saved', categoryId: 2 },
+          '22': { dictionaryEntryId: 22, status: 'new', categoryId: 2 },
+        },
+      },
+      api: customApi({
+        log,
+        create: (body) => ({
+          __status: 201,
+          body: {
+            request: makeRequest({
+              id: 77,
+              title: body.title || null,
+              kind: body.kind,
+              format: body.format,
+              prompt: body.prompt || null,
+              hskLevel: body.hsk_level,
+              maxStoryTokens: body.max_story_tokens,
+              creditsCharged: body.max_story_tokens,
+              vocabPreference: body.vocab_preference,
+              voice: body.voice,
+              wordList: ['你', '中国'],
+              categoryId: body.category_id ?? null,
+              status: 'queued',
+            }),
+          },
+        }),
+      }),
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector('#custom-word-category')).toBeInTheDocument(),
+    );
+    const categorySelect = container.querySelector('#custom-word-category') as HTMLSelectElement;
+    expect(within(categorySelect).getByText('All categories (3)')).toBeInTheDocument();
+    expect(within(categorySelect).getByText('Food (2)')).toBeInTheDocument();
+    expect(within(categorySelect).getByText('Travel (1)')).toBeInTheDocument();
+    expect(within(categorySelect).getByText('Empty (0)')).toBeInTheDocument();
+    expect(container.querySelector('#custom-hsk-level')).not.toBeInTheDocument();
+
+    fireEvent.change(categorySelect, { target: { value: '1' } });
+    await waitFor(() =>
+      expect(container.querySelector('#custom-known-words-info')).toHaveTextContent(
+        'Using 2 word(s) from Food. Auto level: HSK 2 (average of the selected words).',
+      ),
+    );
+    const preview = container.querySelector('#custom-known-words-preview') as HTMLElement;
+    expect(within(preview).getByText('你')).toBeInTheDocument();
+    expect(within(preview).getByText('中国')).toBeInTheDocument();
+
+    fireEvent.change(categorySelect, { target: { value: '3' } });
+    await waitFor(() =>
+      expect(container.querySelector('#custom-no-words-notice')).toBeInTheDocument(),
+    );
+    expect(container.querySelector('#custom-story-submit')).toBeDisabled();
+
+    fireEvent.change(categorySelect, { target: { value: '1' } });
+    fireEvent.change(container.querySelector('#custom-story-prompt')!, {
+      target: { value: 'A day at the market' },
+    });
+    expect(container.querySelector('#custom-story-submit')).not.toBeDisabled();
+    fireEvent.click(container.querySelector('#custom-story-submit')!);
+
+    await waitFor(() =>
+      expect(container.querySelector('#custom-stories-step')).toBeInTheDocument(),
+    );
+    expect(log.createBodies).toHaveLength(1);
+    expect(log.createBodies[0]).toMatchObject({
+      kind: 'known_words',
+      prompt: 'A day at the market',
+      hsk_level: 2,
+      max_story_tokens: 120,
+      category_id: 1,
+      vocab_preference: 'level',
+      voice: 'zh-CN-XiaoxiaoNeural',
+    });
+    const selectedWords = String(log.createBodies[0].word_list_text).split(/\s+/).sort();
+    expect(selectedWords).toEqual(['中国', '你'].sort());
   });
 
   test(
@@ -453,9 +562,7 @@ describe('Custom story wizard', () => {
       fireEvent.change(container.querySelector('#custom-voice')!, {
         target: { value: 'zh-CN-YunxiNeural' },
       });
-      fireEvent.change(container.querySelector('#custom-max-story-tokens')!, {
-        target: { value: '120' },
-      });
+      fireEvent.click(container.querySelector('#custom-story-length-medium')!);
       fireEvent.click(container.querySelector('#custom-vocab-preference-my_words')!);
 
       fireEvent.click(container.querySelector('#custom-story-submit')!);
@@ -484,6 +591,7 @@ describe('Custom story wizard', () => {
       expect(within(requestCard).getByText('My School Day')).toBeInTheDocument();
       expect(within(requestCard).getByText('Dialogue')).toBeInTheDocument();
       expect(within(requestCard).getByText('HSK 1')).toBeInTheDocument();
+      expect(within(requestCard).getByText('Medium')).toBeInTheDocument();
       expect(within(requestCard).getByText('≤ 120 tokens')).toBeInTheDocument();
       expect(within(requestCard).getByText('学校')).toBeInTheDocument();
       expect(container.querySelector('#custom-credits-balance')).toHaveTextContent('30');

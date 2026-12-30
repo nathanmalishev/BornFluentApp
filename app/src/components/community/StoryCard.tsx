@@ -32,6 +32,7 @@ export function StoryCard({
   onUpvote,
   onReport,
   onBlockAuthor,
+  onDelete,
 }: {
   entry: CommunityStory;
   prefix: string;
@@ -39,8 +40,9 @@ export function StoryCard({
   onUpvote: (storyId: number) => void;
   onReport?: (entry: CommunityStory) => void;
   onBlockAuthor?: (username: string) => void;
+  onDelete?: (entry: CommunityStory) => void;
 }) {
-  const { language } = useApp();
+  const { language, signedIn, user } = useApp();
   const story = entry.story;
   const id = story.id;
   const coverUrl = story.coverUrl && story.coverUrl.trim() ? story.coverUrl : null;
@@ -50,6 +52,10 @@ export function StoryCard({
   const titleZh = story.titleZh || '';
   const description = story.description || '';
   const author = entry.author_username || 'learner';
+  const isOwn =
+    signedIn &&
+    !!user?.username &&
+    author.toLowerCase() === user.username.toLowerCase();
   const go = () => storeExternalStory(story);
 
   return (
@@ -134,6 +140,22 @@ export function StoryCard({
         <span className="ml-auto shrink-0 text-[0.7rem] text-base-content/50">
           {chapterCountLabel(chapters.length)}
         </span>
+        {onDelete && isOwn ? (
+          <button
+            type="button"
+            id={`${prefix}-delete-${id}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onDelete(entry);
+            }}
+            aria-label={`Delete story ${titleEn || titleZh || id}`}
+            title="Delete story"
+            className="relative z-10 inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-100/50 px-2.5 text-base-content/55 transition-colors hover:border-error/40 hover:bg-error/10 hover:text-error"
+          >
+            <Icon name="hero-trash" className="size-4" />
+          </button>
+        ) : null}
         {onReport ? (
           <button
             type="button"

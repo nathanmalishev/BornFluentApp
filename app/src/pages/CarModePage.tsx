@@ -19,6 +19,7 @@ import {
   type CarUrlSnapshot,
 } from '../components/car/carUrl';
 import {
+  carMediaArtist,
   chapterAlbumTitle,
   buildCarQueue,
   isCarQueueMeta,
@@ -881,7 +882,13 @@ export function CarModePage() {
         ? 'English'
         : null;
   const mediaTitle = currentStory ? currentStory.titleEn || currentStory.titleZh || 'Car mode' : 'Car mode';
-  const mediaArtist = chapterAlbumTitle(currentChapter, chapterIndex, Math.max(chapterCount, 1));
+  const mediaArtist = carMediaArtist(
+    storyIndex,
+    playlistLength,
+    currentChapter,
+    chapterIndex,
+    Math.max(chapterCount, 1),
+  );
 
   return (
     <AppShell

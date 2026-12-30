@@ -19,9 +19,9 @@ BornFluent now supports two study languages: Chinese (`zh`, unchanged default) a
 
 ## Russian content pipeline
 
-- Source copied to `content/ru/`: `words.json` (317 entries), `stories.json` (23 stories), `ATTRIBUTION.md`, and `seed/**` (992 files: 19 covers, 278 word clips, 695 story/English clips; 4 text-only coverless/no-audio fixtures).
+- Source copied to `content/ru/`: `words.json` (317 entries), `stories.json` (23 reference stories), `ATTRIBUTION.md`, and `seed/**` (992 files: 19 covers, 278 word clips, 695 story/English clips). The reference manifest stays at 23 stories, but broken/dialogue-inconsistent ones are excluded from the bundled catalog: the 4 text-only coverless/no-audio fixtures (`ru1-1`, `ru1-2`, `ru1-3`, `ru2-1`) plus 10 generated stories whose speakers share a voice or whose quoted character speech is hidden inside narrator lines. Every bundled story has cover art, playable audio, valid speaker labels, gender-matched voices, and a unique voice per speaker.
 - Build: `node scripts/build-content.mjs --language ru` (or `--language zh|all`). zh outputs stay byte-identical. Random outputs:
-  - `app/public/content/ru/catalog.json` (~737 KB; 23 stories, 69 chapters, 367 sentences, 3,495 tokens, 2,865 mapped / 630 unresolved tokens, CEFR levels 1–6)
+  - `app/public/content/ru/catalog.json` (~412 KB; 9 playable stories, 27 chapters, 153 sentences, 2,062 tokens, 1,612 mapped / 450 unresolved tokens, CEFR levels B1–C2; story IDs 12, 13, 15–19, 22, 23 preserve reference manifest IDs)
   - `app/public/content/ru/dictionary.json` (~68 KB; 317 entries, 274 audio keys, 43 missing clips)
   - `app/public/content/ru/forms.json` (~42 KB; 2,114 normalized form keys from 2,135 forms)
   - `app/public/covers/ru/*.svg` (19 covers) and `app/public/content/ru/ATTRIBUTION.md`
@@ -37,15 +37,15 @@ BornFluent now supports two study languages: Chinese (`zh`, unchanged default) a
 
 ## API mock (`api-mock`)
 
-All `/api/v1` routes accept `language=zh|ru` (aliases `zh-cn/chinese/mandarin/ru-ru/russian`; unknown → 422 `fields.language`). Russian serves 23-story catalog, 317-entry dictionary, 992-key `ru/seed` manifest/media, 6-key listening misses, community levels 1–6, Russian custom voices/word-list/levels 1–6, practice config disabled/assess 503, and language-filtered sync state. Tests: `api-mock/test/russian.test.mjs`.
+All `/api/v1` routes accept `language=zh|ru` (aliases `zh-cn/chinese/mandarin/ru-ru/russian`; unknown → 422 `fields.language`). Russian serves the 9-story bundled catalog, 317-entry dictionary, 992-key `ru/seed` manifest/media, 6-key listening misses, community levels 1–6, Russian custom voices/word-list/levels 1–6, practice config disabled/assess 503, and language-filtered sync state. Tests: `api-mock/test/russian.test.mjs`.
 
 ## Screenshots & verification
 
-- Screen list: `app/scripts/screens.mjs` keeps the 18 Chinese screens and adds Russian screens (welcome, library, reader + coverless, settings, word sheet, vocab/import, flashcards, custom, community, car mode, account, categories, attribution, gated redirects).
+- Screen list: `app/scripts/screens.mjs` keeps the 18 Chinese screens and adds Russian screens (welcome, library, reader, settings, word sheet, vocab/import, flashcards, custom, community, car mode, account, categories, attribution, gated redirects).
 - Reference baseline: `.claude/plans/russian-language-support/research/ref-ru-screens/`; capture helper `app/scripts/screenshots/capture-reference-ru.mjs`; comparison `app/scripts/screenshots/compare-reference.mjs` (threshold `DIFF_THRESHOLD`, default 0.12). Intentional deviations: `screenshots/ru-intentional-deviations.json`.
 - Perf: `npm run perf:nav` covers Chinese 5-item nav and Russian 4-item nav routes.
 - Verification: `npm run typecheck`, `npm test`, `npx playwright test` (includes `e2e/russian.spec.ts`), `RUN_API_CONTRACT=1 npx vitest run src/lib/api.contract.test.ts`, `cd api-mock && npm test`, `node scripts/validate-content.mjs`, `npm run build`.
 
 ## Decision deviations from reference copy
 
-Documented in `screenshots/ru-intentional-deviations.json`: Russian-specific search/import/car/custom/settings/account copy fixes, greeting comma `Привет, `, neutral library tagline, hidden Pleco/tone/script controls, coverless placeholders. Chinese visible copy/IDs are unchanged.
+Documented in `screenshots/ru-intentional-deviations.json`: Russian-specific search/import/car/custom/settings/account copy fixes, greeting comma `Привет, `, neutral library tagline, hidden Pleco/tone/script controls. Chinese visible copy/IDs are unchanged.

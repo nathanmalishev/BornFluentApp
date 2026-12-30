@@ -8,7 +8,6 @@
     "Custom story copy uses Russian/Moscow/CEFR wording instead of leftover Chinese/Beijing/HSK copy.",
     "Car mode copy says 'Russian' rather than 'Chinese'.",
     "Account settings quick-link says 'Stress marks' rather than 'Pinyin'; Pleco links are hidden for Russian.",
-    "Coverless/no-audio Russian stories show the mobile placeholder/audio-unavailable state.",
     "Fonts: Cyrillic renders via the system sans fallback rather than the CJK-first stack."
   ]
 }

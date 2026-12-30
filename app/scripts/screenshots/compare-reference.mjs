@@ -25,7 +25,6 @@ const PAIRS = [
   ['01-onboarding-welcome.png', '19-welcome-ru.png'],
   ['02-library-ru-anon.png', '20-library-ru-anon.png'],
   ['10-library-ru-logged-in.png', '21-library-ru.png'],
-  ['04-reader-ru.png', '23-reader-ru-coverless.png'],
   ['16-settings-ru.png', '31-settings-ru.png'],
   ['11-vocab-ru.png', '26-vocab-ru.png'],
   ['13-flashcards-ru.png', '28-flashcards-ru.png'],

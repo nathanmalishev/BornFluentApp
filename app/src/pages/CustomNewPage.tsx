@@ -134,7 +134,7 @@ export function CustomNewPage() {
                       </span>
                     </span>
                     <span className="text-xs leading-relaxed text-base-content/55">
-                      Generate using only words from your word list.
+                      Pick a category from your word list and add an optional prompt.
                     </span>
                   </Link>
                 </div>

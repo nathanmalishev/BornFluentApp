@@ -282,6 +282,7 @@ function buildRussian() {
   }
 
   const coversOut = path.join(appPublic, 'covers', 'ru');
+  fs.rmSync(coversOut, { recursive: true, force: true });
   fs.mkdirSync(coversOut, { recursive: true });
 
   let tokenCount = 0;
@@ -289,7 +290,77 @@ function buildRussian() {
   let mappedTokens = 0;
   let exoticFilesMissing = 0;
 
-  const stories = manifest.stories.map((story, storyIndex) => {
+  // The reference manifest contains 4 text-only starter fixtures
+  // (ru1-1, ru1-2, ru1-3, ru2-1) with no cover and no audio. They render as
+  // broken stories in the mobile app, so exclude them from the bundled
+  // catalog while preserving the reference manifest story IDs for the rest.
+  const hasRuStoryMedia = (story) => {
+    const hasCover =
+      typeof story.cover_image_url === 'string' && story.cover_image_url.trim() !== '';
+    const chapters = Array.isArray(story.chapters) ? story.chapters : [];
+    const hasAudio = chapters.some(
+      (chapter) =>
+        (typeof chapter.audio_url === 'string' && chapter.audio_url.trim() !== '') ||
+        (chapter.sentences || []).some(
+          (sentence) =>
+            typeof sentence.audio_url === 'string' && sentence.audio_url.trim() !== '',
+        ),
+    );
+    return hasCover && hasAudio;
+  };
+
+  const ruVoiceGender = (voice) => {
+    const value = String(voice || '');
+    if (/DmitryNeural/i.test(value)) return 'male';
+    if (/(Svetlana|Dariya)Neural/i.test(value)) return 'female';
+    return null;
+  };
+
+  // Reject stories whose dialogue cannot be followed:
+  // - a speaker has no assigned voice, or two speakers share the same voice;
+  // - a speaker's voice gender contradicts their declared gender;
+  // - a listed character never speaks;
+  // - a narrator sentence contains another character's quoted speech.
+  const hasRuStorySpeakerContinuity = (story) => {
+    const cast = story.cast || {};
+    const voices = cast.voices || {};
+    const genders = cast.genders || {};
+    const characters = Array.isArray(cast.characters) ? cast.characters : [];
+    const speakers = new Set();
+    for (const chapter of story.chapters || []) {
+      for (const sentence of chapter.sentences || []) {
+        const speaker = sentence.speaker || 'narrator';
+        speakers.add(speaker);
+        if (speaker !== 'narrator' && !characters.includes(speaker)) return false;
+        const text = sentence.zh_text || '';
+        if (speaker === 'narrator' && /[«»"]/.test(text)) {
+          const selfQuote =
+            /(^|[\s,(])я\s+[^.!?]*(сказал|сказала|спросил|спросила|ответил|ответила|говорю|подумал|подумала)/iu.test(
+              text,
+            );
+          if (!selfQuote) return false;
+        }
+      }
+    }
+    if (!characters.every((character) => speakers.has(character))) return false;
+    const assignedVoices = [];
+    for (const speaker of speakers) {
+      const voice = voices[speaker];
+      if (typeof voice !== 'string' || voice.trim() === '') return false;
+      assignedVoices.push(voice);
+      const expected = genders[speaker];
+      const actual = ruVoiceGender(voice);
+      if (expected && actual && expected !== actual) return false;
+    }
+    if (new Set(assignedVoices).size !== assignedVoices.length) return false;
+    return true;
+  };
+
+  const bundledStoryEntries = manifest.stories
+    .map((story, storyIndex) => ({ story, storyIndex }))
+    .filter(({ story }) => hasRuStoryMedia(story) && hasRuStorySpeakerContinuity(story));
+
+  const stories = bundledStoryEntries.map(({ story, storyIndex }) => {
     const id = storyIndex + 1;
     const slug = story.slug;
     let coverUrl = null;
@@ -432,10 +503,25 @@ function buildRussian() {
     formsBytes: fs.statSync(path.join(catalogOut, 'forms.json')).size,
   };
 
-  if (stories.length !== 23) throw new Error(`Expected 23 Russian stories, got ${stories.length}`);
-  if (chapterCount !== 69) throw new Error(`Expected 69 Russian chapters, got ${chapterCount}`);
-  if (sentenceCount !== 367) throw new Error(`Expected 367 Russian sentences, got ${sentenceCount}`);
-  if (tokenCount !== 3495) throw new Error(`Expected 3495 Russian tokens, got ${tokenCount}`);
+  if (stories.length !== 9) throw new Error(`Expected 9 bundled Russian stories, got ${stories.length}`);
+  if (chapterCount !== 27) throw new Error(`Expected 27 bundled Russian chapters, got ${chapterCount}`);
+  if (sentenceCount !== 153) throw new Error(`Expected 153 bundled Russian sentences, got ${sentenceCount}`);
+  if (tokenCount !== 2062) throw new Error(`Expected 2062 bundled Russian tokens, got ${tokenCount}`);
+  const missingBundleMedia = stories.filter(
+    (story) =>
+      !story.coverUrl ||
+      !story.chapters.some(
+        (chapter) =>
+          chapter.audioKey || chapter.sentences.some((sentence) => sentence.audioKey),
+      ),
+  );
+  if (missingBundleMedia.length > 0) {
+    throw new Error(
+      `Bundled Russian stories without cover/audio: ${missingBundleMedia
+        .map((story) => story.slug)
+        .join(', ')}`,
+    );
+  }
   if (dictionary.length !== 317) throw new Error(`Expected 317 Russian dictionary entries, got ${dictionary.length}`);
   if (formCount !== 2135) throw new Error(`Expected 2135 Russian forms, got ${formCount}`);
   if (exoticFilesMissing > 0) {

@@ -659,6 +659,31 @@ test('custom options, word-list validation, request creation, credits', async ()
 
   const afterInsufficient = await request('/api/v1/custom/requests', { token: activeToken });
   assert.equal(afterInsufficient.json.credits, 90);
+
+  const knownWords = await request('/api/v1/custom/requests', {
+    method: 'POST',
+    token: activeToken,
+    body: {
+      kind: 'known_words',
+      format: 'story',
+      prompt: 'A walk through the old town',
+      word_list_text: '你好 学习',
+      hsk_level: 1,
+      vocab_preference: 'level',
+      voice: 'zh-CN-XiaoxiaoNeural',
+      max_story_tokens: 30,
+      category_id: 4,
+    },
+  });
+  assert.equal(knownWords.status, 201);
+  assert.equal(knownWords.json.request.kind, 'known_words');
+  assert.equal(knownWords.json.request.prompt, 'A walk through the old town');
+  assert.equal(knownWords.json.request.categoryId, 4);
+  assert.deepEqual(knownWords.json.request.wordList, ['你好', '学习']);
+  assert.equal(knownWords.json.request.creditsCharged, 30);
+
+  const afterKnownWords = await request('/api/v1/custom/requests', { token: activeToken });
+  assert.equal(afterKnownWords.json.credits, 60);
 });
 
 test('listening grading, misses, clearing', async () => {
@@ -1103,4 +1128,47 @@ test('account deletion: confirms, removes user/auth/progress/votes/requests, and
   const story9001 = stories.json.stories.find((entry) => entry.story.id === 9001);
   assert.ok(story9001);
   assert.equal(story9001.upvotes_count, 2);
+});
+
+
+test('owners can delete their own community stories', async () => {
+  const noAuth = await request('/api/v1/community/stories/9002', { method: 'DELETE' });
+  assert.equal(noAuth.status, 401);
+
+  const demoDelete = await request('/api/v1/community/stories/9002', {
+    method: 'DELETE',
+    token: demoToken,
+  });
+  assert.equal(demoDelete.status, 403);
+  assert.equal(demoDelete.json.error.code, 'forbidden');
+
+  const missing = await request('/api/v1/community/stories/99999', {
+    method: 'DELETE',
+    token: learnerToken,
+  });
+  assert.equal(missing.status, 404);
+
+  const ownDelete = await request('/api/v1/community/stories/9002', {
+    method: 'DELETE',
+    token: activeToken,
+  });
+  assert.equal(ownDelete.status, 200);
+  assert.equal(ownDelete.json.deleted, true);
+  assert.equal(ownDelete.json.story_id, 9002);
+
+  const list = await request('/api/v1/community/stories');
+  assert.equal(list.json.stories.some((entry) => entry.story.id === 9002), false);
+  assert.equal(list.json.stories.some((entry) => entry.story.id === 9001), true);
+
+  const again = await request('/api/v1/community/stories/9002', {
+    method: 'DELETE',
+    token: activeToken,
+  });
+  assert.equal(again.status, 404);
+
+  const upvoteGone = await request('/api/v1/community/stories/9002/upvote', {
+    method: 'POST',
+    token: activeToken,
+  });
+  assert.equal(upvoteGone.status, 404);
 });

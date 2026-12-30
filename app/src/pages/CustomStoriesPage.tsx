@@ -12,6 +12,7 @@ import {
   kindLabel,
   statusBadgeClass,
   statusLabel,
+  storyLengthLabelForTokens,
   vocabLabel,
 } from '../components/community/customHelpers';
 import { api, errorMessage, type CustomStoryRequest } from '../lib/api';
@@ -221,6 +222,12 @@ export function CustomStoriesPage() {
                             <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary">
                               {levelLabel(language, request.hskLevel)}
                             </span>
+                            <span
+                              id={`custom-request-length-${request.id}`}
+                              className="rounded-full bg-base-200 px-2 py-0.5 text-[0.68rem] font-semibold text-base-content/60"
+                            >
+                              {storyLengthLabelForTokens(request.maxStoryTokens)}
+                            </span>
                             <span className="rounded-full bg-base-200 px-2 py-0.5 text-[0.68rem] font-semibold text-base-content/60">
                               ≤ {request.maxStoryTokens} tokens
                             </span>
@@ -249,7 +256,7 @@ export function CustomStoriesPage() {
                             </p>
                           )}
 
-                          {request.kind === 'prompt' &&
+                          {request.kind !== 'word_list' &&
                             request.prompt != null &&
                             request.prompt !== '' && (
                               <p

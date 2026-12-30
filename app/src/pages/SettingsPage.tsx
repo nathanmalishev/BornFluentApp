@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
@@ -403,6 +403,28 @@ export function SettingsPage() {
                 );
               })}
             </div>
+            <Link
+              id="settings-rules-link"
+              to={languagePath(language, '/rules')}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-base-300/60 bg-base-200/45 p-3.5 transition-all duration-150 hover:border-primary/40 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                  <Icon name="hero-academic-cap" className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold tracking-tight">
+                    {language === 'ru' ? 'Russian rules' : 'Chinese rules'}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
+                    {language === 'ru'
+                      ? 'Cases, verb aspect, spelling and stress traps.'
+                      : 'Tones, tone changes, pinyin, measure words and grammar.'}
+                  </span>
+                </span>
+              </span>
+              <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+            </Link>
           </section>
 
           {/* Reading */}
@@ -1016,6 +1038,31 @@ export function SettingsPage() {
           <SettingsCard>
             <BackupRestore />
           </SettingsCard>
+        </section>
+
+        <section id="settings-feedback-section" className="space-y-2.5">
+          <SectionHeader
+            title="Feedback"
+            description="Tell us what to improve or request a feature."
+          />
+          <Link
+            id="settings-feedback-link"
+            to={languagePath(language, '/feedback')}
+            className="flex items-center justify-between gap-3 rounded-3xl border border-base-300/55 bg-base-200/45 p-4 shadow-sm transition-all duration-150 hover:border-primary/40 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                <Icon name="hero-chat-bubble-left-right" className="size-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold tracking-tight">Send feedback</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
+                  Share feedback, report a bug, or request a feature.
+                </span>
+              </span>
+            </span>
+            <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
+          </Link>
         </section>
       </div>
     </AppShell>

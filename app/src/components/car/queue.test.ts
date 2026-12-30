@@ -40,11 +40,12 @@ describe('car queue builder', () => {
     expect(first.gapAfterMs).toBeUndefined();
     expect(first.meta).toMatchObject({
       title: 'My First Day',
-      artist: 'Chapter One · 1/2',
+      artist: '1/1 · Chapter One · 1/2',
       album: 'BornFluent',
       artworkUrl: '/covers/authored-hsk1-01.svg',
       storyId: 1,
       storyIndex: 0,
+      storyCount: 1,
       storyPlay: 1,
       storyPlayTotal: 1,
       chapterId: 101,
@@ -71,7 +72,7 @@ describe('car queue builder', () => {
       sentenceId: 102001,
       sentenceIndex: 0,
       sentenceCount: 1,
-      artist: 'Chapter Two · 2/2',
+      artist: '1/1 · Chapter Two · 2/2',
     });
 
     // IDs are unique across the queue.
@@ -109,6 +110,19 @@ describe('car queue builder', () => {
     // A second story gets its own story key.
     const twoStories = buildCarQueue([testStories[0], testStories[1]], baseOptions);
     expect(twoStories[0].storyKey).not.toBe(twoStories[3].storyKey);
+  });
+
+  it('puts current story progress first in media metadata', () => {
+    const drafts = buildCarQueue([testStories[0], testStories[1], testStories[2]], baseOptions);
+
+    const story1 = drafts.find((d) => d.meta.storyIndex === 0)!;
+    const story2 = drafts.find((d) => d.meta.storyIndex === 1)!;
+    const story3 = drafts.find((d) => d.meta.storyIndex === 2)!;
+
+    expect(story1.meta.storyCount).toBe(3);
+    expect(story1.meta.artist).toBe('1/3 · Chapter One · 1/2');
+    expect(story2.meta.artist).toBe('2/3 · Chapter One · 1/1');
+    expect(story3.meta.artist).toBe('3/3 · Chapter One · 1/1');
   });
 
   it('falls back to a chapter audio slice when a sentence has no standalone clip', () => {

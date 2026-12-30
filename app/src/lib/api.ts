@@ -202,6 +202,7 @@ export interface CustomStoryRequest {
   vocabPreference: 'level' | 'my_words';
   voice: string | null;
   wordList: string[];
+  categoryId?: number | null;
   status: 'queued' | 'processing' | 'published' | 'failed';
   error: string | null;
   storyId: number | null;
@@ -367,6 +368,12 @@ export const api = {
         method: 'POST',
         body: { reason, details: details || null },
       },
+    );
+  },
+  deleteCommunityStory(storyId: number) {
+    return request<{ deleted: boolean; story_id?: number }>(
+      `/api/v1/community/stories/${storyId}`,
+      { method: 'DELETE' },
     );
   },
   blockAuthor(username: string) {

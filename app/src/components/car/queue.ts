@@ -42,6 +42,8 @@ export interface CarQueueMeta extends QueueEntryMeta {
   artworkUrl?: string;
   storyId: number;
   storyIndex: number;
+  /** Total stories in the selected car-mode playlist. */
+  storyCount: number;
   storyPlay: number;
   storyPlayTotal: number;
   chapterId: number;
@@ -167,11 +169,27 @@ interface StorySentenceDraft {
   en: CarQueueDraft | null;
 }
 
+/** Lock-screen / notification subtitle: story progress first, then chapter progress. */
+export function carMediaArtist(
+  storyIndex: number,
+  storyCount: number,
+  chapter: Chapter | null | undefined,
+  chapterIndex: number,
+  chapterCount: number,
+): string {
+  return `${storyIndex + 1}/${Math.max(1, storyCount)} · ${chapterAlbumTitle(
+    chapter,
+    chapterIndex,
+    chapterCount,
+  )}`;
+}
+
 function buildSentenceDrafts(params: {
   sentence: Sentence;
   chapter: Chapter;
   story: Story;
   storyIndex: number;
+  storyCount: number;
   storyPlay: number;
   storyPlayTotal: number;
   chapterIndex: number;
@@ -184,6 +202,7 @@ function buildSentenceDrafts(params: {
     chapter,
     story,
     storyIndex,
+    storyCount,
     storyPlay,
     storyPlayTotal,
     chapterIndex,
@@ -193,7 +212,13 @@ function buildSentenceDrafts(params: {
   } = params;
 
   const storyTitle = story.titleEn || story.titleZh || 'Car mode';
-  const artist = chapterAlbumTitle(chapter, chapterIndex, chapterCount);
+  const artist = carMediaArtist(
+    storyIndex,
+    storyCount,
+    chapter,
+    chapterIndex,
+    chapterCount,
+  );
   const artworkUrl = story.coverUrl || undefined;
 
   const sentenceKey = nonEmptyKey(sentence.audioKey) ? sentence.audioKey.trim() : null;
@@ -217,6 +242,7 @@ function buildSentenceDrafts(params: {
     artworkUrl,
     storyId: story.id,
     storyIndex,
+    storyCount,
     storyPlay,
     storyPlayTotal,
     chapterId: chapter.id,
@@ -312,6 +338,7 @@ export function buildCarQueue(
             chapter,
             story,
             storyIndex,
+            storyCount: stories.length,
             storyPlay,
             storyPlayTotal: storyPlays,
             chapterIndex,

@@ -381,6 +381,90 @@ describe('CommunityPage', () => {
     expect(container.querySelector('#community-liked-empty')).toBeInTheDocument();
   });
 
+  test('shows delete only on the signed-in user\'s own stories and deletes after confirmation', async () => {
+    const entries = [
+      makeCommunityEntry(9001, {
+        author_username: 'demo',
+        story: { titleEn: 'My Own Story', titleZh: '我的故事' },
+        upvoted: true,
+      }),
+      makeCommunityEntry(9002, {
+        story: { ...testStories[1], id: 9002, titleEn: 'Someone Else Story' },
+        author_username: 'story_maker',
+      }),
+    ];
+    const base = communityApi({ signedIn: true, entries });
+    const deletedIds: number[] = [];
+    const api = (req: Parameters<typeof base>[0]) => {
+      const match = /^\/api\/v1\/community\/stories\/(\d+)$/.exec(req.path);
+      if (match && req.method === 'DELETE') {
+        const id = Number(match[1]);
+        deletedIds.push(id);
+        return { deleted: true, story_id: id };
+      }
+      return base(req);
+    };
+    const { container } = await renderApp({
+      route: '/community',
+      signedIn: true,
+      api,
+    });
+
+    await waitFor(() => expect(container.querySelector('#community-story-9001')).toBeInTheDocument());
+    expect(container.querySelector('#community-story-delete-9001')).toBeInTheDocument();
+    expect(container.querySelector('#community-story-delete-9002')).toBeNull();
+    expect(container.querySelector('#community-liked-story-delete-9001')).toBeInTheDocument();
+    expect(container.querySelector('#community-liked-story-delete-9002')).toBeNull();
+
+    fireEvent.click(container.querySelector('#community-story-delete-9001')!);
+    expect(container.querySelector('#community-delete-panel')).toBeInTheDocument();
+    expect(container.querySelector('#community-delete-panel')).toHaveTextContent('My Own Story');
+    expect(container.querySelector('#community-story-9001')).toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('#community-delete-cancel')!);
+    expect(container.querySelector('#community-delete-panel')).not.toBeInTheDocument();
+    expect(container.querySelector('#community-story-9001')).toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('#community-liked-story-delete-9001')!);
+    fireEvent.click(container.querySelector('#community-delete-confirm')!);
+    await waitFor(() => expect(deletedIds).toEqual([9001]));
+    await waitFor(() => expect(container.querySelector('#community-story-9001')).not.toBeInTheDocument());
+    expect(container.querySelector('#community-liked-story-9001')).not.toBeInTheDocument();
+    expect(container.querySelector('#community-liked-empty')).toBeInTheDocument();
+    expect(container.querySelector('#community-count')).toHaveTextContent('1 community story');
+    expect(container.querySelector('#community-delete-panel')).not.toBeInTheDocument();
+    expect(screen.getByText('Deleted “My Own Story”.')).toBeInTheDocument();
+    expect(container.querySelector('#community-story-9002')).toBeInTheDocument();
+  });
+
+  test('keeps the story and reports an error when deletion fails', async () => {
+    const entries = [makeCommunityEntry(9001, { author_username: 'demo' })];
+    const base = communityApi({ signedIn: true, entries });
+    const api = (req: Parameters<typeof base>[0]) => {
+      if (req.path === '/api/v1/community/stories/9001' && req.method === 'DELETE') {
+        return {
+          __status: 500,
+          body: { error: { code: 'server_error', message: 'Server down' } },
+        };
+      }
+      return base(req);
+    };
+    const { container } = await renderApp({
+      route: '/community',
+      signedIn: true,
+      api,
+    });
+
+    await waitFor(() => expect(container.querySelector('#community-story-delete-9001')).toBeInTheDocument());
+    fireEvent.click(container.querySelector('#community-story-delete-9001')!);
+    fireEvent.click(container.querySelector('#community-delete-confirm')!);
+    await waitFor(() =>
+      expect(screen.getByText('Could not delete that story.')).toBeInTheDocument(),
+    );
+    expect(container.querySelector('#community-story-9001')).toBeInTheDocument();
+    expect(container.querySelector('#community-delete-panel')).toBeInTheDocument();
+  });
+
   test('shows an error state and retries loading', async () => {
     let fail = true;
     const entries = [makeCommunityEntry(9001, { story: { titleEn: 'Recovered Story' } })];

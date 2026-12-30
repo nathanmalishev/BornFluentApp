@@ -7,30 +7,38 @@ import {
   type FormEvent,
 } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { languageConfig, languageLevels, languagePath, levelLabel } from '../lib/languages';
+import { languageLevels, languagePath, levelLabel } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { CustomStoryHeader } from '../components/community/CustomStoryHeader';
 import { CustomTermsGate } from '../components/community/CustomTermsGate';
 import { useTermsAccepted } from '../components/community/terms';
 import {
-  DEFAULT_VOICE,
-  FALLBACK_CUSTOM_OPTIONS,
-  defaultVoiceForLanguage,
-  fallbackCustomOptions,
-  levelPreferenceLabel,
+  DEFAULT_STORY_LENGTH,
+  STORY_LENGTH_OPTIONS,
+  averageLevel,
+  clampStoryTokens,
   computeHskHint,
+  defaultVoiceForLanguage,
   detailsHeading,
+  detailsSubheading,
+  fallbackCustomOptions,
   isCustomKind,
+  isStoryLength,
   kindLabel,
+  levelPreferenceLabel,
   normalizeCustomOptions,
   normalizeWordListValidation,
   parseFormInt,
   parseLevel,
+  storyLengthForTokens,
+  storyLengthOption,
+  storyLengthTokens,
   type CustomStoryFormat,
   type CustomStoryKind,
   type CustomVocabPreference,
   type NormalizedCustomOptions,
+  type StoryLength,
   type WordListValidationResult,
 } from '../components/community/customHelpers';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -67,7 +75,8 @@ export function CustomDetailsPage() {
 }
 
 function CustomDetails({ kind }: { kind: CustomStoryKind }) {
-  const { user, setCredits, pushFlash, dictionary, wordProgress, recordActivity, language } = useApp();
+  const { user, setCredits, pushFlash, dictionary, wordProgress, categories, recordActivity, language } =
+    useApp();
   const { accepted, accept } = useTermsAccepted();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -81,10 +90,17 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   const [hskLevel, setHskLevel] = useState(
     () => parseLevel(searchParams.get('hsk_level'), language) ?? (language === 'ru' ? 1 : 3),
   );
-  const [maxTokens, setMaxTokens] = useState(() => {
-    const parsed = parseFormInt(searchParams.get('max_story_tokens'));
-    return parsed != null && parsed > 0 ? String(parsed) : '90';
+  const [storyLength, setStoryLength] = useState<StoryLength>(() => {
+    const fromUrl = searchParams.get('length');
+    if (isStoryLength(fromUrl)) return fromUrl;
+    // Backwards-compatible with old `max_story_tokens` links.
+    const legacyTokens = parseFormInt(searchParams.get('max_story_tokens'));
+    if (legacyTokens != null && legacyTokens > 0) return storyLengthForTokens(legacyTokens);
+    return DEFAULT_STORY_LENGTH;
   });
+  const [wordCategory, setWordCategory] = useState(
+    () => searchParams.get('category') || 'all',
+  );
   const [vocabPreference, setVocabPreference] = useState<CustomVocabPreference>(() =>
     searchParams.get('vocab_preference') === 'my_words' ? 'my_words' : 'level',
   );
@@ -152,13 +168,18 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       ['prompt', prompt],
       ['word_list', wordListText],
       ['format', format],
+      ['length', storyLength],
       ['hsk_level', String(hskLevel)],
-      ['max_story_tokens', maxTokens],
+      ['category', wordCategory],
       ['vocab_preference', vocabPreference],
       ['voice', voice],
     ];
     for (const [key, value] of entries) {
       if ((key === 'title' || key === 'prompt' || key === 'word_list') && value === '') continue;
+      if (key === 'category' && kind !== 'known_words') continue;
+      if ((key === 'hsk_level' || key === 'vocab_preference') && kind === 'known_words') continue;
+      // Only keep non-default category/form values out of the URL when they add noise.
+      if (key === 'category' && value === 'all') continue;
       next.set(key, value);
     }
     setSearchParams(next, { replace: true });
@@ -167,10 +188,12 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     prompt,
     wordListText,
     format,
+    storyLength,
     hskLevel,
-    maxTokens,
+    wordCategory,
     vocabPreference,
     voice,
+    kind,
     setSearchParams,
   ]);
 
@@ -216,24 +239,108 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     [wordProgress],
   );
 
-  const knownWordsCount = useMemo(() => {
-    let count = 0;
+  const categoryById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category.name])),
+    [categories],
+  );
+
+  // Saved words available to "My Word List Only": anything not marked "new",
+  // grouped by the category stored on the word progress row.
+  const knownWordRows = useMemo(() => {
+    const rows: {
+      entry: (typeof dictionary)['entries'][number];
+      status: string;
+      categoryId: number | null;
+    }[] = [];
+    const categoryIds = new Set(categories.map((category) => category.id));
     for (const progress of Object.values(wordProgress)) {
       if (!progress || progress.status === 'new') continue;
       const entry = dictionary.byId.get(progress.dictionaryEntryId);
-      if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= hskLevel) count += 1;
+      if (!entry) continue;
+      const rawCategoryId = progress.categoryId;
+      const categoryId =
+        typeof rawCategoryId === 'number' && categoryIds.has(rawCategoryId) ? rawCategoryId : null;
+      rows.push({ entry, status: progress.status, categoryId });
     }
-    return count;
-  }, [wordProgress, dictionary, hskLevel]);
+    return rows.sort((a, b) => a.entry.simplified.localeCompare(b.entry.simplified));
+  }, [wordProgress, dictionary, categories]);
+
+  const categoryOptions = useMemo(() => {
+    const counts = new Map<number, number>();
+    let uncategorized = 0;
+    for (const row of knownWordRows) {
+      if (row.categoryId == null) uncategorized += 1;
+      else counts.set(row.categoryId, (counts.get(row.categoryId) || 0) + 1);
+    }
+    const list: { value: string; label: string; count: number }[] = [
+      { value: 'all', label: 'All categories', count: knownWordRows.length },
+    ];
+    if (uncategorized > 0) {
+      list.push({ value: 'uncategorized', label: 'Uncategorized', count: uncategorized });
+    }
+    const sortedCategories = [...categories].sort((a, b) => a.name.localeCompare(b.name));
+    for (const category of sortedCategories) {
+      list.push({
+        value: String(category.id),
+        label: category.name,
+        count: counts.get(category.id) || 0,
+      });
+    }
+    return list;
+  }, [knownWordRows, categories]);
+
+  const effectiveCategory = useMemo(() => {
+    if (categoryOptions.some((option) => option.value === wordCategory)) return wordCategory;
+    return 'all';
+  }, [categoryOptions, wordCategory]);
+
+  const selectedKnownRows = useMemo(() => {
+    if (effectiveCategory === 'all') return knownWordRows;
+    if (effectiveCategory === 'uncategorized') {
+      return knownWordRows.filter((row) => row.categoryId == null);
+    }
+    const categoryId = Number(effectiveCategory);
+    if (!Number.isInteger(categoryId)) return knownWordRows;
+    return knownWordRows.filter((row) => row.categoryId === categoryId);
+  }, [knownWordRows, effectiveCategory]);
+
+  const selectedKnownWords = useMemo(
+    () => selectedKnownRows.map((row) => row.entry.simplified),
+    [selectedKnownRows],
+  );
+
+  // "My Word List Only" drops the manual level picker and uses the rounded
+  // average HSK/CEFR level of the selected words instead.
+  const autoKnownLevel = useMemo(
+    () =>
+      averageLevel(
+        selectedKnownRows
+          .map((row) => row.entry.hskLevel)
+          .filter((level): level is number => typeof level === 'number'),
+        language,
+      ) ?? 1,
+    [selectedKnownRows, language],
+  );
+
+  const knownWordsCount = selectedKnownRows.length;
+
+  const selectedCategoryLabel = useMemo(() => {
+    if (effectiveCategory === 'uncategorized') return 'Uncategorized';
+    if (effectiveCategory === 'all') return 'all categories';
+    return categoryById.get(Number(effectiveCategory)) || 'selected category';
+  }, [effectiveCategory, categoryById]);
 
   const credits = user?.credits ?? 0;
-  const parsedMaxTokens = parseFormInt(maxTokens);
-  const cost =
-    parsedMaxTokens != null && parsedMaxTokens > 0
-      ? parsedMaxTokens * options.creditCostPerToken
-      : options.maxStoryTokens.default * options.creditCostPerToken;
+  const lengthBounds = options.maxStoryTokens;
+  const selectedLength = storyLengthOption(storyLength);
+  const selectedLengthTokens = clampStoryTokens(
+    storyLengthTokens(storyLength, lengthBounds),
+    lengthBounds,
+  );
+  const cost = selectedLengthTokens * options.creditCostPerToken;
   const insufficientCredits = credits < cost;
-  const disableSubmit = submitting || insufficientCredits;
+  const noKnownWords = kind === 'known_words' && knownWordsCount === 0;
+  const disableSubmit = submitting || insufficientCredits || noKnownWords;
 
   const errTitle = firstFieldError(fieldErrors, 'title');
   const errPrompt = firstFieldError(fieldErrors, 'prompt');
@@ -241,7 +348,12 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   const errFormat = firstFieldError(fieldErrors, 'format');
   const errHsk = firstFieldError(fieldErrors, 'hsk_level', 'hskLevel');
   const errVoice = firstFieldError(fieldErrors, 'voice');
-  const errMaxTokens = firstFieldError(fieldErrors, 'max_story_tokens', 'maxStoryTokens');
+  const errMaxTokens = firstFieldError(
+    fieldErrors,
+    'max_story_tokens',
+    'maxStoryTokens',
+    'length',
+  );
   const errVocab = firstFieldError(fieldErrors, 'vocab_preference', 'vocabPreference');
   const errKind = firstFieldError(fieldErrors, 'kind');
 
@@ -272,20 +384,47 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       return;
     }
     if (submitting) return;
+    // Reject before hitting the API if the selected story length costs more
+    // credits than the account has available.
+    if (insufficientCredits) {
+      pushFlash(
+        'error',
+        `You need ${cost} credits for a ${selectedLength.label} story but only have ${credits}. Choose a shorter length or add credits.`,
+      );
+      return;
+    }
+    if (noKnownWords) {
+      pushFlash(
+        'error',
+        'Pick a category with saved words before generating a custom story.',
+      );
+      return;
+    }
     setSubmitting(true);
     setFieldErrors({});
     setSubmitError(null);
 
+    const selectedCategoryId =
+      effectiveCategory === 'all' || effectiveCategory === 'uncategorized'
+        ? null
+        : Number(effectiveCategory);
+    const finalHskLevel = kind === 'known_words' ? autoKnownLevel : hskLevel;
     const payload = {
       kind,
       format,
       title,
-      prompt: kind === 'prompt' ? prompt : '',
-      word_list_text: kind === 'word_list' ? wordListText : '',
-      hsk_level: hskLevel,
+      prompt: kind === 'word_list' ? '' : prompt,
+      word_list_text:
+        kind === 'word_list'
+          ? wordListText
+          : kind === 'known_words'
+            ? selectedKnownWords.join(language === 'ru' ? ', ' : ' ')
+            : '',
+      hsk_level: finalHskLevel,
       vocab_preference: kind === 'known_words' ? 'level' : vocabPreference,
       voice,
-      max_story_tokens: parsedMaxTokens != null ? parsedMaxTokens : maxTokens,
+      max_story_tokens: selectedLengthTokens,
+      ...(kind === 'known_words' ? { category_id: selectedCategoryId } : {}),
     };
 
     try {
@@ -293,7 +432,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       const charged = res?.request?.creditsCharged ?? cost;
       setCredits(Math.max(0, credits - charged));
       recordActivity(
-        { type: 'custom_story_generated', hskLevel },
+        { type: 'custom_story_generated', hskLevel: finalHskLevel },
         {
           dedupeKey: `custom_story_generated:${res?.request?.id ?? Date.now()}`,
           dedupeWindowMs: 24 * 60 * 60_000,
@@ -308,7 +447,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
         if (fields.credits && fields.credits.length > 0) {
           pushFlash(
             'error',
-            "You don't have enough credits to generate a story. Ask an administrator to add credits.",
+            `You don't have enough credits to generate this story. You need ${cost} credits for a ${selectedLength.label} story.`,
           );
           try {
             const res = await api.customRequests(10);
@@ -331,6 +470,40 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       setSubmitting(false);
     }
   }
+
+  const promptField = (
+    <>
+      <div className="fieldset mb-2">
+        <label htmlFor="custom-story-prompt">
+          <span className="label mb-1">
+            {kind === 'known_words' ? 'Story prompt (optional)' : 'Story prompt'}
+          </span>
+          <textarea
+            id="custom-story-prompt"
+            name="custom_story[prompt]"
+            rows={kind === 'known_words' ? 3 : 4}
+            maxLength={2000}
+            placeholder={
+              language === 'ru'
+                ? 'A story about a student who gets lost in Moscow and makes a new friend.'
+                : 'A story about a student who gets lost in Beijing and makes a new friend.'
+            }
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            className={`w-full textarea ${errPrompt?.length ? 'textarea-error' : ''}`}
+          />
+        </label>
+        <FieldError id="custom-story-prompt-error" messages={errPrompt} />
+      </div>
+      <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
+        {kind === 'known_words'
+          ? 'Optional: describe the scene or situation. Leave blank and we will invent one using your selected words.'
+          : `Describe the characters, setting, or situation. We'll keep the language within your chosen ${
+              language === 'ru' ? 'CEFR' : 'HSK'
+            } level.`}
+      </p>
+    </>
+  );
 
   return (
     <AppShell activeNav="library">
@@ -365,8 +538,23 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
               >
                 <Icon name="hero-bolt" className="mt-0.5 size-4 shrink-0" />
                 <span>
-                  You need at least {cost} credits for this story length (1 credit per word). Lower
-                  the maximum story length or ask an administrator to add credits to your account.
+                  You need {cost} credits for a {selectedLength.label} story (≈{' '}
+                  {selectedLengthTokens} tokens at {options.creditCostPerToken}{' '}
+                  {options.creditCostPerToken === 1 ? 'credit' : 'credits'} per token). Choose a
+                  shorter length or ask an administrator to add credits to your account.
+                </span>
+              </div>
+            )}
+
+            {noKnownWords && (
+              <div
+                id="custom-no-words-notice"
+                className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+              >
+                <Icon name="hero-rectangle-stack" className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  No saved words in {selectedCategoryLabel}. Pick another category or save words to
+                  your word list first.
                 </span>
               </div>
             )}
@@ -389,13 +577,18 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                 </p>
               </div>
 
-              <h2 className="mt-3 text-lg font-semibold tracking-tight">{detailsHeading(kind)}</h2>
+              <div className="mt-3 space-y-1">
+                <h2 className="text-lg font-semibold tracking-tight">{detailsHeading(kind)}</h2>
+                <p className="text-sm leading-relaxed text-base-content/60">
+                  {detailsSubheading(kind, language)}
+                </p>
+              </div>
 
               <form
                 id="custom-story-form"
                 onSubmit={onSubmit}
                 noValidate
-                className="mt-4 space-y-4"
+                className="mt-4 space-y-5"
               >
                 <div className="fieldset mb-2">
                   <label htmlFor="custom-story-title">
@@ -421,34 +614,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                   Give your story a name, or leave blank and we'll choose one.
                 </p>
 
-                {kind === 'prompt' && (
-                  <>
-                    <div className="fieldset mb-2">
-                      <label htmlFor="custom-story-prompt">
-                        <span className="label mb-1">Story prompt</span>
-                        <textarea
-                          id="custom-story-prompt"
-                          name="custom_story[prompt]"
-                          rows={4}
-                          maxLength={2000}
-                          placeholder={
-                            language === 'ru'
-                              ? 'A story about a student who gets lost in Moscow and makes a new friend.'
-                              : 'A story about a student who gets lost in Beijing and makes a new friend.'
-                          }
-                          value={prompt}
-                          onChange={(e) => setPrompt(e.target.value)}
-                          className={`w-full textarea ${errPrompt?.length ? 'textarea-error' : ''}`}
-                        />
-                      </label>
-                      <FieldError id="custom-story-prompt-error" messages={errPrompt} />
-                    </div>
-                    <p className="-mt-3 text-xs leading-relaxed text-base-content/55">
-                      Describe the characters, setting, or situation. We'll keep the language within
-                      your chosen {language === 'ru' ? 'CEFR' : 'HSK'} level.
-                    </p>
-                  </>
-                )}
+                {(kind === 'prompt' || kind === 'known_words') && promptField}
 
                 {kind === 'word_list' && (
                   <>
@@ -484,16 +650,62 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                 )}
 
                 {kind === 'known_words' && (
-                  <div
-                    id="custom-known-words-info"
-                    className="flex items-start gap-2.5 rounded-2xl border border-base-300/70 bg-base-100/40 px-3 py-2.5 text-xs leading-relaxed text-base-content/70"
-                  >
-                    <Icon name="hero-check-badge" className="mt-0.5 size-4 shrink-0 text-primary" />
-                    <span>
-                      {knownWordsCount > 0
-                        ? `Using ${knownWordsCount} word(s) from your word list at ${levelLabel(language, hskLevel)} or below. The story will draw from these words.`
-                        : `You don't have any words in your word list at ${levelLabel(language, hskLevel)} or below yet. Save words from the reader or vocabulary list, or choose a higher ${language === 'ru' ? 'CEFR' : 'HSK'} level.`}
-                    </span>
+                  <div className="space-y-3 rounded-2xl border border-base-300/70 bg-base-100/40 p-3.5">
+                    <div className="fieldset mb-0">
+                      <label htmlFor="custom-word-category">
+                        <span className="label mb-1">Word list category</span>
+                        <select
+                          id="custom-word-category"
+                          name="custom_story[category]"
+                          value={effectiveCategory}
+                          onChange={(e) => setWordCategory(e.target.value)}
+                          className="w-full select"
+                        >
+                          {categoryOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label} ({option.count})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div
+                      id="custom-known-words-info"
+                      className="flex items-start gap-2.5 rounded-xl border border-base-300/70 bg-base-200/40 px-3 py-2.5 text-xs leading-relaxed text-base-content/70"
+                    >
+                      <Icon
+                        name="hero-check-badge"
+                        className="mt-0.5 size-4 shrink-0 text-primary"
+                      />
+                      <span>
+                        {knownWordsCount > 0
+                          ? `Using ${knownWordsCount} word(s) from ${selectedCategoryLabel}. Auto level: ${levelLabel(
+                              language,
+                              autoKnownLevel,
+                            )} (average of the selected words). The story will draw only from these words.`
+                          : `No saved words in ${selectedCategoryLabel}. Pick another category or save words from the reader or vocabulary list first.`}
+                      </span>
+                    </div>
+                    <FieldError id="custom-hsk-level-error" messages={errHsk} />
+
+                    {knownWordsCount > 0 && (
+                      <div id="custom-known-words-preview" className="flex flex-wrap gap-1">
+                        {selectedKnownRows.slice(0, 12).map((row) => (
+                          <span
+                            key={row.entry.id}
+                            className="font-cjk rounded-md bg-base-100/70 px-1.5 py-0.5 text-[0.7rem] text-base-content/70 ring-1 ring-base-300/60"
+                          >
+                            {row.entry.simplified}
+                          </span>
+                        ))}
+                        {knownWordsCount > 12 && (
+                          <span className="self-center text-[0.7rem] text-base-content/45">
+                            +{knownWordsCount - 12} more
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -564,25 +776,43 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                 </fieldset>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="fieldset mb-2">
-                    <label htmlFor="custom-hsk-level">
-                      <span className="label mb-1">{levelPreferenceLabel(language)}</span>
-                      <select
-                        id="custom-hsk-level"
-                        name="custom_story[hsk_level]"
-                        value={hskLevel}
-                        onChange={(e) => setHskLevel(Number(e.target.value))}
-                        className="w-full select"
+                  {kind === 'known_words' ? (
+                    <div className="fieldset mb-2">
+                      <span className="label mb-1">Story level (auto)</span>
+                      <div
+                        id="custom-auto-level"
+                        className="flex min-h-11 items-center gap-2 rounded-lg border border-base-300/70 bg-base-100/40 px-3 py-2 text-sm text-base-content/75"
                       >
-                        {languageLevels(language).map((level) => (
-                          <option key={level} value={level}>
-                            {levelLabel(language, level)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <FieldError id="custom-hsk-level-error" messages={errHsk} />
-                  </div>
+                        <Icon name="hero-sparkles" className="size-4 shrink-0 text-primary" />
+                        <span>
+                          Auto · {levelLabel(language, autoKnownLevel)}
+                          <span className="ml-1 text-xs text-base-content/50">
+                            (average of words)
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="fieldset mb-2">
+                      <label htmlFor="custom-hsk-level">
+                        <span className="label mb-1">{levelPreferenceLabel(language)}</span>
+                        <select
+                          id="custom-hsk-level"
+                          name="custom_story[hsk_level]"
+                          value={hskLevel}
+                          onChange={(e) => setHskLevel(Number(e.target.value))}
+                          className="w-full select"
+                        >
+                          {languageLevels(language).map((level) => (
+                            <option key={level} value={level}>
+                              {levelLabel(language, level)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <FieldError id="custom-hsk-level-error" messages={errHsk} />
+                    </div>
+                  )}
 
                   <div className="fieldset mb-2">
                     <label htmlFor="custom-voice">
@@ -609,32 +839,71 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                   matched to the role's gender where possible.
                 </p>
 
-                <div className="space-y-1">
-                  <div className="fieldset mb-2">
-                    <label htmlFor="custom-max-story-tokens">
-                      <span className="label mb-1">Maximum story length (tokens)</span>
-                      <input
-                        type="number"
-                        id="custom-max-story-tokens"
-                        name="custom_story[max_story_tokens]"
-                        min={options.maxStoryTokens.min}
-                        max={options.maxStoryTokens.max}
-                        step="1"
-                        required
-                        value={maxTokens}
-                        onChange={(e) => setMaxTokens(e.target.value)}
-                        className={`w-full input ${errMaxTokens?.length ? 'input-error' : ''}`}
-                      />
-                    </label>
-                    <FieldError id="custom-max-story-tokens-error" messages={errMaxTokens} />
+                <fieldset className="space-y-2" id="custom-story-length">
+                  <legend className="label mb-1 px-0 text-sm font-medium text-base-content/80">
+                    Story length
+                  </legend>
+                  <div
+                    id="custom-story-length-options"
+                    className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                  >
+                    {STORY_LENGTH_OPTIONS.map((option) => {
+                      const tokens = clampStoryTokens(
+                        storyLengthTokens(option.id, lengthBounds),
+                        lengthBounds,
+                      );
+                      const lengthCost = tokens * options.creditCostPerToken;
+                      const selected = storyLength === option.id;
+                      return (
+                        <label
+                          key={option.id}
+                          htmlFor={`custom-story-length-${option.id}`}
+                          className={[
+                            'flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3 transition-colors',
+                            selected
+                              ? 'border-primary/50 bg-primary/10'
+                              : 'border-base-300/70 bg-base-100/40 hover:border-base-300 hover:bg-base-200/60',
+                          ].join(' ')}
+                        >
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              id={`custom-story-length-${option.id}`}
+                              name="custom_story[length]"
+                              value={option.id}
+                              checked={selected}
+                              onChange={() => setStoryLength(option.id)}
+                              className="size-4 accent-primary"
+                            />
+                            <span className="text-sm font-semibold text-base-content">
+                              {option.label}
+                            </span>
+                          </span>
+                          <span className="text-xs font-medium text-base-content/70">
+                            {option.paragraphs}
+                          </span>
+                          <span className="text-[0.7rem] leading-relaxed text-base-content/55">
+                            {option.description}
+                          </span>
+                          <span className="mt-auto flex flex-wrap items-center gap-1 pt-1 text-[0.68rem] font-semibold text-primary">
+                            <span id={`custom-story-length-tokens-${option.id}`}>
+                              ≈ {tokens} tokens
+                            </span>
+                            <span className="text-base-content/30">·</span>
+                            <span id={`custom-story-length-cost-${option.id}`}>
+                              {lengthCost} {lengthCost === 1 ? 'credit' : 'credits'}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
+                  <FieldError id="custom-max-story-tokens-error" messages={errMaxTokens} />
                   <p className="text-xs leading-relaxed text-base-content/55">
-                    Choose {options.maxStoryTokens.min}-{options.maxStoryTokens.max}{' '}
-                    {language === 'ru' ? 'Russian' : 'Chinese'} word tokens. Higher values create longer stories and take longer to generate.
-                    Credits cost 1 per word — this selection reserves {cost} credits and unused
-                    credits are refunded once the story is generated.
+                    Pick the approximate length. The token estimate is reserved from your credits
+                    when you generate; unused credits are refunded once the story is ready.
                   </p>
-                </div>
+                </fieldset>
 
                 {hskHint && (
                   <div
@@ -742,11 +1011,17 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                   </p>
                 )}
 
-                <div className="flex flex-col gap-2 border-t border-base-300/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs leading-relaxed text-base-content/50">
-                    Stories are AI-generated, verified automatically, and shared to the community
-                    gallery once approved.
-                  </p>
+                <div className="flex flex-col gap-3 border-t border-base-300/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <p id="custom-cost-summary" className="text-xs font-medium text-base-content/70">
+                      {selectedLength.label} · ≈ {selectedLengthTokens} tokens · {cost}{' '}
+                      {cost === 1 ? 'credit' : 'credits'}
+                    </p>
+                    <p className="text-xs leading-relaxed text-base-content/50">
+                      Stories are AI-generated, verified automatically, and shared to the community
+                      gallery once approved.
+                    </p>
+                  </div>
                   <button
                     type="submit"
                     id="custom-story-submit"

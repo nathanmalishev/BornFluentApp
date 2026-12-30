@@ -247,6 +247,7 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
           body?.voice ??
           (isRu ? 'ru-RU-SvetlanaNeural' : 'zh-CN-XiaoxiaoNeural'),
         wordList: Array.isArray(body?.word_list) ? body.word_list : [],
+        categoryId: body?.category_id ?? body?.categoryId ?? null,
         status: 'queued',
         error: null,
         storyId: null,

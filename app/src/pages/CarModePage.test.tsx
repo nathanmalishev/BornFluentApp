@@ -253,6 +253,10 @@ describe('CarModePage', () => {
     expect(byId('car-current-story-title')).toHaveTextContent('My First Day');
     expect(byId('car-current-story-subtitle')).toHaveTextContent('我的第一天');
     expect(byId('car-story-progress')).toHaveTextContent('Story 1/1');
+    expect(byId('car-player')).toHaveAttribute(
+      'data-media-artist',
+      '1/1 · Chapter One · 1/2',
+    );
     expect(byId('car-chapter-progress')).toHaveTextContent('Chapter 1/2');
     expect(byId('car-sentence-progress')).toHaveTextContent('Sentence 1/2');
     expect(byId('car-current-zh-text')).toHaveTextContent('你好，我是学生。');
@@ -323,6 +327,10 @@ describe('CarModePage', () => {
 
     await waitFor(() => expect(byId('car-player')).toBeInTheDocument());
     expect(byId('car-story-progress')).toHaveTextContent('Story 1/2');
+    expect(byId('car-player')).toHaveAttribute(
+      'data-media-artist',
+      '1/2 · Chapter One · 1/2',
+    );
     expect(byId('car-prev-story-button')).toBeDisabled();
     expect(byId('car-next-story-button')).toBeEnabled();
 
@@ -331,6 +339,10 @@ describe('CarModePage', () => {
       expect(byId('car-current-story-title')).toHaveTextContent('My Friend'),
     );
     expect(byId('car-story-progress')).toHaveTextContent('Story 2/2');
+    expect(byId('car-player')).toHaveAttribute(
+      'data-media-artist',
+      '2/2 · Chapter One · 1/1',
+    );
     expect(byId('car-current-zh-text')).toHaveTextContent('我的朋友喜欢猫。');
     expect(byId('car-prev-story-button')).toBeEnabled();
     expect(byId('car-next-story-button')).toBeDisabled();

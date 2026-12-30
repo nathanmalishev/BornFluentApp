@@ -105,6 +105,7 @@ function emptyStore() {
     sync: {},
     reports: [],
     blocks: {},
+    deletedCommunityStories: [],
     counters: { nextUserId: 1, nextRequestId: 1, nextReportId: 1 },
   };
 }
@@ -127,6 +128,15 @@ function normalizeStore(raw) {
     sync: raw.sync && typeof raw.sync === 'object' && !Array.isArray(raw.sync) ? raw.sync : {},
     reports: Array.isArray(raw.reports) ? raw.reports : [],
     blocks: raw.blocks && typeof raw.blocks === 'object' && !Array.isArray(raw.blocks) ? raw.blocks : {},
+    deletedCommunityStories: Array.isArray(raw.deletedCommunityStories)
+      ? raw.deletedCommunityStories
+          .filter((entry) => entry && Number.isInteger(entry.storyId))
+          .map((entry) => ({
+            storyId: entry.storyId,
+            language: entry.language === 'ru' ? 'ru' : 'zh',
+            deletedAt: typeof entry.deletedAt === 'string' ? entry.deletedAt : null,
+          }))
+      : [],
     counters: {
       nextUserId: Number.isInteger(raw.counters?.nextUserId) ? raw.counters.nextUserId : 1,
       nextRequestId: Number.isInteger(raw.counters?.nextRequestId) ? raw.counters.nextRequestId : 1,

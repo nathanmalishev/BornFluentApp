@@ -57,13 +57,91 @@ assert(
 const catalog = readJson('app/public/content/ru/catalog.json');
 const dictionary = readJson('app/public/content/ru/dictionary.json');
 const formsFile = readJson('app/public/content/ru/forms.json');
-assert(catalog.stories.length === 23, 'Built RU catalog must contain 23 stories');
+// The source manifest keeps all 23 reference stories. The bundled catalog
+// excludes the 4 text-only/media-less fixtures (ru1-1..3, ru2-1) and the 10
+// stories whose dialogue speakers reuse voices or hide quoted speech in
+// narrator lines, leaving 9 stories with clean speaker continuity.
+assert(catalog.stories.length === 9, 'Built RU catalog must contain 9 stories');
+const builtChapters = catalog.stories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const builtSentences = catalog.stories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const builtTokens = catalog.stories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) =>
+        m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
+assert(builtChapters === 27, `Expected 27 bundled RU chapters, got ${builtChapters}`);
+assert(builtSentences === 153, `Expected 153 bundled RU sentences, got ${builtSentences}`);
+assert(builtTokens === 2062, `Expected 2062 bundled RU tokens, got ${builtTokens}`);
+assert(
+  catalog.stories.every((s) => s.coverUrl && s.coverKey),
+  'Every bundled RU story must have a cover',
+);
+assert(
+  catalog.stories.every((s) =>
+    (s.chapters || []).some(
+      (c) => c.audioKey || (c.sentences || []).some((se) => se.audioKey),
+    ),
+  ),
+  'Every bundled RU story must have playable audio',
+);
+const ruVoiceGender = (voice) => (/DmitryNeural/i.test(voice)
+  ? 'male'
+  : /(Svetlana|Dariya)Neural/i.test(voice)
+    ? 'female'
+    : null);
+for (const story of catalog.stories) {
+  const cast = story.cast || {};
+  const voices = cast.voices || {};
+  const genders = cast.genders || {};
+  const speakers = new Set();
+  for (const chapter of story.chapters || []) {
+    for (const sentence of chapter.sentences || []) {
+      const speaker = sentence.speaker || 'narrator';
+      speakers.add(speaker);
+      assert(
+        speaker === 'narrator' || (cast.characters || []).includes(speaker),
+        `RU story ${story.slug}: invalid speaker ${speaker}`,
+      );
+      if (speaker === 'narrator' && /[«»"]/.test(sentence.zhText || '')) {
+        const selfQuote =
+          /(^|[\s,(])я\s+[^.!?]*(сказал|сказала|спросил|спросила|ответил|ответила|говорю|подумал|подумала)/iu.test(
+            sentence.zhText,
+          );
+        assert(selfQuote, `RU story ${story.slug}: quoted speech in narrator sentence`);
+      }
+    }
+  }
+  const assigned = [];
+  for (const speaker of speakers) {
+    const voice = voices[speaker];
+    assert(voice, `RU story ${story.slug}: speaker ${speaker} has no voice`);
+    assigned.push(voice);
+    const expected = genders[speaker];
+    const actual = ruVoiceGender(voice);
+    assert(
+      !expected || !actual || expected === actual,
+      `RU story ${story.slug}: voice gender mismatch for ${speaker}`,
+    );
+  }
+  assert(
+    new Set(assigned).size === assigned.length,
+    `RU story ${story.slug}: speakers share a voice`,
+  );
+}
 assert(dictionary.entries.length === 317, 'Built RU dictionary must contain 317 entries');
 assert(Object.keys(formsFile.forms).length === 2114, 'Built RU forms lookup must contain 2114 keys');
 const audioKeys = dictionary.entries.filter((e) => e.audioKey).length;
 assert(audioKeys === 274, `Expected 274 RU dictionary audio keys, got ${audioKeys}`);
 const builtCovers = countFiles(path.join(root, 'app/public/covers/ru'));
-assert(builtCovers === 19, `Expected 19 bundled RU covers, got ${builtCovers}`);
+assert(builtCovers === 9, `Expected 9 bundled RU covers, got ${builtCovers}`);
 // No cross-language media keys.
 assert(
   dictionary.entries.every((e) => !e.audioKey || e.audioKey.startsWith('ru/seed/')),
@@ -72,7 +150,18 @@ assert(
 
 console.log(
   JSON.stringify(
-    { ok: true, stories: 23, chapters, sentences, tokens, dictionary: 317, forms: 2135, covers, seedFiles },
+    {
+      ok: true,
+      sourceStories: 23,
+      bundledStories: 9,
+      bundledChapters: builtChapters,
+      bundledSentences: builtSentences,
+      bundledTokens: builtTokens,
+      dictionary: 317,
+      forms: 2135,
+      covers,
+      seedFiles,
+    },
     null,
     2,
   ),

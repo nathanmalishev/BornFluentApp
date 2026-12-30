@@ -676,6 +676,10 @@ export function LibraryPage() {
             <Icon name="hero-truck" className="size-4 shrink-0 text-primary" />
             Car mode
           </Link>
+          <Link id="library-rules-link" to={languagePath(language, '/rules')} className={LIBRARY_ACTION_CLASS}>
+            <Icon name="hero-academic-cap" className="size-4 shrink-0 text-primary" />
+            Rules
+          </Link>
           {signedIn && config.features.toneGuesser && (
             <Link
               id="library-tone-guess-link"

@@ -72,44 +72,192 @@
       .bf-boot {
         position: fixed;
         inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background-color: var(--color-base-100, #fff8fb);
+        background-image:
+          radial-gradient(ellipse 70% 52% at 50% 40%, color-mix(in oklab, var(--color-primary, #ed5a2e) 12%, transparent), transparent 72%),
+          radial-gradient(ellipse 48% 36% at 84% 6%, color-mix(in oklab, var(--color-secondary, #a47bd6) 8%, transparent), transparent 75%);
+        color: var(--color-base-content, #2f2530);
+        font-family: Inter Variable, Inter, ui-sans-serif, system-ui, sans-serif;
+        contain: layout paint style;
+        animation: bf-boot-fade 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .bf-boot-stage {
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 0.75rem;
-        background: var(--color-base-100, #fff8fb);
-        color: var(--color-base-content, #2f2530);
-        font-family: Inter Variable, Inter, ui-sans-serif, system-ui, sans-serif;
-        font-weight: 650;
-        letter-spacing: -0.01em;
+        gap: 0.55rem;
+        transform: translateZ(0);
+        user-select: none;
+        -webkit-user-select: none;
       }
-      .bf-boot img {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        animation: bf-boot-pulse 1.4s ease-in-out infinite;
+      .bf-boot-mark-wrap {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 136px;
+        height: 136px;
+        margin-bottom: 0.2rem;
       }
-      .bf-boot[data-boot-splash="true"] {
-        animation: bf-boot-fade 0.18s ease-out;
+      .bf-boot-halo {
+        position: absolute;
+        inset: 4px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(237, 90, 46, 0.26) 0%, rgba(237, 90, 46, 0.09) 44%, transparent 70%);
+        animation: bf-halo-breathe 4.2s ease-in-out infinite;
+        will-change: transform, opacity;
+        pointer-events: none;
       }
-      @keyframes bf-boot-pulse {
-        0%, 100% { transform: scale(1); opacity: 1; }
-        50% { transform: scale(0.94); opacity: 0.72; }
+      .bf-boot-mark {
+        position: relative;
+        display: block;
+        width: 72px;
+        height: 72px;
+        border-radius: 17px;
+        overflow: hidden;
+        box-shadow:
+          0 22px 42px -20px rgba(122, 58, 21, 0.62),
+          0 2px 0 0 rgba(255, 255, 255, 0.55) inset;
+        opacity: 0;
+        transform: translate3d(0, 16px, 0) scale(0.82) rotate(-8deg);
+        animation: bf-mark-in 0.9s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+        will-change: transform, opacity;
       }
+      .bf-boot-mark-float {
+        display: block;
+        width: 100%;
+        height: 100%;
+        animation: bf-mark-float 4.4s ease-in-out 1s infinite;
+        will-change: transform;
+      }
+      .bf-boot-mark img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 17px;
+      }
+      .bf-boot-shine {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(108deg, transparent 24%, rgba(255, 255, 255, 0.58) 47%, transparent 70%);
+        transform: translate3d(-135%, 0, 0);
+        animation: bf-shine 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.62s both;
+        pointer-events: none;
+      }
+      .bf-boot-word {
+        display: flex;
+        align-items: baseline;
+        font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+        font-size: 2.05rem;
+        font-weight: 700;
+        letter-spacing: -0.045em;
+        line-height: 1;
+        opacity: 0;
+        transform: translate3d(0, 8px, 0);
+        animation: bf-rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+      }
+      .bf-boot-accent {
+        color: var(--color-primary, #ed5a2e);
+        font-weight: 800;
+      }
+      .bf-boot-tagline {
+        font-size: 0.6rem;
+        font-weight: 700;
+        letter-spacing: 0.3em;
+        text-indent: 0.3em;
+        opacity: 0;
+        color: color-mix(in oklab, var(--color-base-content, #2f2530) 55%, transparent);
+        transform: translate3d(0, 6px, 0);
+        animation: bf-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.42s both;
+      }
+      .bf-boot-dots {
+        display: flex;
+        gap: 0.32rem;
+        margin-top: 0.45rem;
+        opacity: 0;
+        animation: bf-fade-in 0.5s ease-out 0.62s both;
+      }
+      .bf-boot-dots span {
+        width: 5px;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--color-primary, #ed5a2e);
+        opacity: 0.25;
+        animation: bf-dot 1.3s ease-in-out infinite;
+        will-change: transform, opacity;
+      }
+      .bf-boot-dots span:nth-child(2) { animation-delay: 0.16s; }
+      .bf-boot-dots span:nth-child(3) { animation-delay: 0.32s; }
       @keyframes bf-boot-fade {
         from { opacity: 0; }
         to { opacity: 1; }
       }
+      @keyframes bf-mark-in {
+        from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.82) rotate(-8deg); }
+        to { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+      }
+      @keyframes bf-mark-float {
+        0%, 100% { transform: translate3d(0, 0, 0); }
+        50% { transform: translate3d(0, -4px, 0); }
+      }
+      @keyframes bf-shine {
+        from { transform: translate3d(-135%, 0, 0); }
+        to { transform: translate3d(135%, 0, 0); }
+      }
+      @keyframes bf-halo-breathe {
+        0%, 100% { opacity: 0.5; transform: scale(0.9); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+      @keyframes bf-rise {
+        from { opacity: 0; transform: translate3d(0, 8px, 0); }
+        to { opacity: 1; transform: translate3d(0, 0, 0); }
+      }
+      @keyframes bf-fade-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes bf-dot {
+        0%, 100% { opacity: 0.25; transform: scale(0.72); }
+        40% { opacity: 1; transform: scale(1); }
+      }
       @media (prefers-reduced-motion: reduce) {
-        .bf-boot img { animation: none; }
+        .bf-boot,
+        .bf-boot-halo,
+        .bf-boot-mark,
+        .bf-boot-mark-float,
+        .bf-boot-word,
+        .bf-boot-tagline,
+        .bf-boot-dots,
+        .bf-boot-dots span {
+          animation: none !important;
+          opacity: 1 !important;
+          transform: none !important;
+        }
+        .bf-boot-shine { display: none; }
       }
     </style>
   </head>
   <body class="bg-base-100 text-base-content antialiased">
     <div id="root">
       <div class="bf-boot" data-boot-splash="true" role="status" aria-label="Loading BornFluent">
-        <img src="/images/logo-mark.svg" alt="" width="56" height="56" />
-        <span>BornFluent</span>
+        <div class="bf-boot-stage" aria-hidden="true">
+          <div class="bf-boot-mark-wrap">
+            <span class="bf-boot-halo"></span>
+            <span class="bf-boot-mark">
+              <span class="bf-boot-mark-float">
+                <img src="/images/logo-mark.svg" alt="" width="72" height="72" />
+                <span class="bf-boot-shine"></span>
+              </span>
+            </span>
+          </div>
+          <div class="bf-boot-word"><span>Born</span><span class="bf-boot-accent">Fluent</span></div>
+          <div class="bf-boot-tagline">GRADED READER</div>
+          <div class="bf-boot-dots"><span></span><span></span><span></span></div>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

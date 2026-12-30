@@ -52,6 +52,10 @@ export function AppShell({
               className="mt-10 flex flex-col items-center gap-1 border-t border-base-300/60 py-4 text-center text-xs text-base-content/45"
             >
               <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <Link to={link('/rules')} className="transition-colors hover:text-base-content">
+                  Rules
+                </Link>
+                <span aria-hidden="true">·</span>
                 <Link to={link('/privacy')} className="transition-colors hover:text-base-content">
                   Privacy
                 </Link>

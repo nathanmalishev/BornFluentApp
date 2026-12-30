@@ -169,6 +169,7 @@ function serializeCustomRequest(request) {
     vocabPreference: request.vocabPreference,
     voice: request.voice,
     wordList: Array.isArray(request.wordList) ? request.wordList : [],
+    categoryId: request.categoryId ?? null,
     status: request.status,
     error: request.error ?? null,
     storyId: request.storyId ?? null,
@@ -466,9 +467,23 @@ export function createMockApi(options = {}) {
     return parsed;
   }
 
-  function communityEntryForId(id, language = 'zh') {
+  function isCommunityStoryDeleted(id, language = 'zh') {
+    const deleted = Array.isArray(store.data.deletedCommunityStories)
+      ? store.data.deletedCommunityStories
+      : [];
+    return deleted.some(
+      (entry) => entry && entry.storyId === id && (entry.language || 'zh') === language,
+    );
+  }
+
+  function rawCommunityEntryForId(id, language = 'zh') {
     const source = contentByLanguage[language] || content;
     return source.communityEntries.find((entry) => entry.storyId === id) || null;
+  }
+
+  function communityEntryForId(id, language = 'zh') {
+    if (isCommunityStoryDeleted(id, language)) return null;
+    return rawCommunityEntryForId(id, language);
   }
 
   function serializeCommunityEntry(entry, viewerId) {
@@ -505,8 +520,11 @@ export function createMockApi(options = {}) {
   function visibleCommunityEntries(viewerId, language = 'zh') {
     const source = contentByLanguage[language] || content;
     const blocked = blockedAuthorsFor(viewerId);
-    if (blocked.size === 0) return source.communityEntries;
-    return source.communityEntries.filter((entry) => !blocked.has(entry.author_username));
+    return source.communityEntries.filter(
+      (entry) =>
+        !isCommunityStoryDeleted(entry.storyId, language) &&
+        !blocked.has(entry.author_username),
+    );
   }
 
   function listCommunityStories(level, viewerId, language = 'zh') {
@@ -1187,7 +1205,7 @@ export function createMockApi(options = {}) {
     }
     if (method === 'GET' && pathname === '/api/v1/community/levels') {
       const counts = new Map();
-      for (const entry of content.communityEntries) {
+      for (const entry of visibleCommunityEntries(null, language)) {
         counts.set(entry.story.hskLevel, (counts.get(entry.story.hskLevel) || 0) + 1);
       }
       const levels = (content.levels || [1,2,3,4,5,6,7,8,9]).map((level) => ({
@@ -1197,6 +1215,41 @@ export function createMockApi(options = {}) {
       sendJson(req, res, 200, { levels });
       return;
     }
+    const deleteMatch = /^\/api\/v1\/community\/stories\/(\d+)$/.exec(pathname);
+    if (method === 'DELETE' && deleteMatch) {
+      const auth = requireAuth(req, res);
+      if (!auth) return;
+      const storyId = parseInt(deleteMatch[1], 10);
+      if (isCommunityStoryDeleted(storyId, language)) {
+        sendError(req, res, 404, 'story_not_found', 'Community story not found.');
+        return;
+      }
+      const entry = rawCommunityEntryForId(storyId, language);
+      if (!entry) {
+        sendError(req, res, 404, 'story_not_found', 'Community story not found.');
+        return;
+      }
+      if (entry.author_username !== auth.user.username) {
+        sendError(
+          req,
+          res,
+          403,
+          'forbidden',
+          'You can only delete your own community stories.',
+        );
+        return;
+      }
+      store.data.deletedCommunityStories.push({
+        storyId,
+        language,
+        deletedAt: nowIso(),
+      });
+      delete store.data.votes[String(storyId)];
+      store.save();
+      sendJson(req, res, 200, { deleted: true, story_id: storyId });
+      return;
+    }
+
     const reportMatch = /^\/api\/v1\/community\/stories\/(\d+)\/report$/.exec(pathname);
     if (method === 'POST' && reportMatch) {
       const auth = requireAuth(req, res);
@@ -1384,7 +1437,22 @@ export function createMockApi(options = {}) {
           ];
         }
       } else if (wordListInputRaw !== undefined && wordListInputRaw !== null) {
-        wordList = parseWordList(wordListInputRaw, language);
+        if (kind === 'known_words') {
+          wordList = content.wordListBreakdown(wordListInputRaw).recognized;
+        } else {
+          wordList = parseWordList(wordListInputRaw, language);
+        }
+      }
+
+      const categoryRaw = firstDefined(body, ['category_id', 'categoryId']);
+      let categoryId = null;
+      if (categoryRaw !== undefined && categoryRaw !== null && categoryRaw !== '') {
+        const parsedCategoryId = parseIntStrict(categoryRaw);
+        if (!Number.isInteger(parsedCategoryId) || parsedCategoryId <= 0) {
+          fields.category_id = ['is invalid'];
+        } else {
+          categoryId = parsedCategoryId;
+        }
       }
 
       if (Object.keys(fields).length > 0) {
@@ -1401,7 +1469,7 @@ export function createMockApi(options = {}) {
       if (auth.user.credits < cost) {
         sendValidationError(req, res, {
           credits: [
-            `not enough credits — a story of up to ${cost} words costs ${cost} credits (1 credit per word); lower the maximum story length or add credits`,
+            `not enough credits — a ${cost}-token story costs ${cost} credits (1 credit per token); choose a shorter story length or add credits`,
           ],
         });
         return;
@@ -1422,7 +1490,8 @@ export function createMockApi(options = {}) {
         creditsCharged: cost,
         vocabPreference,
         voice,
-        wordList: kind === 'word_list' ? wordList : wordList,
+        wordList,
+        categoryId,
         status: 'processing',
         error: null,
         storyId: null,

@@ -52,6 +52,8 @@ const routeLoaders = {
   customStories: () =>
     import('./pages/CustomStoriesPage').then((m) => ({ default: m.CustomStoriesPage })),
   legal: () => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })),
+  rules: () => import('./pages/RulesPage').then((m) => ({ default: m.RulesPage })),
+  feedback: () => import('./pages/FeedbackPage').then((m) => ({ default: m.FeedbackPage })),
 } as const;
 
 type RouteLoaderKey = keyof typeof routeLoaders;
@@ -74,6 +76,8 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/custom') return 'customNew';
   if (pathname.startsWith('/custom/new/')) return 'customDetails';
   if (pathname === '/custom/stories') return 'customStories';
+  if (pathname === '/rules') return 'rules';
+  if (pathname === '/feedback') return 'feedback';
   if (['/privacy', '/terms', '/support', '/data-deletion', '/attribution', '/license'].includes(pathname)) return 'legal';
   return null;
 }
@@ -107,6 +111,8 @@ const CustomNewPage = lazy(routeLoaders.customNew);
 const CustomDetailsPage = lazy(routeLoaders.customDetails);
 const CustomStoriesPage = lazy(routeLoaders.customStories);
 const LegalPage = lazy(routeLoaders.legal);
+const RulesPage = lazy(routeLoaders.rules);
+const FeedbackPage = lazy(routeLoaders.feedback);
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -455,6 +461,8 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     { path: p('/stories/:id'), element: <ReaderPage /> },
     { path: p('/car-mode'), element: guarded(<CarModePage />) },
     { path: p('/community'), element: guarded(<CommunityPage />) },
+    { path: p('/rules'), element: guarded(<RulesPage />) },
+    { path: p('/feedback'), element: guarded(<FeedbackPage />) },
     { path: p('/privacy'), element: <LegalPage kind="privacy" /> },
     { path: p('/terms'), element: <LegalPage kind="terms" /> },
     { path: p('/support'), element: <LegalPage kind="support" /> },

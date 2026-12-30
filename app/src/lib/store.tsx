@@ -111,6 +111,7 @@ import {
   type SyncOutbox,
 } from './syncQueue';
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { BootSplash } from '../components/BootSplash';
 import { StatusBar, Style as StatusBarStyle } from '@capacitor/status-bar';
 import { App as CapApp } from '@capacitor/app';
 import {
@@ -3604,12 +3605,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }
   if (!value) {
-    return (
-      <div className="bf-boot" data-boot-splash="true" role="status" aria-label="Loading BornFluent">
-        <img src="/images/logo-mark.svg" alt="" width={56} height={56} />
-        <span>BornFluent</span>
-      </div>
-    );
+    return <BootSplash />;
   }
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
