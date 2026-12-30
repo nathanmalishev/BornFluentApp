@@ -39,7 +39,7 @@
     "@capacitor/splash-screen": "^7.0.3",
     "@capacitor/status-bar": "^7.0.2",
     "@fontsource-variable/inter": "^6.0.0",
-    "@fontsource-variable/noto-sans-sc": "^5.2.8",
+    "@fontsource-variable/noto-sans-sc": "^6.0.0",
     "idb": "^8.0.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
