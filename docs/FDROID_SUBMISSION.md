@@ -1,5 +1,7 @@
 # F-Droid submission guide
 
+> **Status: NOT ELIGIBLE / NOT SUPPORTED.** BornFluent is source-available under the [BornFluent Source-Available License](../LICENSE) (Version 1.1), which is not an FSF/OSI-approved free-software license. F-Droid requires free-software licensing, so BornFluent cannot be published on F-Droid in its current form. This document is retained only as a reference for the reproducible Android/source build setup.
+
 Everything needed to publish BornFluent (`dev.bornfluent.app`) on F-Droid,
 except the owner-only git steps (making the source repository public, creating
 release commits/tags, and opening the `fdroiddata` MR).
@@ -13,7 +15,7 @@ release commits/tags, and opening the `fdroiddata` MR).
 | Source code | `https://github.com/nathanmalishev/BornFluentApp` (publication by owner) |
 | Issue tracker | `https://github.com/nathanmalishev/BornFluentApp/issues` |
 | Website / support | `https://bornfluent.fly.dev/support` (`support@bornfluent.app`) |
-| License | BornFluent Source Code License (`LICENSE`; no-charge redistribution) |
+| License | BornFluent Source-Available License 1.1 (`LICENSE`; personal non-commercial use only; not F-Droid-eligible) |
 | Categories | Science & Education (current fdroiddata taxonomy; the older `Education` key is invalid) |
 | Anti-feature | `NonFreeNet` (optional online backend; core app is offline-first) |
 | Signing | F-Droid-signed APK by default; upstream/Play signing is separate |
@@ -24,12 +26,12 @@ release commits/tags, and opening the `fdroiddata` MR).
 ## Licensing and asset provenance
 
 - **App code, original scripts, docs, and original content** are licensed under
-  the **BornFluent Source Code License** (full text in [`LICENSE`](../LICENSE)):
-  you may copy, modify, and distribute the source code as long as you do not
-  charge for it. **F-Droid note:** this is a custom non-commercial source
-  license, not an FSF/OSI-approved free-software license, so F-Droid eligibility
-  must be reviewed before submission (the metadata draft's `License:` field
-  must match the actual license).
+  the **BornFluent Source-Available License 1.1** (full text in [`LICENSE`](../LICENSE)):
+  personal, non-commercial use only; no redistribution, paid or hosted
+  third-party services, clones, or app-store distribution without written
+  permission. **F-Droid note:** this is not an FSF/OSI-approved free-software
+  license, so the app is **not eligible for F-Droid**; do not submit it (the
+  metadata draft's `License:` field must match the actual license).
 - **Bundled assets** are documented in [`ASSET_LICENSES.md`](../ASSET_LICENSES.md):
   - Chinese data: HSK 3.0 (`ivankra/hsk30`, MIT), CC-CEDICT (CC BY-SA 4.0, with
     changes stated), frequency ranks (`drkameleon/complete-hsk-vocabulary`, MIT).
@@ -132,16 +134,16 @@ must point to JDK 21 and the Android SDK.
   - `title.txt` — `BornFluent: Learn Chinese`
   - `short_description.txt` — < 80 chars
   - `full_description.txt` — features, offline behavior, optional online
-    features, open-source/license note
+    features, source-available/license note
   - `images/icon.png` — 512×512 RGB PNG
   - `images/phoneScreenshots/01-library.png` … `08-spot-your-number.png` —
     eight 1080×1920 phone screenshots
   - `changelogs/1.txt` — release notes for `versionCode 1`
 - **`fdroid/metadata/dev.bornfluent.app.yml`** — draft for
   `metadata/dev.bornfluent.app.yml` in `fdroiddata`:
-  - `License: LicenseRef-BornFluent` (update/confirm with F-Droid maintainers if
-    submitting; the custom no-charge license may not meet F-Droid's FOSS
-    license policy), valid `Categories`, `SourceCode`, `IssueTracker`,
+  - `License: LicenseRef-BornFluent` (note: the current source-available
+    license does **not** meet F-Droid's FOSS license policy, so submission is
+    blocked unless the license changes), valid `Categories`, `SourceCode`, `IssueTracker`,
     `WebSite`, and localized `NonFreeNet` rationale.
   - `RepoType: git`, `Repo: https://github.com/nathanmalishev/BornFluentApp.git`.
   - `AutoUpdateMode: Version`, `UpdateCheckMode: Tags`, `CurrentVersion: '1.0'`,
@@ -265,7 +267,7 @@ No git remote/history/tag changes were made by this work.
     platform metadata only;
   - Node 20.19+/JDK 21/Android SDK 35 build steps and the `build:` phase
     rationale (node_modules not scanned);
-  - BornFluent Source Code License + `ASSET_LICENSES.md` for CC-CEDICT/fonts/generated content;
+  - BornFluent Source-Available License 1.1 + `ASSET_LICENSES.md` for CC-CEDICT/fonts/generated content (note: not F-Droid-eligible);
   - F-Droid-signed default (Play signature does not match).
 - [ ] For future releases, repeat the version/changelog/tag steps in
   "Versioning and changelog convention" and append the new `Builds:` entry.

@@ -273,6 +273,12 @@ is unreachable (API-backed screens show the reference error/retry states).
   parity; hinting/antialiasing still differs by platform rasterizer as described above.
 
 
+## License
+
+BornFluent is **source-available** under the [BornFluent Source-Available License](LICENSE) (Version 1.1). You may view, run, and modify the source code for personal, non-commercial use (including self-hosting a private instance); commercial use, redistribution, paid or hosted third-party services, clones, and app-store distribution require written permission from the Owner. The BornFluent name, logo, and app icon are trademarks — see [TRADEMARK.md](TRADEMARK.md). Contributions are subject to [CLA.md](CLA.md). Bundled third-party data, fonts, and media keep their own licenses (see [ASSET_LICENSES.md](ASSET_LICENSES.md) and [NOTICE](NOTICE)).
+
+Because this is not an FSF/OSI free-software license, the app is **not eligible for F-Droid**; see [docs/FDROID_SUBMISSION.md](docs/FDROID_SUBMISSION.md) (retained only as a build reference).
+
 ## Russian language support
 
 Chinese (`zh`, default) and Russian (`ru`) are supported. Russian content is bundled under `app/public/content/ru/` and `app/public/covers/ru/`; audio lives in `content/ru/seed/` (`ru/seed/...` keys). Build with `node scripts/build-content.mjs --language ru|all` and validate with `node scripts/validate-content.mjs`. See [docs/RUSSIAN_LANGUAGE_SUPPORT.md](docs/RUSSIAN_LANGUAGE_SUPPORT.md) for routes/onboarding, feature matrix, state/sync/backup v2 semantics, content counts/known gaps, screenshot baselines, and intentional copy deviations.

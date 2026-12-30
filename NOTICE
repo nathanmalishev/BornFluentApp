@@ -1,8 +1,12 @@
 BornFluent
 Copyright 2025-2026 BornFluent contributors
 
-This repository is licensed under the BornFluent Source Code License
-(see LICENSE): you may copy, modify, and distribute the source code as long
-as you do not charge for it. Bundled third-party data, fonts, and content
-provenance are documented in ASSET_LICENSES.md and in the `licenses/`
-directory, and retain their own licenses.
+This repository is licensed under the BornFluent Source-Available License
+Version 1.1 (see LICENSE): you may view, run, and modify the source code for
+personal, non-commercial use (including a private self-hosted instance).
+Commercial use, redistribution, paid or hosted third-party services, clones,
+and app-store distribution require written permission from the Owner. The
+BornFluent name and logo are trademarks (see TRADEMARK.md); contributions are
+subject to CLA.md. Bundled third-party data, fonts, and content provenance are
+documented in ASSET_LICENSES.md and in the `licenses/` directory, and retain
+their own licenses.

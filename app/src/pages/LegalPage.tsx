@@ -107,13 +107,14 @@ function Attribution({ date }: { date: string }) {
         <p>
           Inter (Copyright 2016 The Inter Project Authors) and Noto Sans SC (Copyright
           Google Inc.) are bundled under the SIL Open Font License 1.1. App source code and
-          original scripts are licensed under the{' '}
+          original scripts are source-available under the{' '}
           <LegalLink to="/license" className="font-medium text-primary underline underline-offset-2">
-            BornFluent Source Code License
+            BornFluent Source-Available License
           </LegalLink>
-          : you may copy and distribute the source code as long as you do not charge for it.
-          Full third-party notices, including Apache-2.0 dependencies, are in ASSET_LICENSES.md
-          in the source repository.
+          : personal, non-commercial use only; commercial use, redistribution, paid or hosted
+          third-party services, clones, and app-store distribution require written permission.
+          The BornFluent name and logo are trademarks. Full third-party notices, including
+          Apache-2.0 dependencies, are in ASSET_LICENSES.md in the source repository.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">License links</h2>
@@ -178,36 +179,48 @@ function SourceLicense({ date }: { date: string }) {
     <article id="license-page" className="space-y-6 py-2">
       <header className="space-y-1">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Legal</p>
-        <h1 className="text-2xl font-semibold tracking-tight">Source Code License</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Source-Available License</h1>
         <p className="text-xs text-base-content/55">Last updated: {date}</p>
       </header>
 
       <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm leading-relaxed text-base-content/80">
         <p>
-          <strong>Short version:</strong> you can copy, modify, and distribute the BornFluent
-          source code, in whole or in part, as long as you do not charge for it.
+          <strong>Short version:</strong> you can view, run, and modify the BornFluent source
+          code for personal, non-commercial use, including a private self-hosted instance.
+          Commercial use, redistribution, paid or hosted third-party services, clones, and
+          app-store distribution require written permission from the Owner. The BornFluent name
+          and logo are trademarks.
         </p>
       </section>
 
       <section className="space-y-3 text-sm leading-relaxed text-base-content/80">
         <h2 className="text-base font-semibold text-base-content">License terms</h2>
-        <p>BornFluent Source Code License, Version 1.0</p>
-        <p>Copyright 2025-2026 BornFluent contributors</p>
+        <p>BornFluent Source-Available License, Version 1.1</p>
+        <p>Copyright 2025-2026 Nathan Malishev. All rights reserved.</p>
         <p>
-          Permission is hereby granted, free of charge, to any person obtaining a copy of the
-          BornFluent source code and associated documentation files (the &quot;Software&quot;), to
-          copy, modify, merge, publish, and distribute copies of the Software, in whole or in part,
-          subject to the following conditions:
+          Subject to your compliance with the license, the Owner grants you a limited, personal,
+          non-exclusive, non-transferable, non-sublicensable, revocable license to view, clone,
+          and inspect the Software; to run and modify it for your own personal, non-commercial
+          use (including self-hosting a private instance for yourself or your household); and to
+          prepare and submit contributions to the Owner under CLA.md.
         </p>
         <ol className="list-decimal space-y-2 pl-5">
           <li>
-            <strong>No charge.</strong> You may not sell the Software, license it for a fee, or
-            charge any fee or other consideration for the Software, any copy or modification of the
-            Software, or any distribution that includes the Software.
+            <strong>No commercial use or redistribution.</strong> You may not sell, license,
+            rent, sublicense, distribute, publish, or otherwise make the Software or any
+            derivative available to any third party; operate it as a hosted or managed service;
+            offer a competing service or clone; or use it for any commercial advantage or
+            monetary compensation (including credits, subscriptions, ads, or in-app purchases).
           </li>
           <li>
-            <strong>Notice.</strong> The above copyright notice and this permission notice must be
-            included in all copies or substantial portions of the Software.
+            <strong>Owner rights.</strong> The Owner retains all rights to use, modify,
+            distribute, host, and commercialize the Software, including through paid apps,
+            credits, subscriptions, and hosted services, and may grant commercial licenses.
+          </li>
+          <li>
+            <strong>Notice and trademarks.</strong> You must preserve copyright, license, and
+            attribution notices. The license grants no right to use the BornFluent name, logo,
+            or app icon; see TRADEMARK.md. Contributions are governed by CLA.md.
           </li>
         </ol>
 
@@ -221,14 +234,16 @@ function SourceLicense({ date }: { date: string }) {
           and ASSET_LICENSES.md in the source repository.
         </p>
 
-        <h2 className="text-base font-semibold text-base-content">No warranty</h2>
+        <h2 className="text-base font-semibold text-base-content">No warranty; limitation of liability</h2>
         <p>
           THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
           IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-          PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
-          HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
-          CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
-          THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+          PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE OWNER BE LIABLE
+          FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES,
+          OR FOR ANY LOSS OF PROFITS, REVENUE, DATA, OR GOODWILL, ARISING OUT OF OR IN CONNECTION
+          WITH THE SOFTWARE OR THIS LICENSE. THE OWNER&apos;S TOTAL AGGREGATE LIABILITY SHALL NOT
+          EXCEED THE GREATER OF THE AMOUNT PAID FOR THE SOFTWARE IN THE PRIOR TWELVE MONTHS OR
+          US$100.
         </p>
       </section>
     </article>
@@ -507,12 +522,14 @@ function Terms({ date }: { date: string }) {
 
         <h2 className="text-base font-semibold text-base-content">Source code license</h2>
         <p>
-          The BornFluent source code is licensed under the{' '}
+          The BornFluent source code is source-available under the{' '}
           <LegalLink to="/license" className="font-medium text-primary underline underline-offset-2">
-            BornFluent Source Code License
+            BornFluent Source-Available License
           </LegalLink>
-          . You may copy, modify, and distribute the source code as long as you do not charge for
-          it. Third-party components remain under their own licenses; see the{' '}
+          . It is licensed for personal, non-commercial use (including private self-hosting);
+          commercial use, redistribution, paid or hosted third-party services, clones, and
+          app-store distribution require written permission from the Owner. Third-party
+          components remain under their own licenses; see the{' '}
           <LegalLink to="/attribution" className="font-medium text-primary underline underline-offset-2">
             Attribution page
           </LegalLink>
@@ -600,7 +617,7 @@ function Support() {
             Terms of Use
           </LegalLink>
           <LegalLink to="/license" className="font-medium text-primary underline underline-offset-2">
-            Source Code License
+            Source-Available License
           </LegalLink>
         </p>
       </section>

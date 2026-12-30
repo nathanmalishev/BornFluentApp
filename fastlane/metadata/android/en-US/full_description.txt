@@ -17,4 +17,4 @@ Features:
 - Optional community stories, custom AI stories, and progress sync
 - Local-only streaks, daily goals, and progress analytics
 
-BornFluent source code is free to copy and distribute under the BornFluent Source Code License as long as you do not charge for it. Third-party content attribution is available on the app's Attribution page and in the source repository's ASSET_LICENSES.md.
+BornFluent is source-available under the BornFluent Source-Available License: you may view, run, and modify the source for personal, non-commercial use; commercial use, redistribution, paid or hosted services, clones, and app-store distribution require written permission. Third-party content attribution is available on the app's Attribution page and in the source repository's ASSET_LICENSES.md.

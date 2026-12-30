@@ -19,7 +19,7 @@ describe('Attribution page', () => {
     expect(screen.getByText(/SIL Open Font License 1\.1/)).toBeInTheDocument();
     expect(screen.getAllByText(/Apache-2\.0/).length).toBeGreaterThan(0);
     const page = document.getElementById('attribution-page')!;
-    expect(page.textContent).toMatch(/BornFluent Source Code License/);
+    expect(page.textContent).toMatch(/BornFluent Source-Available License/);
     expect(page.querySelector('a[href="/license"]')).toBeInTheDocument();
     expect(
       page.querySelector('a[href="https://www.apache.org/licenses/LICENSE-2.0"]'),
@@ -31,16 +31,19 @@ describe('Attribution page', () => {
 });
 
 describe('Source code license page', () => {
-  it('states source may be copied and distributed as long as it is not charged for, linked from footer', async () => {
+  it('states personal non-commercial use only and forbids commercial use, linked from footer', async () => {
     await renderApp({ route: '/license' });
     await waitFor(() => expect(document.getElementById('license-page')).toBeInTheDocument());
 
-    expect(screen.getByRole('heading', { name: 'Source Code License' })).toBeInTheDocument();
     expect(
-      screen.getByText(/you can copy, modify, and distribute the BornFluent source code/i),
+      screen.getByRole('heading', { name: 'Source-Available License' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/as long as you do not charge for it/i)).toBeInTheDocument();
-    expect(screen.getByText(/You may not sell the Software/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/you can view, run, and modify the BornFluent source code/i),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/personal, non-commercial use/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/No commercial use or redistribution/i)).toBeInTheDocument();
+    expect(screen.getByText(/BornFluent Source-Available License, Version 1\.1/)).toBeInTheDocument();
     expect(document.querySelector('a[href="/license"]')).toBeInTheDocument();
     expect(document.querySelector('a[href="/attribution"]')).toBeInTheDocument();
   });
