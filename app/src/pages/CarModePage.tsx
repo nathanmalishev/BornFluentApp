@@ -279,6 +279,7 @@ export function CarModePage() {
     lastMetaRef.current = drafts[startIndex]?.meta ?? null;
     lastCheckpointKeyRef.current = '';
     lastSeekProgressWriteRef.current = Date.now();
+    prevSnapPlayingRef.current = false;
 
     if (drafts.length === 0) {
       setStep('select');

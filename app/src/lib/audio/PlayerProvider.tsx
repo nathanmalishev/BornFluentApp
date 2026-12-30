@@ -49,6 +49,8 @@ const initialSnapshot: EngineSnapshot = {
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef<AudioEngine | null>(null);
+  /** Monotonic token so late playQueue/stop continuations cannot clobber a newer queue. */
+  const queueOpRef = useRef(0);
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(initialSnapshot);
   const [entries, setEntries] = useState<QueueEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -79,13 +81,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     async (nextEntries: QueueEntry[], startIndex = 0, opts: { rate?: number; autoplay?: boolean } = {}) => {
       const engine = engineRef.current;
       if (!engine) return;
+      const op = ++queueOpRef.current;
       setError(null);
+      const safeIndex = Math.max(
+        0,
+        Math.min(startIndex, Math.max(0, nextEntries.length - 1)),
+      );
+      const currentRate = engine.getSnapshot().rate || 1;
+      // Publish the new entries and a reset snapshot in one synchronous batch
+      // before awaiting the engine. On native, loading crosses the async
+      // Capacitor bridge, so the previous queue's snapshot (e.g. `ended: true`
+      // after exiting/finishing a queue) would otherwise be briefly paired with
+      // the new entries. CarModePage treats that stale `ended` as the new queue
+      // finishing and bounces straight back to the story-selection step.
       setEntries(nextEntries);
+      setSnapshot({
+        ...initialSnapshot,
+        index: safeIndex,
+        rate: typeof opts.rate === 'number' ? opts.rate : currentRate,
+        queueLength: nextEntries.length,
+        ended: nextEntries.length === 0,
+      });
       await engine.load(nextEntries, startIndex);
-      if (typeof opts.rate === 'number') await engine.setRate(opts.rate);
+      if (op !== queueOpRef.current) return;
+      if (typeof opts.rate === 'number') {
+        await engine.setRate(opts.rate);
+        if (op !== queueOpRef.current) return;
+      }
       setSnapshot(engine.getSnapshot());
       if (opts.autoplay !== false) {
         await engine.play();
+        if (op !== queueOpRef.current) return;
+        setSnapshot(engine.getSnapshot());
       }
     },
     [],
@@ -126,9 +153,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const stop = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine) return;
-    await engine.pause();
-    await engine.load([], 0);
+    const op = ++queueOpRef.current;
+    const currentRate = engine.getSnapshot().rate || 1;
+    // Clear the provider queue immediately and cancel any in-flight playQueue;
+    // otherwise a late stop() bridge round-trip could load [] after a newly
+    // started queue or publish the old queue's ended snapshot.
     setEntries([]);
+    setSnapshot({
+      ...initialSnapshot,
+      rate: currentRate,
+      ended: true,
+    });
+    await engine.pause();
+    if (op !== queueOpRef.current) return;
+    await engine.load([], 0);
+    if (op !== queueOpRef.current) return;
     setSnapshot(engine.getSnapshot());
   }, []);
 

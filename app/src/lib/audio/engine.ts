@@ -603,6 +603,9 @@ export class NativeAudioEngine implements AudioEngine {
   private snapshot: EngineSnapshot = emptySnapshot();
   private listenerHandles: any[] = [];
   private nativeRate = 1;
+  /** Incremented on each load so stale bridge responses/events are ignored. */
+  private loadGeneration = 0;
+  private loading = false;
 
   constructor() {
     this.attach();
@@ -621,30 +624,39 @@ export class NativeAudioEngine implements AudioEngine {
         /* ignore */
       }
     };
+    // While a new load is crossing the bridge, any native event still in
+    // flight belongs to the previous queue; the loadQueue response carries the
+    // authoritative snapshot for the new one.
+    const stale = () => this.loading;
     on('stateChange', (data) => {
+      if (stale()) return;
       if (data?.snapshot) {
         this.snapshot = { ...this.snapshot, ...data.snapshot };
         this.emit({ type: 'statechange', snapshot: this.snapshot });
       }
     });
     on('progress', (data) => {
+      if (stale()) return;
       if (data?.snapshot) {
         this.snapshot = { ...this.snapshot, ...data.snapshot };
         this.emit({ type: 'progress', snapshot: this.snapshot });
       }
     });
     on('entryChange', (data) => {
+      if (stale()) return;
       if (typeof data?.index === 'number') {
         this.snapshot = { ...this.snapshot, index: data.index };
         this.emit({ type: 'entrychange', index: data.index });
       }
     });
     on('ended', () => {
+      if (stale()) return;
       this.snapshot = { ...this.snapshot, ended: true, playing: false };
       this.emit({ type: 'ended' });
       this.emit({ type: 'statechange', snapshot: this.snapshot });
     });
     on('error', (data) => {
+      if (stale()) return;
       this.emit({ type: 'error', message: data?.message || 'Playback failed', index: data?.index ?? this.snapshot.index });
     });
   }
@@ -676,6 +688,8 @@ export class NativeAudioEngine implements AudioEngine {
   }
 
   async load(entries: QueueEntry[], startIndex = 0): Promise<void> {
+    const token = ++this.loadGeneration;
+    this.loading = true;
     this.entries = entries.slice();
     const payload = entries.map((e) => ({
       id: e.id,
@@ -690,41 +704,59 @@ export class NativeAudioEngine implements AudioEngine {
       album: e.meta?.album || 'BornFluent',
       artworkUrl: absoluteArtworkUrl(e.meta?.artworkUrl || ''),
     }));
-    const res = await NativeAudio.loadQueue({
-      entries: JSON.stringify(payload),
-      startIndex: Math.max(0, Math.min(startIndex, Math.max(0, entries.length - 1))),
-      rate: this.nativeRate,
-    });
-    this.applySnapshot(res);
-    this.emit({ type: 'entrychange', index: this.snapshot.index });
+    try {
+      const res = await NativeAudio.loadQueue({
+        entries: JSON.stringify(payload),
+        startIndex: Math.max(0, Math.min(startIndex, Math.max(0, entries.length - 1))),
+        rate: this.nativeRate,
+      });
+      if (token !== this.loadGeneration) return;
+      this.loading = false;
+      this.applySnapshot(res);
+      this.emit({ type: 'entrychange', index: this.snapshot.index });
+    } catch (err) {
+      if (token === this.loadGeneration) this.loading = false;
+      throw err;
+    }
+  }
+
+  private async applyIfCurrent(res: Promise<{ snapshot: any }>, token: number): Promise<void> {
+    const result = await res;
+    if (token !== this.loadGeneration) return;
+    this.applySnapshot(result);
   }
 
   async play(): Promise<void> {
-    this.applySnapshot(await NativeAudio.play());
+    await this.applyIfCurrent(NativeAudio.play(), this.loadGeneration);
   }
 
   async pause(): Promise<void> {
-    this.applySnapshot(await NativeAudio.pause());
+    await this.applyIfCurrent(NativeAudio.pause(), this.loadGeneration);
   }
 
   async seek(positionMs: number): Promise<void> {
-    this.applySnapshot(await NativeAudio.seek({ positionMs }));
+    await this.applyIfCurrent(NativeAudio.seek({ positionMs }), this.loadGeneration);
   }
 
   async setRate(rate: number): Promise<void> {
+    const token = this.loadGeneration;
+    const res = await NativeAudio.setRate({ rate });
+    if (token !== this.loadGeneration) return;
     this.nativeRate = rate;
-    this.applySnapshot(await NativeAudio.setRate({ rate }));
+    this.applySnapshot(res);
   }
 
   async next(): Promise<void> {
-    this.applySnapshot(await NativeAudio.next());
+    await this.applyIfCurrent(NativeAudio.next(), this.loadGeneration);
   }
 
   async previous(): Promise<void> {
-    this.applySnapshot(await NativeAudio.previous());
+    await this.applyIfCurrent(NativeAudio.previous(), this.loadGeneration);
   }
 
   destroy(): void {
+    this.loadGeneration += 1;
+    this.loading = false;
     this.listeners.clear();
     for (const h of this.listenerHandles) {
       try {
