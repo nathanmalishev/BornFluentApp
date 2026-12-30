@@ -5,7 +5,7 @@
  *
  *   iOS AppIcon + splash images
  *   Android legacy / round / adaptive launcher icons + splash screens
- *   Web apple-touch-icon, favicon.svg, favicon.ico, images/og-image.png
+ *   Web apple-touch-icon, favicon.svg, favicon.ico
  */
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
@@ -17,15 +17,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, '..');
 const logoPath = path.join(appDir, 'public/images/logo-mark.svg');
 const logoSvg = fs.readFileSync(logoPath, 'utf8');
-const interFontBase64 = fs
-  .readFileSync(
-    path.join(
-      appDir,
-      'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
-    ),
-  )
-  .toString('base64');
-
 // Full-bleed variant of the mark: the rounded tile fills the whole canvas so
 // iOS/Android can apply their own masks without exposing transparent padding.
 function fullBleedSvg(scale = 1) {
@@ -103,43 +94,6 @@ function encodeIco(entries) {
   return Buffer.concat([header, dir, ...entries.map((e) => e.buffer)]);
 }
 
-function ogImageHtml() {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-    @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${interFontBase64}) format('woff2');}
-    *{margin:0;padding:0;box-sizing:border-box}
-    html,body{width:1200px;height:630px;overflow:hidden}
-    .canvas{position:relative;width:1200px;height:630px;display:flex;align-items:center;gap:52px;padding:0 84px 56px;
-      color:#1D1917;font-family:'Inter',sans-serif;
-      background:
-        radial-gradient(620px 460px at 92% 4%, rgba(237,90,46,0.16) 0%, rgba(237,90,46,0) 64%),
-        radial-gradient(520px 420px at 4% 100%, rgba(246,196,83,0.22) 0%, rgba(246,196,83,0) 68%),
-        linear-gradient(135deg, #FFFBF3 0%, #FAEDD8 58%, #F3E1C6 100%);
-    }
-    .canvas::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0.5;
-      background:radial-gradient(circle at 50% 50%, rgba(29,25,23,0.08) 0 1px, transparent 1px);
-      background-size:28px 28px;
-    }
-    .mark{position:relative;flex:0 0 236px;width:236px;height:236px;filter:drop-shadow(0 24px 36px rgba(96,48,18,0.28));}
-    .mark svg{display:block;width:100%;height:100%}
-    .copy{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0}
-    .wordmark{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;font-size:108px;line-height:0.96;letter-spacing:-4px;font-weight:600;white-space:nowrap;color:#1D1917}
-    .wordmark .fluent{color:#ED5A2E;font-weight:700;margin-left:2px}
-    .tagline{margin-top:22px;font-size:20px;font-weight:750;letter-spacing:4.6px;color:#B9451D;text-transform:uppercase;white-space:nowrap}
-    .rule{margin-top:20px;width:112px;height:4px;border-radius:999px;background:linear-gradient(90deg,#F2B93E,#ED5A2E)}
-    .subtitle{margin-top:18px;font-size:29px;font-weight:600;letter-spacing:-0.6px;color:rgba(29,25,23,0.78);white-space:nowrap}
-    .footer{position:absolute;left:84px;right:84px;bottom:42px;padding-top:20px;border-top:1px solid rgba(29,25,23,0.14);display:flex;justify-content:space-between;font-size:19px;font-weight:650;color:rgba(29,25,23,0.56)}
-    .footer .russian{font-family:'Songti SC','Noto Serif SC',serif;font-weight:700}
-  </style></head><body><div class="canvas">
-    <div class="mark">${logoSvg}</div>
-    <div class="copy">
-      <div class="wordmark"><span>Born</span><span class="fluent">Fluent</span></div>
-      <div class="tagline">Graded Reader</div>
-      <div class="rule"></div>
-      <div class="subtitle">Read, listen &amp; review Chinese &amp; Russian</div>
-    </div>
-    <div class="footer"><span>Stories · Audio · SRS vocabulary · Offline</span><span class="russian">读故事 · Истории</span></div>
-  </div></body></html>`;
-}
 
 async function main() {
   const browser = await chromium.launch();
@@ -253,7 +207,7 @@ async function main() {
 
   // Web favicons (multi-size .ico with PNG entries).
   const icoEntries = [];
-  for (const size of [16, 32, 48, 64, 128, 256]) {
+  for (const size of [16, 32, 48, 64]) {
     const tmp = path.join(tmpDir, `favicon-${size}.png`);
     const buffer = await render(page, tmp, {
       width: size,
@@ -266,15 +220,6 @@ async function main() {
   }
   fs.writeFileSync(path.join(appDir, 'public/favicon.ico'), encodeIco(icoEntries));
   console.log('favicon.ico -> multi-size');
-
-  // Social share image (1200x630).
-  const ogImage = path.join(appDir, 'public/images/og-image.png');
-  await page.setViewportSize({ width: 1200, height: 630 });
-  await page.setContent(ogImageHtml(), { waitUntil: 'load' });
-  await page.evaluate(() => document.fonts?.ready);
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: ogImage, type: 'png' });
-  console.log('og-image ->', ogImage);
 
   await browser.close();
 }
