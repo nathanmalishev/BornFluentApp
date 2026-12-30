@@ -133,7 +133,12 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - uses: gradle/actions/setup-gradle@v4
+      # v6's caching component (gradle-actions-caching) is proprietary and
+      # requires accepting Gradle's Terms of Use. This project is F-Droid
+      # friendly, so keep the MIT-licensed paths only by disabling caching.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
