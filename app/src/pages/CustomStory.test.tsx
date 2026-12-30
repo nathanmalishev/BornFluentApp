@@ -471,11 +471,129 @@ describe('Custom story wizard', () => {
       hsk_level: 2,
       max_story_tokens: 120,
       category_id: 1,
-      vocab_preference: 'level',
+      vocab_preference: 'my_words',
       voice: 'zh-CN-XiaoxiaoNeural',
     });
     const selectedWords = String(log.createBodies[0].word_list_text).split(/\s+/).sort();
     expect(selectedWords).toEqual(['中国', '你'].sort());
+  });
+
+  test('prompt and word_list requests can pick a saved-word category as preferred vocabulary', async () => {
+    const log: RequestLog = { createBodies: [], validateTexts: [] };
+    const state = {
+      categories: [
+        { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
+        { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
+      ],
+      wordProgress: {
+        '1': { dictionaryEntryId: 1, status: 'known', categoryId: 1 },
+        '20': { dictionaryEntryId: 20, status: 'learning', categoryId: 1 },
+        '21': { dictionaryEntryId: 21, status: 'saved', categoryId: 2 },
+      },
+    };
+    const create = (body: any) => ({
+      __status: 201,
+      body: {
+        request: makeRequest({
+          id: 91,
+          kind: body.kind,
+          format: body.format,
+          title: body.title || null,
+          prompt: body.prompt || null,
+          hskLevel: body.hsk_level,
+          maxStoryTokens: body.max_story_tokens,
+          creditsCharged: Number(body.max_story_tokens),
+          vocabPreference: body.vocab_preference,
+          voice: body.voice,
+          wordList: ['你', '中国'],
+          categoryId: body.category_id ?? null,
+          status: 'queued',
+        }),
+      },
+    });
+
+    const prompt = await renderApp({
+      route: '/custom/new/prompt',
+      signedIn: true,
+      state,
+      api: customApi({ log, create }),
+    });
+    await waitFor(() =>
+      expect(
+        prompt.container.querySelector('#custom-voice option[value="zh-CN-YunxiNeural"]'),
+      ).toBeInTheDocument(),
+    );
+    expect(prompt.container.querySelector('#custom-word-category')).not.toBeInTheDocument();
+    fireEvent.change(prompt.container.querySelector('#custom-story-prompt')!, {
+      target: { value: 'A day at the market' },
+    });
+    fireEvent.click(prompt.container.querySelector('#custom-vocab-preference-my_words')!);
+    await waitFor(() =>
+      expect(prompt.container.querySelector('#custom-word-category')).toBeInTheDocument(),
+    );
+    const promptCategory = prompt.container.querySelector(
+      '#custom-word-category',
+    ) as HTMLSelectElement;
+    expect(within(promptCategory).getByText('Food (2)')).toBeInTheDocument();
+    fireEvent.change(promptCategory, { target: { value: '1' } });
+    await waitFor(() =>
+      expect(
+        prompt.container.querySelector('#custom-known-words-info'),
+      ).toHaveTextContent('Using 2 word(s) from Food as preferred vocabulary.'),
+    );
+    fireEvent.click(prompt.container.querySelector('#custom-story-submit')!);
+    await waitFor(() =>
+      expect(prompt.container.querySelector('#custom-stories-step')).toBeInTheDocument(),
+    );
+    expect(log.createBodies).toHaveLength(1);
+    expect(log.createBodies[0]).toMatchObject({
+      kind: 'prompt',
+      prompt: 'A day at the market',
+      vocab_preference: 'my_words',
+      category_id: 1,
+    });
+    expect(
+      String(log.createBodies[0].word_list_text).split(/[\s,]+/).filter(Boolean).sort(),
+    ).toEqual(['中国', '你'].sort());
+
+    log.createBodies.length = 0;
+    const wordList = await renderApp({
+      route: '/custom/new/word_list',
+      signedIn: true,
+      state,
+      api: customApi({ log, create }),
+    });
+    await waitFor(() =>
+      expect(
+        wordList.container.querySelector('#custom-voice option[value="zh-CN-YunxiNeural"]'),
+      ).toBeInTheDocument(),
+    );
+    fireEvent.change(wordList.container.querySelector('#custom-word-list')!, {
+      target: { value: '学校' },
+    });
+    fireEvent.click(wordList.container.querySelector('#custom-vocab-preference-my_words')!);
+    await waitFor(() =>
+      expect(wordList.container.querySelector('#custom-word-category')).toBeInTheDocument(),
+    );
+    fireEvent.change(wordList.container.querySelector('#custom-word-category')!, {
+      target: { value: '1' },
+    });
+    fireEvent.click(wordList.container.querySelector('#custom-story-submit')!);
+    await waitFor(() =>
+      expect(wordList.container.querySelector('#custom-stories-step')).toBeInTheDocument(),
+    );
+    expect(log.createBodies).toHaveLength(1);
+    expect(log.createBodies[0]).toMatchObject({
+      kind: 'word_list',
+      vocab_preference: 'my_words',
+      category_id: 1,
+    });
+    const payloadWords = String(log.createBodies[0].word_list_text)
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    expect(payloadWords).toContain('学校');
+    expect(payloadWords).toContain('你');
+    expect(payloadWords).toContain('中国');
   });
 
   test(

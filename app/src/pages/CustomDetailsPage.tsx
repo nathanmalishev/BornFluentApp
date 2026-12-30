@@ -176,7 +176,13 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     ];
     for (const [key, value] of entries) {
       if ((key === 'title' || key === 'prompt' || key === 'word_list') && value === '') continue;
-      if (key === 'category' && kind !== 'known_words') continue;
+      if (
+        key === 'category' &&
+        kind !== 'known_words' &&
+        vocabPreference !== 'my_words'
+      ) {
+        continue;
+      }
       if ((key === 'hsk_level' || key === 'vocab_preference') && kind === 'known_words') continue;
       // Only keep non-default category/form values out of the URL when they add noise.
       if (key === 'category' && value === 'all') continue;
@@ -339,6 +345,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   );
   const cost = selectedLengthTokens * options.creditCostPerToken;
   const insufficientCredits = credits < cost;
+  const usesMyWordList = kind === 'known_words' || vocabPreference === 'my_words';
   const noKnownWords = kind === 'known_words' && knownWordsCount === 0;
   const disableSubmit = submitting || insufficientCredits || noKnownWords;
 
@@ -370,7 +377,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       value: 'my_words',
       label: 'Prefer my word list',
       description:
-        'Weave in words from your saved vocabulary (known, learning, and needs practice) when they fit.',
+        'Pick a category from your saved vocabulary below and weave those words in when they fit.',
     },
   ];
 
@@ -409,22 +416,32 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
         ? null
         : Number(effectiveCategory);
     const finalHskLevel = kind === 'known_words' ? autoKnownLevel : hskLevel;
+    const joinWords = (words: string[]) =>
+      words.join(language === 'ru' ? ', ' : ' ');
+    const selectedWordsText = joinWords(selectedKnownWords);
+    let wordListPayload = '';
+    if (kind === 'known_words') {
+      wordListPayload = selectedWordsText;
+    } else if (kind === 'word_list') {
+      const manual = wordListText.trim();
+      wordListPayload =
+        vocabPreference === 'my_words' && selectedWordsText
+          ? [manual, selectedWordsText].filter(Boolean).join(language === 'ru' ? ', ' : ' ')
+          : wordListText;
+    } else if (vocabPreference === 'my_words') {
+      wordListPayload = selectedWordsText;
+    }
     const payload = {
       kind,
       format,
       title,
       prompt: kind === 'word_list' ? '' : prompt,
-      word_list_text:
-        kind === 'word_list'
-          ? wordListText
-          : kind === 'known_words'
-            ? selectedKnownWords.join(language === 'ru' ? ', ' : ' ')
-            : '',
+      word_list_text: wordListPayload,
       hsk_level: finalHskLevel,
-      vocab_preference: kind === 'known_words' ? 'level' : vocabPreference,
+      vocab_preference: kind === 'known_words' ? 'my_words' : vocabPreference,
       voice,
       max_story_tokens: selectedLengthTokens,
-      ...(kind === 'known_words' ? { category_id: selectedCategoryId } : {}),
+      ...(usesMyWordList ? { category_id: selectedCategoryId } : {}),
     };
 
     try {
@@ -656,8 +673,11 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                   </>
                 )}
 
-                {kind === 'known_words' && (
-                  <div className="space-y-3 rounded-2xl border border-base-300/70 bg-base-100/40 p-3.5">
+                {usesMyWordList && (
+                  <div
+                    id="custom-word-list-picker"
+                    className="space-y-3 rounded-2xl border border-base-300/70 bg-base-100/40 p-3.5"
+                  >
                     <div className="fieldset mb-0">
                       <label htmlFor="custom-word-category">
                         <span className="label mb-1">Word list category</span>
@@ -687,10 +707,12 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                       />
                       <span>
                         {knownWordsCount > 0
-                          ? `Using ${knownWordsCount} word(s) from ${selectedCategoryLabel}. Auto level: ${levelLabel(
-                              language,
-                              autoKnownLevel,
-                            )} (average of the selected words). The story will draw only from these words.`
+                          ? kind === 'known_words'
+                            ? `Using ${knownWordsCount} word(s) from ${selectedCategoryLabel}. Auto level: ${levelLabel(
+                                language,
+                                autoKnownLevel,
+                              )} (average of the selected words). The story will draw only from these words.`
+                            : `Using ${knownWordsCount} word(s) from ${selectedCategoryLabel} as preferred vocabulary. These words will be passed to the story generator and given preference when they fit.`
                           : `No saved words in ${selectedCategoryLabel}. Pick another category or save words from the reader or vocabulary list first.`}
                       </span>
                     </div>
