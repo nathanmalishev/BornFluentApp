@@ -442,7 +442,7 @@ async function renderIcon(page, svg, size) {
   await page.setContent(
     `<!doctype html><html><head><meta charset="utf-8"><style>
       *{margin:0;padding:0;box-sizing:border-box}
-      html,body{width:${size}px;height:${size}px;background:#E85A2A;overflow:hidden}
+      html,body{width:${size}px;height:${size}px;background:#F8EAD4;overflow:hidden}
       svg{display:block;width:${size}px;height:${size}px}
     </style></head><body>${svg}</body></html>`,
     { waitUntil: 'load' },
@@ -457,32 +457,31 @@ function featureGraphicHtml(logoMarkSvg, interFontBase64) {
     @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${interFontBase64}) format('woff2');}
     *{margin:0;padding:0;box-sizing:border-box}
     html,body{width:1024px;height:500px;overflow:hidden}
-    .canvas{position:relative;width:1024px;height:500px;display:flex;align-items:center;gap:44px;padding:0 72px;color:#FFF7E8;font-family:'Inter',sans-serif;
+    .canvas{position:relative;width:1024px;height:500px;display:flex;align-items:center;gap:44px;padding:0 64px;color:#1D1917;font-family:'Inter',sans-serif;
       background:
-        radial-gradient(720px 520px at 88% 8%, rgba(245,128,78,0.38) 0%, rgba(245,128,78,0) 62%),
-        radial-gradient(560px 420px at 12% 100%, rgba(201,59,24,0.35) 0%, rgba(201,59,24,0) 68%),
-        linear-gradient(135deg, #1B1411 0%, #24130D 52%, #34170D 100%);
+        radial-gradient(620px 460px at 92% 4%, rgba(237,90,46,0.17) 0%, rgba(237,90,46,0) 64%),
+        radial-gradient(520px 420px at 4% 100%, rgba(246,196,83,0.24) 0%, rgba(246,196,83,0) 68%),
+        linear-gradient(135deg, #FFFBF3 0%, #FAEDD8 58%, #F3E1C6 100%);
     }
-    .canvas::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0.18;
-      background:radial-gradient(circle at 50% 50%, rgba(255,255,255,0.05) 0 1px, transparent 1px);
+    .canvas::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0.5;
+      background:radial-gradient(circle at 50% 50%, rgba(29,25,23,0.08) 0 1px, transparent 1px);
       background-size:26px 26px;
     }
-    .mark{position:relative;flex:0 0 252px;width:252px;height:252px;filter:drop-shadow(0 26px 44px rgba(0,0,0,0.5));}
+    .mark{position:relative;flex:0 0 236px;width:236px;height:236px;filter:drop-shadow(0 24px 38px rgba(96,48,18,0.28));}
     .mark svg{display:block;width:100%;height:100%}
     .copy{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0}
-    .wordmark{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;font-size:118px;line-height:0.94;letter-spacing:-4.2px;font-weight:600;white-space:nowrap}
-    .wordmark .born{color:#FFF7E8}
-    .wordmark .fluent{color:#F5804E;font-weight:700;margin-left:2px}
-    .tagline{margin-top:24px;font-size:22px;font-weight:700;letter-spacing:5.2px;color:#F6C453;text-transform:uppercase;white-space:nowrap}
-    .rule{margin-top:22px;width:118px;height:4px;border-radius:999px;background:linear-gradient(90deg,#F6C453,#E85A2A)}
-    .subtitle{margin-top:20px;font-size:31px;font-weight:600;letter-spacing:-0.6px;color:rgba(255,247,232,0.88);white-space:nowrap}
+    .wordmark{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;font-size:108px;line-height:0.96;letter-spacing:-4px;font-weight:600;white-space:nowrap;color:#1D1917}
+    .wordmark .fluent{color:#ED5A2E;font-weight:700;margin-left:2px}
+    .tagline{margin-top:22px;font-size:20px;font-weight:750;letter-spacing:4.6px;color:#B9451D;text-transform:uppercase;white-space:nowrap}
+    .rule{margin-top:20px;width:108px;height:4px;border-radius:999px;background:linear-gradient(90deg,#F2B93E,#ED5A2E)}
+    .subtitle{margin-top:18px;font-size:26px;font-weight:600;letter-spacing:-0.6px;color:rgba(29,25,23,0.78);white-space:nowrap}
   </style></head><body><div class="canvas">
     <div class="mark">${logoMarkSvg}</div>
     <div class="copy">
-      <div class="wordmark"><span class="born">Born</span><span class="fluent">Fluent</span></div>
-      <div class="tagline">Mandarin Graded Reader</div>
+      <div class="wordmark"><span>Born</span><span class="fluent">Fluent</span></div>
+      <div class="tagline">Graded Reader</div>
       <div class="rule"></div>
-      <div class="subtitle">Read, listen &amp; review Mandarin</div>
+      <div class="subtitle">Read, listen &amp; review Chinese &amp; Russian</div>
     </div>
   </div></body></html>`;
 }
@@ -515,6 +514,13 @@ async function generateBrandAssets() {
     await fsp.mkdir(playDir, { recursive: true });
     await fsp.writeFile(playIconFile, playIcon);
     validateOpaqueAsset(playIconFile, playIcon, 512, 512, 8000);
+
+    // Keep the Fastlane icon in sync with the Play listing icon.
+    await fsp.mkdir(path.join(repoRoot, 'fastlane/metadata/android/en-US/images'), { recursive: true });
+    await fsp.copyFile(
+      playIconFile,
+      path.join(repoRoot, 'fastlane/metadata/android/en-US/images/icon.png'),
+    );
 
     // Google Play feature graphic: 1024x500, opaque RGB.
     await page.setViewportSize({ width: 1024, height: 500 });
@@ -673,6 +679,13 @@ async function captureViewport(browserInstance, config, screens, outDir, todayId
   });
 
   try {
+    // Fresh browser context -> first-run language chooser; pick Chinese (default listing).
+    await page.goto(`${WEB_BASE}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForBootSplash(page);
+    if ((await page.locator('#welcome-page').count()) > 0) {
+      await page.click('#welcome-language-zh');
+      await page.waitForTimeout(600);
+    }
     await page.goto(`${WEB_BASE}/users/log-in`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await waitForBootSplash(page);
     await logInViaUi(page);
@@ -734,6 +747,19 @@ async function generateScreenshots(browserInstance, todayId) {
     path.join(playDir, 'screenshots/tablet'),
     todayId,
   );
+
+  // Keep the Fastlane phone screenshots in sync with the Play listing set.
+  const fastlaneShots = path.join(
+    repoRoot,
+    'fastlane/metadata/android/en-US/images/phoneScreenshots',
+  );
+  await fsp.mkdir(fastlaneShots, { recursive: true });
+  for (const screen of SCREENS) {
+    await fsp.copyFile(
+      path.join(playDir, 'screenshots', `${screen.name}.png`),
+      path.join(fastlaneShots, `${screen.name}.png`),
+    );
+  }
 }
 
 async function main() {

@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 /**
- * Generates BornFluent app icons + splash images for iOS and Android from the
- * brand mark SVG (public/images/logo-mark.svg) using Playwright/Chromium.
+ * Generates all BornFluent brand raster assets from the canonical
+ * "Paper & Ink" mark (public/images/logo-mark.svg) using Playwright/Chromium:
+ *
+ *   iOS AppIcon + splash images
+ *   Android legacy / round / adaptive launcher icons + splash screens
+ *   Web apple-touch-icon, favicon.svg, favicon.ico, images/og-image.png
  */
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
@@ -13,20 +17,29 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, '..');
 const logoPath = path.join(appDir, 'public/images/logo-mark.svg');
 const logoSvg = fs.readFileSync(logoPath, 'utf8');
+const interFontBase64 = fs
+  .readFileSync(
+    path.join(
+      appDir,
+      'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
+    ),
+  )
+  .toString('base64');
+
 // Full-bleed variant of the mark: the rounded tile fills the whole canvas so
-// iOS/Android can apply their own masks without exposing dark padding.
+// iOS/Android can apply their own masks without exposing transparent padding.
 function fullBleedSvg(scale = 1) {
   let svg = logoSvg.replace(
     /<rect x="8" y="8" width="496" height="496" rx="116"/g,
     '<rect x="0" y="0" width="512" height="512"',
   );
   if (scale !== 1) {
-    const idx = svg.indexOf('<!-- back bubble');
-    svg =
-      svg.slice(0, idx) +
-      `<g transform="translate(256 256) scale(${scale}) translate(-256 -256)">` +
-      svg.slice(idx, svg.lastIndexOf('</svg>')) +
-      '</g></svg>';
+    const marker = '<g id="bf-art">';
+    if (!svg.includes(marker)) throw new Error('logo-mark.svg is missing <g id="bf-art">');
+    svg = svg.replace(
+      marker,
+      `<g id="bf-art" transform="translate(256 256) scale(${scale}) translate(-256 -256)">`,
+    );
   }
   return svg;
 }
@@ -36,6 +49,7 @@ const tmpDir = path.join(appDir, 'build/icons');
 fs.mkdirSync(tmpDir, { recursive: true });
 
 const BG = '#fff8fb';
+const PAPER = '#F8EAD4';
 
 function html({ width, height, logoSize, bg, transparent = false, svg = logoSvg, radius = 0 }) {
   return `<!doctype html><html><head><style>
@@ -49,7 +63,9 @@ svg{width:${logoSize}px;height:${logoSize}px;display:block}
 async function render(page, file, { width, height, logoSize, bg = BG, transparent = false, svg, radius }) {
   await page.setViewportSize({ width, height });
   await page.setContent(html({ width, height, logoSize, bg, transparent, svg, radius }));
-  await page.screenshot({ path: file, omitBackground: true });
+  await page.evaluate(() => document.fonts?.ready);
+  const buffer = await page.screenshot({ path: file, omitBackground: true });
+  return buffer;
 }
 
 function sipsResize(src, dst, width, height) {
@@ -63,17 +79,82 @@ function sipsDims(file) {
   return { w, h };
 }
 
+/** Packs PNG images into a Windows .ico (PNG-compressed entries). */
+function encodeIco(entries) {
+  const count = entries.length;
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(count, 4);
+  const dir = Buffer.alloc(16 * count);
+  let offset = 6 + 16 * count;
+  entries.forEach(({ size, buffer }, i) => {
+    const o = i * 16;
+    dir.writeUInt8(size >= 256 ? 0 : size, o);
+    dir.writeUInt8(size >= 256 ? 0 : size, o + 1);
+    dir.writeUInt8(0, o + 2);
+    dir.writeUInt8(0, o + 3);
+    dir.writeUInt16LE(1, o + 4);
+    dir.writeUInt16LE(32, o + 6);
+    dir.writeUInt32LE(buffer.length, o + 8);
+    dir.writeUInt32LE(offset, o + 12);
+    offset += buffer.length;
+  });
+  return Buffer.concat([header, dir, ...entries.map((e) => e.buffer)]);
+}
+
+function ogImageHtml() {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:block;src:url(data:font/woff2;base64,${interFontBase64}) format('woff2');}
+    *{margin:0;padding:0;box-sizing:border-box}
+    html,body{width:1200px;height:630px;overflow:hidden}
+    .canvas{position:relative;width:1200px;height:630px;display:flex;align-items:center;gap:52px;padding:0 84px 56px;
+      color:#1D1917;font-family:'Inter',sans-serif;
+      background:
+        radial-gradient(620px 460px at 92% 4%, rgba(237,90,46,0.16) 0%, rgba(237,90,46,0) 64%),
+        radial-gradient(520px 420px at 4% 100%, rgba(246,196,83,0.22) 0%, rgba(246,196,83,0) 68%),
+        linear-gradient(135deg, #FFFBF3 0%, #FAEDD8 58%, #F3E1C6 100%);
+    }
+    .canvas::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:0.5;
+      background:radial-gradient(circle at 50% 50%, rgba(29,25,23,0.08) 0 1px, transparent 1px);
+      background-size:28px 28px;
+    }
+    .mark{position:relative;flex:0 0 236px;width:236px;height:236px;filter:drop-shadow(0 24px 36px rgba(96,48,18,0.28));}
+    .mark svg{display:block;width:100%;height:100%}
+    .copy{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0}
+    .wordmark{font-family:'Iowan Old Style','Palatino Linotype',Palatino,Georgia,'Times New Roman',serif;font-size:108px;line-height:0.96;letter-spacing:-4px;font-weight:600;white-space:nowrap;color:#1D1917}
+    .wordmark .fluent{color:#ED5A2E;font-weight:700;margin-left:2px}
+    .tagline{margin-top:22px;font-size:20px;font-weight:750;letter-spacing:4.6px;color:#B9451D;text-transform:uppercase;white-space:nowrap}
+    .rule{margin-top:20px;width:112px;height:4px;border-radius:999px;background:linear-gradient(90deg,#F2B93E,#ED5A2E)}
+    .subtitle{margin-top:18px;font-size:29px;font-weight:600;letter-spacing:-0.6px;color:rgba(29,25,23,0.78);white-space:nowrap}
+    .footer{position:absolute;left:84px;right:84px;bottom:42px;padding-top:20px;border-top:1px solid rgba(29,25,23,0.14);display:flex;justify-content:space-between;font-size:19px;font-weight:650;color:rgba(29,25,23,0.56)}
+    .footer .russian{font-family:'Songti SC','Noto Serif SC',serif;font-weight:700}
+  </style></head><body><div class="canvas">
+    <div class="mark">${logoSvg}</div>
+    <div class="copy">
+      <div class="wordmark"><span>Born</span><span class="fluent">Fluent</span></div>
+      <div class="tagline">Graded Reader</div>
+      <div class="rule"></div>
+      <div class="subtitle">Read, listen &amp; review Chinese &amp; Russian</div>
+    </div>
+    <div class="footer"><span>Stories · Audio · SRS vocabulary · Offline</span><span class="russian">读故事 · Истории</span></div>
+  </div></body></html>`;
+}
+
 async function main() {
   const browser = await chromium.launch();
   const page = await browser.newPage({ deviceScaleFactor: 1 });
 
-  // Master app icon (1024x1024): full-bleed orange tile (OS applies the mask).
+  // Keep the tab icon SVG in sync with the canonical mark.
+  fs.copyFileSync(logoPath, path.join(appDir, 'public/favicon.svg'));
+
+  // Master app icon (1024x1024): full-bleed paper tile (OS applies the mask).
   const iconMaster = path.join(tmpDir, 'icon-1024.png');
   await render(page, iconMaster, {
     width: 1024,
     height: 1024,
     logoSize: 1024,
-    bg: '#E85A2A',
+    bg: PAPER,
     svg: logoFullBleed,
   });
 
@@ -83,7 +164,7 @@ async function main() {
     width: 180,
     height: 180,
     logoSize: 180,
-    bg: '#E85A2A',
+    bg: PAPER,
     svg: logoFullBleed,
   });
   console.log('apple-touch-icon ->', appleTouchIcon);
@@ -94,7 +175,7 @@ async function main() {
     width: 1024,
     height: 1024,
     logoSize: 1024,
-    bg: '#E85A2A',
+    bg: PAPER,
     svg: logoFullBleed,
     radius: '50%',
   });
@@ -104,7 +185,7 @@ async function main() {
   fs.copyFileSync(iconMaster, iosIcon);
   console.log('ios icon ->', iosIcon);
 
-  // iOS splash images (uniform dark + centered logo).
+  // iOS splash images (soft-white + centered mark).
   const iosSplashDir = path.join(appDir, 'ios/App/App/Assets.xcassets/Splash.imageset');
   for (const f of fs.readdirSync(iosSplashDir)) {
     if (!f.endsWith('.png')) continue;
@@ -125,14 +206,14 @@ async function main() {
     ['xxhdpi', 144, 324],
     ['xxxhdpi', 192, 432],
   ];
-  // Adaptive foreground: full-bleed orange tile with the bubbles kept inside
-  // the 66% safe zone, so any launcher mask (circle/squircle) crops only orange.
+  // Adaptive foreground: full-bleed paper tile with the mark kept inside the
+  // 66% safe zone, so any launcher mask crops only paper.
   const fgMaster = path.join(tmpDir, 'android-foreground-432.png');
   await render(page, fgMaster, {
     width: 432,
     height: 432,
     logoSize: 432,
-    bg: '#E85A2A',
+    bg: PAPER,
     svg: logoAdaptive,
   });
   for (const [density, legacy, fg] of densities) {
@@ -147,12 +228,12 @@ async function main() {
     path.join(resDir, 'values/ic_launcher_background.xml'),
     `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#E85A2A</color>
+    <color name="ic_launcher_background">${PAPER}</color>
 </resources>
 `,
   );
 
-  // Android splash screens (portrait/landscape densities): dark + centered logo.
+  // Android splash screens (portrait/landscape densities): soft-white + centered mark.
   const splashDirs = fs
     .readdirSync(resDir)
     .filter((d) => d.startsWith('drawable-port-') || d.startsWith('drawable-land-'));
@@ -169,6 +250,31 @@ async function main() {
     sipsResize(tmp, file, w, h);
   }
   console.log('android splash done');
+
+  // Web favicons (multi-size .ico with PNG entries).
+  const icoEntries = [];
+  for (const size of [16, 32, 48, 64, 128, 256]) {
+    const tmp = path.join(tmpDir, `favicon-${size}.png`);
+    const buffer = await render(page, tmp, {
+      width: size,
+      height: size,
+      logoSize: size,
+      transparent: true,
+      svg: logoSvg,
+    });
+    icoEntries.push({ size, buffer });
+  }
+  fs.writeFileSync(path.join(appDir, 'public/favicon.ico'), encodeIco(icoEntries));
+  console.log('favicon.ico -> multi-size');
+
+  // Social share image (1200x630).
+  const ogImage = path.join(appDir, 'public/images/og-image.png');
+  await page.setViewportSize({ width: 1200, height: 630 });
+  await page.setContent(ogImageHtml(), { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts?.ready);
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: ogImage, type: 'png' });
+  console.log('og-image ->', ogImage);
 
   await browser.close();
 }
