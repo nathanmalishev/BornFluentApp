@@ -23,7 +23,7 @@ function cloneStory(story: Story, mutate: (copy: Story) => void): Story {
 
 describe('CarModePage', () => {
   it('renders the select step with fixture stories, search, categories, and selection', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
 
     expect(byId('car-mode-title')).toHaveTextContent('Select stories');
     expect(byId('car-category-hsk-1')).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe('CarModePage', () => {
       created_at: '2026-01-01T00:00:00Z',
     };
     await renderApp({
-      route: '/car-mode',
+      route: '/car-mode/stories',
       signedIn: false,
       api: (req) => {
         if (req.path === '/api/v1/community/stories' && req.method === 'GET') {
@@ -127,7 +127,7 @@ describe('CarModePage', () => {
   });
 
   it('navigates to options, toggles English/Shadow/Repeat options, and starts playback', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
 
     fireEvent.click(byId('car-story-option-1'));
     fireEvent.click(byId('car-continue-button'));
@@ -241,7 +241,7 @@ describe('CarModePage', () => {
   });
 
   it('renders the play step and drives sentence/story controls', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
 
     fireEvent.click(byId('car-story-option-1'));
     fireEvent.click(byId('car-continue-button'));
@@ -318,7 +318,7 @@ describe('CarModePage', () => {
   });
 
   it('navigates between selected stories with prev/next story controls', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
 
     fireEvent.click(byId('car-story-option-1'));
     fireEvent.click(byId('car-story-option-2'));
@@ -359,7 +359,7 @@ describe('CarModePage', () => {
   it('restores options and playback position from URL params', async () => {
     await renderApp({
       route:
-        '/car-mode?step=options&stories=1&shadow=1&english_pause=7.5&english_custom=1&pause=5&shadow_mode=1&repeat_sentence=1&repeat_pause=6.5&repeat_story=1&repeat_count=3&speed=0.75',
+        '/car-mode/stories?step=options&stories=1&shadow=1&english_pause=7.5&english_custom=1&pause=5&shadow_mode=1&repeat_sentence=1&repeat_pause=6.5&repeat_story=1&repeat_count=3&speed=0.75',
       signedIn: false,
     });
 
@@ -388,7 +388,7 @@ describe('CarModePage', () => {
   it('restores playback screen story/chapter/sentence/playing from URL', async () => {
     await renderApp({
       route:
-        '/car-mode?step=play&stories=1&story=0&story_id=1&story_play=1&chapter=1&sentence=0&t=1234&playing=0',
+        '/car-mode/stories?step=play&stories=1&story=0&story_id=1&story_play=1&chapter=1&sentence=0&t=1234&playing=0',
       signedIn: false,
     });
 
@@ -438,7 +438,7 @@ describe('CarModePage', () => {
     });
 
     try {
-      await renderApp({ route: '/car-mode', signedIn: false });
+      await renderApp({ route: '/car-mode/stories', signedIn: false });
       fireEvent.click(byId('car-story-option-1'));
       fireEvent.click(byId('car-story-option-2'));
       fireEvent.click(byId('car-continue-button'));
@@ -506,7 +506,7 @@ describe('CarModePage', () => {
   });
 
   it('hides stories without playable audio and goes straight from options into playback', async () => {
-    await renderApp({ route: '/ru/car-mode', signedIn: false, language: 'ru' });
+    await renderApp({ route: '/ru/car-mode/stories', signedIn: false, language: 'ru' });
 
     await waitFor(() => expect(byId('car-story-option-2')).toBeInTheDocument());
     // Story 1 is a text-only Russian fixture with no audio keys; it used to
@@ -526,7 +526,7 @@ describe('CarModePage', () => {
 
   it('ignores a finished URL state and starts at the car mode selection step', async () => {
     await renderApp({
-      route: '/car-mode?step=play&stories=1&finished=1',
+      route: '/car-mode/stories?step=play&stories=1&finished=1',
       signedIn: false,
     });
 

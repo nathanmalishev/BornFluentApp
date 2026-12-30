@@ -44,7 +44,7 @@ function makeEightStoryCatalog(): Catalog {
 describe('CarModePage pagination', () => {
   it('paginates stories six per page and searches across pages', async () => {
     await renderApp({
-      route: '/car-mode',
+      route: '/car-mode/stories',
       signedIn: false,
       catalog: makeEightStoryCatalog(),
     });

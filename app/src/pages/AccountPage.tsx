@@ -516,7 +516,7 @@ export function AccountPage() {
               </Link>
               ,{' '}
               <Link to={languagePath(language, '/license')} className="font-medium text-primary underline underline-offset-2">
-                Source Code License
+                Source-Available License
               </Link>
               , and{' '}
               <Link to={languagePath(language, '/data-deletion')} className="font-medium text-primary underline underline-offset-2">
@@ -525,6 +525,14 @@ export function AccountPage() {
               .
             </p>
           </div>
+          <Link
+            id="account-feedback-link"
+            to={languagePath(language, '/feedback')}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm font-semibold text-primary transition-colors duration-150 hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <Icon name="hero-chat-bubble-left-right" className="size-5" />
+            Send feedback
+          </Link>
         </section>
 
         <section id="account-delete-section" className="space-y-2.5">

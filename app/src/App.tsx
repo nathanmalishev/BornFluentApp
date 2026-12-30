@@ -31,7 +31,11 @@ import { AppShell } from './components/AppShell';
 // Suspense fallback; their data refreshes run in the background.
 const routeLoaders = {
   reader: () => import('./pages/ReaderPage').then((m) => ({ default: m.ReaderPage })),
+  carModeHome: () =>
+    import('./pages/CarModeHomePage').then((m) => ({ default: m.CarModeHomePage })),
   carMode: () => import('./pages/CarModePage').then((m) => ({ default: m.CarModePage })),
+  vocabCarMode: () =>
+    import('./pages/VocabCarPage').then((m) => ({ default: m.VocabCarPage })),
   categories: () => import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
   flashcards: () => import('./pages/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage })),
   toneGuess: () => import('./pages/ToneGuessPage').then((m) => ({ default: m.ToneGuessPage })),
@@ -54,6 +58,7 @@ const routeLoaders = {
   legal: () => import('./pages/LegalPage').then((m) => ({ default: m.LegalPage })),
   rules: () => import('./pages/RulesPage').then((m) => ({ default: m.RulesPage })),
   feedback: () => import('./pages/FeedbackPage').then((m) => ({ default: m.FeedbackPage })),
+  more: () => import('./pages/MorePage').then((m) => ({ default: m.MorePage })),
 } as const;
 
 type RouteLoaderKey = keyof typeof routeLoaders;
@@ -63,7 +68,9 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   const pathname = stripLanguagePrefix(raw);
   if (pathname === '/') return null;
   if (pathname.startsWith('/stories/')) return 'reader';
-  if (pathname === '/car-mode') return 'carMode';
+  if (pathname === '/car-mode') return 'carModeHome';
+  if (pathname === '/car-mode/stories') return 'carMode';
+  if (pathname === '/car-mode/vocab' || pathname === '/vocab/car-mode') return 'vocabCarMode';
   if (pathname === '/vocab/categories') return 'categories';
   if (pathname === '/vocab/review') return 'flashcards';
   if (pathname === '/vocab/tone-guess') return 'toneGuess';
@@ -78,6 +85,7 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/custom/stories') return 'customStories';
   if (pathname === '/rules') return 'rules';
   if (pathname === '/feedback') return 'feedback';
+  if (pathname === '/more') return 'more';
   if (['/privacy', '/terms', '/support', '/data-deletion', '/attribution', '/license'].includes(pathname)) return 'legal';
   return null;
 }
@@ -97,7 +105,9 @@ export function preloadRoute(path: string): void {
 }
 
 const ReaderPage = lazy(routeLoaders.reader);
+const CarModeHomePage = lazy(routeLoaders.carModeHome);
 const CarModePage = lazy(routeLoaders.carMode);
+const VocabCarPage = lazy(routeLoaders.vocabCarMode);
 const CategoriesPage = lazy(routeLoaders.categories);
 const FlashcardsPage = lazy(routeLoaders.flashcards);
 const ToneGuessPage = lazy(routeLoaders.toneGuess);
@@ -113,6 +123,7 @@ const CustomStoriesPage = lazy(routeLoaders.customStories);
 const LegalPage = lazy(routeLoaders.legal);
 const RulesPage = lazy(routeLoaders.rules);
 const FeedbackPage = lazy(routeLoaders.feedback);
+const MorePage = lazy(routeLoaders.more);
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -459,10 +470,13 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     },
     { path: p('/welcome'), element: <WelcomePage /> },
     { path: p('/stories/:id'), element: <ReaderPage /> },
-    { path: p('/car-mode'), element: guarded(<CarModePage />) },
+    { path: p('/car-mode'), element: guarded(<CarModeHomePage />) },
+    { path: p('/car-mode/stories'), element: guarded(<CarModePage />) },
+    { path: p('/car-mode/vocab'), element: authGuarded(<VocabCarPage />) },
     { path: p('/community'), element: guarded(<CommunityPage />) },
     { path: p('/rules'), element: guarded(<RulesPage />) },
     { path: p('/feedback'), element: guarded(<FeedbackPage />) },
+    { path: p('/more'), element: guarded(<MorePage />) },
     { path: p('/privacy'), element: <LegalPage kind="privacy" /> },
     { path: p('/terms'), element: <LegalPage kind="terms" /> },
     { path: p('/support'), element: <LegalPage kind="support" /> },
@@ -472,6 +486,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     { path: p('/users/log-in'), element: <LoginPage /> },
     { path: p('/users/register'), element: <RegisterPage /> },
     { path: p('/vocab'), element: authGuarded(<VocabPage />) },
+    { path: p('/vocab/car-mode'), element: authGuarded(<VocabCarPage />) },
     { path: p('/vocab/categories'), element: authGuarded(<CategoriesPage />) },
     { path: p('/vocab/review'), element: authGuarded(<FlashcardsPage />) },
     {

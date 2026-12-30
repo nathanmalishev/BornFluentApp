@@ -165,6 +165,9 @@ test('car mode: select stories, options, play controls, exit', async ({ page, re
   await login(page);
   await page.goto('/car-mode');
   await waitForBoot(page);
+  await expect(page.locator('#car-mode-home')).toBeVisible();
+  await page.click('#car-mode-stories-link');
+  await waitForBoot(page);
   await expect(page.locator('#car-mode-select')).toBeVisible();
   await expect(page.getByText('Select stories')).toBeVisible();
 
@@ -288,12 +291,9 @@ test('cloze game: setup, answer feedback, progress, and return to setup', async 
   await resetApi(request);
   await login(page);
 
-  await page.goto('/vocab');
+  await page.goto('/more');
   await waitForBoot(page);
-  await expect(page.locator('#cloze-link')).toHaveAttribute('href', '/vocab/cloze');
-  await page.goto('/');
-  await waitForBoot(page);
-  await expect(page.locator('#library-cloze-link')).toHaveAttribute('href', '/vocab/cloze');
+  await expect(page.locator('#more-cloze-link')).toHaveAttribute('href', '/vocab/cloze');
 
   await page.goto('/vocab/cloze');
   await waitForBoot(page);

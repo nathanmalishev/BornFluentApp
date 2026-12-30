@@ -902,9 +902,9 @@ export function CarModePage() {
           <div className="flex min-w-0 items-center gap-2">
             <Link
               id="car-mode-home-link"
-              to={languagePath(language, '/')}
+              to={languagePath(language, '/car-mode')}
               className="flex size-10 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/60 text-base-content/70 transition-colors hover:bg-base-300 hover:text-base-content"
-              aria-label="Back to library"
+              aria-label="Back to car mode"
             >
               <Icon name="hero-arrow-left" className="size-5" />
             </Link>

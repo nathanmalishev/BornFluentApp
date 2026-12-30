@@ -1,17 +1,21 @@
 # Licenses and asset provenance
 
-BornFluent is distributed under the **BornFluent Source Code License** (see
-[`LICENSE`](LICENSE)): you may copy, modify, and distribute the source code as
-long as you do not charge for it. This file documents the license/provenance
-of every category of material in the repository so that source distributions
-can be audited.
+BornFluent is distributed under the **BornFluent Source-Available License,
+Version 1.1** (see [`LICENSE`](LICENSE)): you may view, run, and modify the
+source code for personal, non-commercial use, including self-hosting a private
+instance. Commercial use, redistribution, paid or hosted third-party services,
+clones, and app-store distribution require written permission from the Owner.
+The BornFluent name, logo, and app icons are trademarks (see
+[`TRADEMARK.md`](TRADEMARK.md)). This file documents the license/provenance of
+every category of material in the repository.
 
 ## App source code and original scripts
 
 - `app/` (React/Vite/Capacitor source, Android/iOS native code, tests, build
   scripts), `api-mock/`, `scripts/`, `docs/`, `fastlane/`, and the `fdroid/`
   metadata are original work by the BornFluent contributors and are licensed
-  under the **BornFluent Source Code License** (see `LICENSE`).
+  under the **BornFluent Source-Available License, Version 1.1** (see
+  `LICENSE`).
 - JavaScript/npm dependencies are not vendored in git; they are installed from
   `app/package-lock.json` at build time and carry their own licenses (all
   permissive: Apache-2.0, MIT, ISC, BSD, and SIL OFL-1.1 for fonts). No
@@ -53,7 +57,7 @@ seed data under `content/` derive from the following sources:
 
 The in-app `/attribution` page (`app/src/pages/LegalPage.tsx`) repeats these
 notices and license links, and the in-app `/license` page displays the
-BornFluent Source Code License terms.
+BornFluent Source-Available License terms.
 
 ## Russian learning content
 
@@ -61,7 +65,7 @@ The bundled Russian starter dataset (`content/ru/`, `app/public/content/ru/`,
 and `app/public/covers/ru/`) is an **original, hand-curated development
 fixture** created for this repository; it is not a bulk export of a dictionary,
 morphology database, or frequency corpus. It is distributed under the project's
-BornFluent Source Code License. `content/ru/ATTRIBUTION.md` (copied to
+BornFluent Source-Available License, Version 1.1. `content/ru/ATTRIBUTION.md` (copied to
 `app/public/content/ru/ATTRIBUTION.md`) documents this and lists the
 CC BY-SA 4.0 / CC BY 4.0 / CC BY 2.5 / CC0 upstream candidates that must be
 attributed if the starter fixture is later replaced with production Russian
@@ -73,24 +77,26 @@ dictionary data. No third-party non-free Russian assets are bundled.
   catalogs in `app/public/content/` were authored or generated for BornFluent
   under the project operator's accounts (generation/verification with DeepSeek
   models). They are original project content distributed under the BornFluent
-  Source Code License (dictionary definitions remain under their upstream
-  CC BY-SA 4.0 license as noted above).
+  Source-Available License, Version 1.1 (dictionary definitions remain under
+  their upstream CC BY-SA 4.0 license as noted above).
 - Story cover images (`app/public/covers/**/*.svg`, `content/seed/covers/`,
   `content/ru/seed/covers/`) are original SVG artwork generated for BornFluent
-  and distributed under the BornFluent Source Code License.
+  and distributed under the BornFluent Source-Available License, Version 1.1.
 - Word and story audio (`content/seed/audio/`, `content/ru/seed/audio/`) was
   synthesized for BornFluent with Azure AI Speech neural voices under the
-  operator's Azure account, and is redistributed under the BornFluent Source
-  Code License. No third-party non-free recordings or music are bundled.
+  operator's Azure account, and is distributed under the BornFluent
+  Source-Available License, Version 1.1. No third-party non-free recordings or
+  music are bundled.
 
 ## Screenshots and store assets
 
 `store-assets/`, `screenshots/`, and `fastlane/metadata/android/en-US/images/`
 contain screenshots and graphics generated from the BornFluent app itself by
-the project operator. They contain no third-party copyrighted artwork and may
-be redistributed under the BornFluent Source Code License (you may copy and
-distribute them as long as you do not charge for them). App and store icons are
-original BornFluent brand assets.
+the project operator. They contain no third-party copyrighted artwork and are
+included under the BornFluent Source-Available License, Version 1.1; you may
+copy and modify them for personal, non-commercial use as part of the Software.
+App and store icons are original BornFluent brand assets and are covered by the
+trademark terms in [`TRADEMARK.md`](TRADEMARK.md).
 
 ## Android build notes (not assets)
 

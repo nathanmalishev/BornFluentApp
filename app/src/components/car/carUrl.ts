@@ -282,5 +282,5 @@ export function buildCarParams(snapshot: CarUrlSnapshot): URLSearchParams {
 
 export function carPath(params: URLSearchParams): string {
   const query = params.toString();
-  return query ? `/car-mode?${query}` : '/car-mode';
+  return query ? `/car-mode/stories?${query}` : '/car-mode/stories';
 }

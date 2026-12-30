@@ -662,10 +662,6 @@ export function LibraryPage() {
         </section>
 
         <div id="library-actions" className="flex flex-wrap gap-2">
-          <Link id="library-community-link" to={languagePath(language, '/community')} className={LIBRARY_ACTION_CLASS}>
-            <Icon name="hero-users" className="size-4 shrink-0 text-primary" />
-            Community
-          </Link>
           {signedIn && (
             <Link id="library-custom-link" to={languagePath(language, '/custom')} className={LIBRARY_ACTION_CLASS}>
               <Icon name="hero-sparkles" className="size-4 shrink-0 text-primary" />
@@ -675,10 +671,6 @@ export function LibraryPage() {
           <Link id="library-car-mode-link" to={languagePath(language, '/car-mode')} className={LIBRARY_ACTION_CLASS}>
             <Icon name="hero-truck" className="size-4 shrink-0 text-primary" />
             Car mode
-          </Link>
-          <Link id="library-rules-link" to={languagePath(language, '/rules')} className={LIBRARY_ACTION_CLASS}>
-            <Icon name="hero-academic-cap" className="size-4 shrink-0 text-primary" />
-            Rules
           </Link>
           {signedIn && config.features.toneGuesser && (
             <Link
@@ -690,26 +682,14 @@ export function LibraryPage() {
               Tone guesser
             </Link>
           )}
-          {signedIn && (
-            <Link
-              id="library-cloze-link"
-              to={languagePath(language, '/vocab/cloze')}
-              className={LIBRARY_ACTION_CLASS}
-            >
-              <Icon name="hero-document-text" className="size-4 shrink-0 text-primary" />
-              Cloze
-            </Link>
-          )}
-          {signedIn && config.features.listeningGame && (
-            <Link
-              id="library-listening-game-link"
-              to={languagePath(language, '/vocab/listen')}
-              className={LIBRARY_ACTION_CLASS}
-            >
-              <Icon name="hero-language" className="size-4 shrink-0 text-primary" />
-              Listening game
-            </Link>
-          )}
+          <Link
+            id="library-more-link"
+            to={languagePath(language, '/more')}
+            className={LIBRARY_ACTION_CLASS}
+          >
+            <Icon name="hero-squares-2x2" className="size-4 shrink-0 text-primary" />
+            More
+          </Link>
         </div>
 
         {newShelf.cards.length > 0 && (

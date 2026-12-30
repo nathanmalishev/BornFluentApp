@@ -90,10 +90,14 @@ describe('LibraryPage', () => {
     expect(byId('story-meta-3')?.textContent).toBe('1 chapter');
     expect(byId('story-cover-1')).toHaveAttribute('src', '/covers/authored-hsk1-01.svg');
 
-    expect(byId('library-community-link')).toHaveAttribute('href', '/community');
     expect(byId('library-car-mode-link')).toHaveAttribute('href', '/car-mode');
+    expect(byId('library-more-link')).toHaveAttribute('href', '/more');
+    expect(byId('library-more-link')).toHaveTextContent(/^More$/);
     expect(byId('library-custom-link')).toBeNull();
+    expect(byId('library-community-link')).toBeNull();
+    expect(byId('library-rules-link')).toBeNull();
     expect(byId('library-tone-guess-link')).toBeNull();
+    expect(byId('library-cloze-link')).toBeNull();
     expect(byId('library-listening-game-link')).toBeNull();
 
     expect(byId('filter-hsk-1')).toBeInTheDocument();
@@ -134,8 +138,14 @@ describe('LibraryPage', () => {
     expect(byId('library-account-link')).toHaveAttribute('href', '/account');
     expect(byId('library-sign-in')).toBeNull();
     expect(byId('library-custom-link')).toHaveAttribute('href', '/custom');
+    expect(byId('library-car-mode-link')).toHaveAttribute('href', '/car-mode');
     expect(byId('library-tone-guess-link')).toHaveAttribute('href', '/vocab/tone-guess');
-    expect(byId('library-listening-game-link')).toHaveAttribute('href', '/vocab/listen');
+    expect(byId('library-more-link')).toHaveAttribute('href', '/more');
+    expect(byId('library-more-link')).toHaveTextContent(/^More$/);
+    expect(byId('library-community-link')).toBeNull();
+    expect(byId('library-rules-link')).toBeNull();
+    expect(byId('library-cloze-link')).toBeNull();
+    expect(byId('library-listening-game-link')).toBeNull();
     expect(byId('library-category-mine')).toBeInTheDocument();
     expect(byId('filter-category-mine')).toBeInTheDocument();
 

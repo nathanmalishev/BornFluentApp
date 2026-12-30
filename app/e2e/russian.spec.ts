@@ -34,8 +34,14 @@ test('Russian library, vocab, cloze, settings and hidden Chinese-only routes', a
     'Search English, stress marks, or Russian words…',
   );
   await expect(page.locator('#filter-hsk-1')).toContainText('A1');
-  await expect(page.locator('#library-tone-guess-link')).toHaveCount(0);
-  await expect(page.locator('#library-listening-game-link')).toHaveCount(0);
+  await expect(page.locator('#library-more-link')).toHaveAttribute('href', '/ru/more');
+  await page.goto('/ru/more');
+  await waitForBoot(page);
+  await expect(page.locator('#more-cloze-link')).toHaveAttribute('href', '/ru/vocab/cloze');
+  await expect(page.locator('#more-tone-guess-link')).toHaveCount(0);
+  await expect(page.locator('#more-listening-game-link')).toHaveCount(0);
+  await expect(page.locator('#more-number-listen-link')).toHaveCount(0);
+  await expect(page.locator('#more-practice-link')).toHaveCount(0);
 
   await page.goto('/ru/vocab/tone-guess');
   await waitForBoot(page);

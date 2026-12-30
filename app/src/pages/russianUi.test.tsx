@@ -66,10 +66,21 @@ describe('Russian UI parity', () => {
     expect(byId('hsk-filters')).toBeInTheDocument();
     expect(byId('filter-hsk-1')).toHaveTextContent('A1');
     expect(byId('filter-hsk-6')).toHaveTextContent('C2');
+    expect(byId('library-more-link')).toHaveAttribute('href', '/ru/more');
+    expect(byId('library-car-mode-link')).toHaveAttribute('href', '/ru/car-mode');
     expect(byId('library-tone-guess-link')).toBeNull();
     expect(byId('library-listening-game-link')).toBeNull();
-    expect(byId('library-cloze-link')).toBeInTheDocument();
+    expect(byId('library-cloze-link')).toBeNull();
     expect(byId('site-footer')).toHaveTextContent('Russian graded reader');
+
+    await ruRender('/ru/more');
+    await waitFor(() => expect(byId('more-page')).toBeInTheDocument());
+    expect(byId('more-cloze-link')).toHaveAttribute('href', '/ru/vocab/cloze');
+    expect(byId('more-tone-guess-link')).toBeNull();
+    expect(byId('more-listening-game-link')).toBeNull();
+    expect(byId('more-number-listen-link')).toBeNull();
+    expect(byId('more-number-spot-link')).toBeNull();
+    expect(byId('more-practice-link')).toBeNull();
   });
 
   it('renders Russian reader word sheet with A1 badge and stress reading settings', async () => {
@@ -114,6 +125,9 @@ describe('Russian UI parity', () => {
     await waitFor(() => expect(byId('vocab-page')).toBeInTheDocument());
     expect(byId('tone-guess-link')).toBeNull();
     expect(byId('listening-game-link')).toBeNull();
+    expect(byId('vocab-car-mode-link')).toBeNull();
+    expect(byId('daily-challenge-link')).toBeNull();
+    expect(byId('cloze-link')).toBeNull();
     expect(byId('vocab-search')).toHaveAttribute(
       'placeholder',
       'Cyrillic, stress marks, or English',
@@ -143,6 +157,7 @@ describe('Russian UI parity', () => {
     );
     expect(byId('filter-hsk-1')).toHaveTextContent('HSK 1');
     expect(byId('nav-practice')).toBeInTheDocument();
+    expect(byId('library-more-link')).toHaveAttribute('href', '/more');
     expect(byId('library-tone-guess-link')).toBeInTheDocument();
     expect(byId('site-footer')).toHaveTextContent('Mandarin graded reader');
   });

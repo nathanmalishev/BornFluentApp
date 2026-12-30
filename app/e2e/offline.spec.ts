@@ -50,7 +50,9 @@ test('API-dependent screens fail gracefully while offline', async ({ page, conte
 
   await context.setOffline(true);
   // Community is API-backed: navigating there offline shows the error state + retry.
-  await page.click('#library-community-link');
+  await page.click('#library-more-link');
+  await expect(page).toHaveURL(/\/more$/);
+  await page.click('#more-community-link');
   await expect(page).toHaveURL(/\/community$/);
   await expect(page.locator('#community-error')).toBeVisible();
   await expect(page.locator('#community-retry')).toBeVisible();

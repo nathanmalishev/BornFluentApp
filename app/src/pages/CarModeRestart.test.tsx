@@ -42,7 +42,7 @@ async function startSelectedCarMode() {
 
 describe('CarModePage restart after a previous queue (native async bridge)', () => {
   it('stays on the play step after exiting and starting again', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
     await startSelectedCarMode();
 
     await waitFor(() => expect(byId('car-mode-page')).toHaveAttribute('data-step', 'play'));
@@ -65,7 +65,7 @@ describe('CarModePage restart after a previous queue (native async bridge)', () 
   });
 
   it('preserves car settings and stays playing after a queue finished naturally', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
     await startSelectedCarMode();
 
     await waitFor(() => expect(byId('car-mode-page')).toHaveAttribute('data-step', 'play'));
@@ -95,7 +95,7 @@ describe('CarModePage restart after a previous queue (native async bridge)', () 
   });
 
   it('returns to select when "next story" finishes a queue from mid-story (index < last)', async () => {
-    await renderApp({ route: '/car-mode', signedIn: false });
+    await renderApp({ route: '/car-mode/stories', signedIn: false });
     await startSelectedCarMode();
     await waitFor(() => expect(byId('car-mode-page')).toHaveAttribute('data-step', 'play'));
     await engine.settle();

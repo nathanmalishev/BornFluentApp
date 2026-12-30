@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { languagePath } from '../lib/languages';
@@ -263,7 +264,8 @@ function RuleSectionView({
   return (
     <section
       id={ruleAnchorId(section.id)}
-      className="scroll-mt-6 space-y-3.5"
+      data-rule-section={section.id}
+      className="space-y-3.5"
       aria-labelledby={`rule-title-${section.id}`}
     >
       <div className="flex items-start gap-3 px-0.5">
@@ -295,17 +297,80 @@ function RuleSectionView({
   );
 }
 
+function sectionIdFromHash(
+  hash: string,
+  sections: LanguageRulesDoc['sections'],
+): string | null {
+  const raw = hash.replace(/^#/, '');
+  if (!raw) return null;
+  const candidate = raw.startsWith('rule-') ? raw.slice('rule-'.length) : raw;
+  try {
+    const decoded = decodeURIComponent(candidate);
+    return sections.some((section) => section.id === decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 export function RulesPage() {
   const { language } = useApp();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const doc = rulesForLanguage(language);
+  const [activeId, setActiveId] = useState(() => {
+    return sectionIdFromHash(location.hash, doc.sections) ?? doc.sections[0]?.id ?? '';
+  });
+
+  // Deep links (`#rule-tone-sandhi`) and browser hash changes select the topic.
+  useEffect(() => {
+    const fromHash = sectionIdFromHash(location.hash, doc.sections);
+    if (!fromHash) return;
+    setActiveId((prev) => (prev === fromHash ? prev : fromHash));
+  }, [location.hash, doc.sections]);
+
+  // Keep a valid topic when switching study language.
+  useEffect(() => {
+    setActiveId((prev) =>
+      doc.sections.some((section) => section.id === prev) ? prev : doc.sections[0]?.id ?? '',
+    );
+  }, [doc]);
+
+  const activeIndex = Math.max(
+    0,
+    doc.sections.findIndex((section) => section.id === activeId),
+  );
+  const activeSection = doc.sections[activeIndex] ?? doc.sections[0];
+  const prevSection = activeIndex > 0 ? doc.sections[activeIndex - 1] : null;
+  const nextSection =
+    activeIndex < doc.sections.length - 1 ? doc.sections[activeIndex + 1] : null;
   const factsClass =
     doc.quickFacts.length === 5
-      ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5'
-      : 'grid-cols-2 sm:grid-cols-4';
+      ? 'sm:grid-cols-3 md:grid-cols-5'
+      : 'sm:grid-cols-4';
+
+  function selectSection(sectionId: string) {
+    setActiveId(sectionId);
+    const hash = `#${ruleAnchorId(sectionId)}`;
+    if (location.hash !== hash) {
+      navigate(`${location.pathname}${location.search}${hash}`, { replace: true });
+    }
+    const scrollToTopic = () => {
+      const target = contentRef.current;
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(scrollToTopic);
+    } else {
+      scrollToTopic();
+    }
+  }
 
   return (
     <AppShell activeNav="library">
-      <div id="rules-page" className="space-y-6 pb-6 pt-1">
+      <div id="rules-page" className="space-y-5 pb-6 pt-1">
         <header className="space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
@@ -336,68 +401,130 @@ export function RulesPage() {
           </p>
         </header>
 
-        <section aria-label="Quick facts" className={`grid gap-2.5 ${factsClass}`}>
-          {doc.quickFacts.map((fact, index) => (
-            <div
-              key={fact.label}
-              className={`rounded-2xl border border-base-300/55 bg-base-200/45 px-3 py-2.5 ${
-                doc.quickFacts.length === 5 && index === doc.quickFacts.length - 1
-                  ? 'col-span-2 sm:col-span-2 md:col-span-1'
-                  : ''
-              }`}
-            >
-              <p className="text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
-                {fact.label}
-              </p>
-              <p className="mt-1 text-sm font-semibold leading-snug tracking-tight">
-                {fact.value}
-              </p>
-            </div>
-          ))}
-        </section>
-
-        <nav id="rules-toc" aria-label="Jump to a rule topic" className="space-y-2">
-          <div className="flex items-baseline justify-between gap-3 px-0.5">
-            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
-              Jump to
-            </p>
-            <p className="text-xs text-base-content/40">{doc.sections.length} topics</p>
-          </div>
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {doc.sections.map((section) => (
-              <a
-                key={section.id}
-                href={`#${ruleAnchorId(section.id)}`}
-                data-rule-topic={section.id}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-base-300/60 bg-base-200/50 px-3 py-1.5 text-xs font-medium text-base-content/70 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        {language !== 'zh' && doc.quickFacts.length > 0 && (
+          <section
+            id="rules-quick-facts"
+            aria-label="Quick facts"
+            className={`-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:overflow-visible sm:px-0 ${factsClass}`}
+          >
+            {doc.quickFacts.map((fact, index) => (
+              <div
+                key={fact.label}
+                className={`min-w-[9rem] shrink-0 snap-start rounded-2xl border border-base-300/55 bg-base-200/45 px-3 py-2.5 sm:min-w-0 ${
+                  doc.quickFacts.length === 5 && index === doc.quickFacts.length - 1
+                    ? 'sm:col-span-2 md:col-span-1'
+                    : ''
+                }`}
               >
-                <Icon name={section.icon} className="size-3.5" />
-                {section.shortTitle}
-              </a>
+                <p className="text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
+                  {fact.label}
+                </p>
+                <p className="mt-1 text-sm font-semibold leading-snug tracking-tight">
+                  {fact.value}
+                </p>
+              </div>
             ))}
+          </section>
+        )}
+
+        <nav
+          id="rules-toc"
+          aria-label="Choose a rule topic"
+          className="sticky top-0 z-20 -mx-4 space-y-2 border-y border-base-300/55 bg-base-100/95 px-4 py-2.5 backdrop-blur-md supports-[backdrop-filter]:bg-base-100/85 sm:-mx-6 sm:px-6"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
+              Topics
+            </p>
+            <p
+              id="rules-topic-progress"
+              className="text-[0.68rem] font-medium tabular-nums text-base-content/50"
+            >
+              {activeIndex + 1} of {doc.sections.length}
+            </p>
+          </div>
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {doc.sections.map((section) => {
+              const active = section.id === activeSection?.id;
+              return (
+                <a
+                  key={section.id}
+                  href={`#${ruleAnchorId(section.id)}`}
+                  data-rule-topic={section.id}
+                  aria-current={active ? 'step' : undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    selectSection(section.id);
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                    active
+                      ? 'border-primary/60 bg-primary text-primary-content shadow-sm'
+                      : 'border-base-300/60 bg-base-200/50 text-base-content/70 hover:border-primary/40 hover:bg-primary/10 hover:text-primary'
+                  }`}
+                >
+                  <Icon name={section.icon} className="size-3.5" />
+                  {section.shortTitle}
+                </a>
+              );
+            })}
           </div>
         </nav>
 
-        <div className="space-y-9">
-          {doc.sections.map((section, index) => (
+        {activeSection && (
+          <div ref={contentRef} id="rules-topic-content" className="scroll-mt-28">
             <RuleSectionView
-              key={section.id}
-              section={section}
-              index={index}
+              key={activeSection.id}
+              section={activeSection}
+              index={activeIndex}
               language={language}
             />
-          ))}
-        </div>
+          </div>
+        )}
 
-        <div className="flex justify-center pt-1">
-          <a
-            href="#rules-page"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-base-300/60 bg-base-200/50 px-4 py-2 text-xs font-semibold text-base-content/65 transition-colors hover:border-primary/40 hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        <nav
+          id="rules-topic-nav"
+          aria-label="Topic navigation"
+          className="flex items-stretch gap-2 border-t border-base-300/55 pt-4"
+        >
+          <button
+            type="button"
+            id="rules-prev-topic"
+            disabled={!prevSection}
+            onClick={() => {
+              if (prevSection) selectSection(prevSection.id);
+            }}
+            className="flex min-h-14 flex-1 items-center gap-2 rounded-2xl border border-base-300/60 bg-base-200/45 px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-base-200 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Icon name="hero-arrow-up" className="size-3.5" />
-            Back to top
-          </a>
-        </div>
+            <Icon name="hero-arrow-left" className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
+                Previous
+              </span>
+              <span className="block truncate text-xs font-semibold text-base-content/80 sm:text-sm">
+                {prevSection?.shortTitle ?? 'Start of guide'}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            id="rules-next-topic"
+            disabled={!nextSection}
+            onClick={() => {
+              if (nextSection) selectSection(nextSection.id);
+            }}
+            className="flex min-h-14 flex-1 items-center justify-end gap-2 rounded-2xl border border-base-300/60 bg-base-200/45 px-3 py-2 text-right transition-colors hover:border-primary/40 hover:bg-base-200 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
+                Next
+              </span>
+              <span className="block truncate text-xs font-semibold text-base-content/80 sm:text-sm">
+                {nextSection?.shortTitle ?? 'End of guide'}
+              </span>
+            </span>
+            <Icon name="hero-arrow-right" className="size-4 shrink-0 text-primary" />
+          </button>
+        </nav>
       </div>
     </AppShell>
   );

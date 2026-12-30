@@ -231,7 +231,8 @@ describe('DailyChallengePage', () => {
 
     await renderDaily('/vocab');
     await waitFor(() => {
-      expect(byId('daily-challenge-link')).toHaveAttribute('href', '/vocab/daily');
+      expect(byId('vocab-page')).toBeInTheDocument();
     });
+    expect(byId('daily-challenge-link')).toBeNull();
   });
 });

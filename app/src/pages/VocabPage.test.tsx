@@ -73,8 +73,11 @@ describe('VocabPage', () => {
     expect(reviewLink.textContent).toContain('Start review');
     expect(reviewLink.textContent).toContain('1 due');
 
-    expect(byId('tone-guess-link')?.getAttribute('href')).toBe('/vocab/tone-guess');
-    expect(byId('listening-game-link')?.getAttribute('href')).toBe('/vocab/listen');
+    expect(byId('tone-guess-link')).toBeNull();
+    expect(byId('listening-game-link')).toBeNull();
+    expect(byId('vocab-car-mode-link')).toBeNull();
+    expect(byId('daily-challenge-link')).toBeNull();
+    expect(byId('cloze-link')).toBeNull();
     expect(byId('vocab-manage-categories-link')?.getAttribute('href')).toBe('/vocab/categories');
 
     const dueCard = byId('vocab-word-14');
@@ -467,7 +470,10 @@ describe('VocabPage', () => {
     expect(cta.disabled).toBe(true);
     expect(byId('vocab-empty')?.textContent).toContain('No saved words yet');
     expect(document.querySelectorAll('#vocab-list article').length).toBe(0);
-    expect(byId('tone-guess-link')?.getAttribute('href')).toBe('/vocab/tone-guess');
-    expect(byId('listening-game-link')?.getAttribute('href')).toBe('/vocab/listen');
+    expect(byId('tone-guess-link')).toBeNull();
+    expect(byId('listening-game-link')).toBeNull();
+    expect(byId('vocab-car-mode-link')).toBeNull();
+    expect(byId('daily-challenge-link')).toBeNull();
+    expect(byId('cloze-link')).toBeNull();
   });
 });

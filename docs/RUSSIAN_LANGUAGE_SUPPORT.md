@@ -24,7 +24,7 @@ BornFluent now supports two study languages: Chinese (`zh`, unchanged default) a
   - `app/public/content/ru/catalog.json` (~412 KB; 9 playable stories, 27 chapters, 153 sentences, 2,062 tokens, 1,612 mapped / 450 unresolved tokens, CEFR levels B1–C2; story IDs 12, 13, 15–19, 22, 23 preserve reference manifest IDs)
   - `app/public/content/ru/dictionary.json` (~68 KB; 317 entries, 274 audio keys, 43 missing clips)
   - `app/public/content/ru/forms.json` (~42 KB; 2,114 normalized form keys from 2,135 forms)
-  - `app/public/covers/ru/*.svg` (19 covers) and `app/public/content/ru/ATTRIBUTION.md`
+  - `app/public/covers/ru/*.svg` (9 bundled covers; the 19 source-seed covers remain under `content/ru/seed/covers/`) and `app/public/content/ru/ATTRIBUTION.md`
 - Validate: `node scripts/validate-content.mjs` asserts stories/chapters/sentences/tokens/dictionary/forms/covers/seed file counts plus attribution and media-key namespace.
 - Missing data is handled gracefully (null cover/audio, zero timings, missing word clips → TTS fallback, cover placeholder).
 

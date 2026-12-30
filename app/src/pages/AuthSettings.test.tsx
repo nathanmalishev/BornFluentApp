@@ -331,6 +331,10 @@ describe('AccountPage', () => {
       'href',
       'mailto:support@bornfluent.app',
     );
+    expect(document.getElementById('account-feedback-link')).toHaveAttribute(
+      'href',
+      '/feedback',
+    );
   });
 });
 

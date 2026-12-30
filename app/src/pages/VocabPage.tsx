@@ -177,7 +177,6 @@ export function VocabPage() {
     dueCount,
     pushFlash,
     refreshFromServer, language } = useApp();
-  const config = languageConfig(language);
 
   // Background refresh: pull the latest vocabulary/session state when the
   // Vocab section opens. Local state renders immediately; the merge happens
@@ -420,7 +419,7 @@ export function VocabPage() {
   return (
     <AppShell activeNav="vocab">
       <div id="vocab-page" className="space-y-5 py-2">
-        <header className="flex items-start justify-between gap-3">
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Review</p>
             <h1 className="text-2xl font-semibold tracking-tight">Vocabulary</h1>
@@ -428,7 +427,7 @@ export function VocabPage() {
               Words you've saved and marked while reading. Review them before they slip.
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <Link
               id="vocab-manage-categories-link"
               to={languagePath(language, '/vocab/categories')}
@@ -657,86 +656,6 @@ export function VocabPage() {
             </Link>
           )}
         </section>
-
-        {config.features.toneGuesser && (
-          <Link
-            id="tone-guess-link"
-            to={languagePath(language, '/vocab/tone-guess')}
-            className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                <Icon name="hero-speaker-wave" className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold tracking-tight">Tone guess</p>
-                <p className="text-xs text-base-content/65">
-                  Hear a word and swipe toward the tone you heard.
-                </p>
-              </div>
-            </div>
-            <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
-          </Link>
-        )}
-
-        <Link
-          id="daily-challenge-link"
-          to={languagePath(language, '/vocab/daily')}
-          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <Icon name="hero-calendar-days" className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight">Daily challenge</p>
-              <p className="text-xs text-base-content/65">
-                A short mixed challenge that keeps your streak alive.
-              </p>
-            </div>
-          </div>
-          <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
-        </Link>
-
-        <Link
-          id="cloze-link"
-          to={languagePath(language, '/vocab/cloze')}
-          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-              <Icon name="hero-document-text" className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight">Cloze</p>
-              <p className="text-xs text-base-content/65">
-                Read a sentence and choose the missing word.
-              </p>
-            </div>
-          </div>
-          <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
-        </Link>
-
-        {config.features.listeningGame && (
-          <Link
-            id="listening-game-link"
-            to={languagePath(language, '/vocab/listen')}
-            className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4 shadow-sm transition-all duration-150 hover:border-primary/50 hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                <Icon name="hero-language" className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold tracking-tight">Listening game</p>
-                <p className="text-xs text-base-content/65">
-                  Hear a sentence and write what you understood.
-                </p>
-              </div>
-            </div>
-            <Icon name="hero-chevron-right" className="size-5 shrink-0 text-primary" />
-          </Link>
-        )}
 
         <section id="vocab-stats" className="grid grid-cols-3 gap-3">
           <div

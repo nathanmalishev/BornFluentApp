@@ -55,7 +55,8 @@ startMs, endMs, dictionaryEntryId}]}]}]}`.
 `DictionaryEntry` — `{id, simplified, traditional, pinyin, definitions, hskLevel, pos,
 frequencyRank, audioKey}`.
 `CustomStoryRequest` — `{id, title, kind, format, prompt, hskLevel, maxStoryTokens,
-creditsCharged, vocabPreference, voice, wordList, status, error, storyId, createdAt, updatedAt}`.
+creditsCharged, vocabPreference, voice, wordList, categoryId, status, error, storyId,
+createdAt, updatedAt}`.
 
 ---
 
