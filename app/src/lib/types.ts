@@ -138,9 +138,9 @@ export interface WordProgress {
   lapses: number;
   knownStreak: number;
   lastReviewedAt: Date | null;
-  categoryId?: number | null;
+  tagIds?: number[];
   referenceSentenceId?: number | null;
   updatedAt?: Date | string | null;
   dictionaryEntry?: DictionaryEntry | null;
-  category?: { id: number; name: string } | null;
+  tags?: Array<{ id: number; name: string }> | null;
 }

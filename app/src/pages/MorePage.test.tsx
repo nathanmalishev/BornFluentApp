@@ -50,7 +50,7 @@ describe('MorePage', () => {
     expect(byId('more-car-mode-link')).toHaveAttribute('href', '/car-mode');
     expect(byId('more-vocab-car-mode-link')).toBeNull();
     expect(byId('more-vocab-link')).toHaveAttribute('href', '/vocab');
-    expect(byId('more-categories-link')).toHaveAttribute('href', '/vocab/categories');
+    expect(byId('more-tags-link')).toHaveAttribute('href', '/vocab/tags');
     expect(byId('more-community-link')).toHaveAttribute('href', '/community');
     expect(byId('more-custom-link')).toHaveAttribute('href', '/custom');
     expect(byId('more-custom-stories-link')).toHaveAttribute('href', '/custom/stories');

@@ -15,7 +15,7 @@ describe('retention state persistence', () => {
       settings: { theme: 'dark' },
       wordProgress: {},
       storyProgress: {},
-      categories: [],
+      tags: [],
       listeningMisses: {},
       offline: { offlineMode: false },
     });
@@ -134,7 +134,7 @@ describe('Account analytics and goal settings', () => {
             lapses: 0,
             knownStreak: 2,
             lastReviewedAt: new Date().toISOString(),
-            categoryId: null,
+            tagIds: [],
             referenceSentenceId: null,
             updatedAt: new Date().toISOString(),
           },

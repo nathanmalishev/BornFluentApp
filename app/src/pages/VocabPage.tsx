@@ -1,13 +1,17 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { languageConfig, languagePath } from '../lib/languages';
-import { Link } from 'react-router-dom';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { PlecoLink } from '../components/PlecoLink';
-import { useApp, type ImportResult, type WordProgress, type WordStatus } from '../lib/store';
-import { dueLabel, intervalLabel, type FlashcardProgress } from '../lib/flashcards';
-import { entryDisplay } from '../lib/script';
-import type { DictionaryEntry } from '../lib/types';
+import { TagChip, tagChipClass } from '../components/vocab/TagChip';
 import {
   HskBadge,
   IMPORT_STATUS_OPTIONS,
@@ -16,8 +20,22 @@ import {
   formatDefinitions,
   normalizeSearch,
 } from '../components/vocab/vocabShared';
+import { languageConfig, languagePath } from '../lib/languages';
+import {
+  tagScopeMatches,
+  useApp,
+  type ImportResult,
+  type Tag,
+  type TagScope,
+  type WordProgress,
+  type WordStatus,
+} from '../lib/store';
+import { dueLabel, intervalLabel, type FlashcardProgress } from '../lib/flashcards';
+import { entryDisplay } from '../lib/script';
+import type { DictionaryEntry } from '../lib/types';
 
 type FilterKey = 'all' | 'needs_practice' | 'learning' | 'known';
+type TagMatch = 'any' | 'all';
 
 const FILTERS: FilterKey[] = ['all', 'needs_practice', 'learning', 'known'];
 
@@ -31,23 +49,100 @@ const FILTER_LABELS: Record<FilterKey, string> = {
 interface VocabRow {
   progress: WordProgress;
   entry: DictionaryEntry;
-  categoryName: string | null;
   searchHaystack: string;
+}
+
+interface VocabLinkState {
+  filter: FilterKey;
+  query: string;
+  selectedTagIds: number[];
+  untagged: boolean;
+  tagMatch: TagMatch;
+  editTagsEntryId: number | null;
+  importOpen: boolean;
 }
 
 /** Cards rendered per batch. Keeps the initial Vocab paint tiny even for
  * accounts with thousands of saved words. */
 const VOCAB_PAGE_SIZE = 12;
 
+function parsePositiveId(value: string | null | undefined): number | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function truthyParam(value: string | null): boolean {
+  return value === '1' || value === 'true' || value === 'on';
+}
+
+function parseTagsValue(
+  raw: string,
+  ownedTagIds: Set<number>,
+): { selectedTagIds: number[]; untagged: boolean } {
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed === 'all') {
+    return { selectedTagIds: [], untagged: false };
+  }
+  if (trimmed === 'untagged') {
+    return { selectedTagIds: [], untagged: true };
+  }
+  const parts = trimmed
+    .split(/[,，]+/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  if (parts.some((part) => part === 'untagged')) {
+    return { selectedTagIds: [], untagged: true };
+  }
+  const ids = Array.from(
+    new Set(
+      parts
+        .map((part) => parsePositiveId(part))
+        .filter((id): id is number => id != null && ownedTagIds.has(id)),
+    ),
+  ).sort((a, b) => a - b);
+  return { selectedTagIds: ids, untagged: false };
+}
+
+function buildSearchParams(state: VocabLinkState): URLSearchParams {
+  const params = new URLSearchParams();
+  if (state.filter !== 'all') params.set('filter', state.filter);
+  if (state.query !== '') params.set('q', state.query.slice(0, 80));
+  if (state.untagged) {
+    params.set('tags', 'untagged');
+  } else if (state.selectedTagIds.length > 0) {
+    const ids = Array.from(new Set(state.selectedTagIds)).sort((a, b) => a - b);
+    params.set('tags', ids.join(','));
+  }
+  if (
+    !state.untagged &&
+    state.selectedTagIds.length >= 2 &&
+    state.tagMatch === 'all'
+  ) {
+    params.set('tag_match', 'all');
+  }
+  if (state.importOpen) params.set('import', '1');
+  if (state.editTagsEntryId != null) {
+    params.set('edit_tags', String(state.editTagsEntryId));
+  }
+  return params;
+}
+
 function importSuccessMessage(report: ImportResult): string {
-  const moved = report.moved ?? 0;
-  const total = report.imported + moved;
+  const imported = report.imported ?? 0;
+  const updated = report.updated ?? 0;
+  const total = imported + updated;
   const wordLabel = total === 1 ? 'word' : 'words';
+  const tagsLabel = (report.tags ?? []).map((tag) => tag.name).join(', ');
   let message: string;
-  if (moved > 0 && report.imported === 0 && report.category) {
-    message = `Moved ${moved} ${moved === 1 ? 'word' : 'words'} into ${report.category.name}`;
-  } else if (report.category) {
-    message = `Imported ${total} ${wordLabel} into ${report.category.name}`;
+  if (updated > 0 && imported === 0 && tagsLabel !== '') {
+    message = `Added tags to ${updated} ${updated === 1 ? 'word' : 'words'}: ${tagsLabel}`;
+  } else if (updated > 0 && imported === 0) {
+    message = `Updated ${updated} ${updated === 1 ? 'word' : 'words'}`;
+  } else if (tagsLabel !== '') {
+    message = `Imported ${total} ${wordLabel} with tags: ${tagsLabel}`;
   } else {
     message = `Imported ${total} ${wordLabel}`;
   }
@@ -63,21 +158,40 @@ function importSuccessMessage(report: ImportResult): string {
 const VocabCard = memo(function VocabCard({
   progress,
   entry,
-  categoryName,
+  allTags,
+  tagEditorOpen,
   script,
   language = 'zh',
   onMarkWord,
+  onToggleTagEditor,
+  onToggleWordTag,
+  onCreateTag,
 }: {
   progress: WordProgress;
   entry: DictionaryEntry;
-  categoryName: string | null;
+  allTags: Tag[];
+  tagEditorOpen: boolean;
   script: 'simplified' | 'traditional';
   language?: 'zh' | 'ru';
   onMarkWord: (entryId: number, status: WordStatus) => void;
+  onToggleTagEditor: (entryId: number) => void;
+  onToggleWordTag: (entryId: number, tagId: number) => void;
+  onCreateTag: (entryId: number, name: string) => boolean;
 }) {
+  const [newTagName, setNewTagName] = useState('');
   const interval = intervalLabel(progress);
   const config = languageConfig(language);
   const displayWord = entryDisplay(entry, script, language);
+  const attachedIds = new Set<number>(progress.tagIds ?? []);
+  const progressTags = allTags.filter((tag) => attachedIds.has(tag.id));
+
+  function handleCreateTagSubmit(e: FormEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const ok = onCreateTag(entry.id, newTagName);
+    if (ok) setNewTagName('');
+  }
+
   return (
     <article
       id={`vocab-word-${entry.id}`}
@@ -115,6 +229,14 @@ const VocabCard = memo(function VocabCard({
         </div>
       </div>
 
+      {progressTags.length > 0 && (
+        <div id={`vocab-tags-${entry.id}`} className="mt-3 flex flex-wrap items-center gap-1.5">
+          {progressTags.map((tag) => (
+            <TagChip key={tag.id} id={`vocab-tag-${entry.id}-${tag.id}`} tag={tag} />
+          ))}
+        </div>
+      )}
+
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-base-300/50 pt-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60">
           <span className="inline-flex items-center gap-1">
@@ -127,17 +249,23 @@ const VocabCard = memo(function VocabCard({
               {interval}
             </span>
           )}
-          {categoryName && (
-            <span
-              id={`vocab-category-${entry.id}`}
-              className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[0.65rem] font-semibold text-violet-700 dark:text-violet-300"
-            >
-              <Icon name="hero-folder" className="size-3" />
-              {categoryName}
-            </span>
-          )}
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            id={`vocab-edit-tags-${entry.id}`}
+            type="button"
+            onClick={() => onToggleTagEditor(entry.id)}
+            aria-expanded={tagEditorOpen}
+            className={[
+              'inline-flex min-h-11 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+              tagEditorOpen
+                ? 'border-violet-500/40 bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                : 'border-base-300/70 bg-base-100/50 text-base-content/70 hover:border-violet-500/35 hover:bg-violet-500/10',
+            ].join(' ')}
+          >
+            <Icon name="hero-tag" className="size-3.5" />
+            Tags
+          </button>
           {progress.status !== 'known' && (
             <button
               id={`mark-known-${entry.id}`}
@@ -162,6 +290,80 @@ const VocabCard = memo(function VocabCard({
           )}
         </div>
       </div>
+
+      {tagEditorOpen && (
+        <div
+          id={`vocab-tag-editor-${entry.id}`}
+          className="mt-3 space-y-3 rounded-2xl border border-violet-500/25 bg-violet-500/5 p-3"
+        >
+          <div className="space-y-2">
+            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/50">
+              Tags for this word
+            </p>
+            {allTags.length === 0 && (
+              <p className="text-xs text-base-content/55">
+                No tags yet. Create your first tag below.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {allTags.map((tag) => {
+                const attached = attachedIds.has(tag.id);
+                return (
+                  <button
+                    key={tag.id}
+                    id={`vocab-tag-toggle-${entry.id}-${tag.id}`}
+                    type="button"
+                    onClick={() => onToggleWordTag(entry.id, tag.id)}
+                    aria-pressed={attached}
+                    className={[
+                      'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                      attached
+                        ? `${tagChipClass(tag)} border-transparent shadow-sm`
+                        : 'border-base-300/70 bg-base-100/50 text-base-content/65 hover:border-violet-500/35 hover:bg-violet-500/10',
+                    ].join(' ')}
+                  >
+                    <Icon name={attached ? 'hero-check' : 'hero-plus'} className="size-3" />
+                    {tag.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <form
+            id={`vocab-new-tag-form-${entry.id}`}
+            onSubmit={handleCreateTagSubmit}
+            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          >
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`vocab-new-tag-name-${entry.id}`} className="block">
+                <span className="label mb-1 block text-[0.68rem] font-medium text-base-content/70">
+                  New tag
+                </span>
+                <input
+                  id={`vocab-new-tag-name-${entry.id}`}
+                  name="tag[name]"
+                  type="text"
+                  value={newTagName}
+                  onChange={(e) => setNewTagName(e.target.value)}
+                  placeholder="e.g. Class 5"
+                  maxLength={40}
+                  autoComplete="off"
+                  className="w-full input input-sm bg-base-100/60"
+                />
+              </label>
+            </div>
+            <button
+              id={`vocab-new-tag-submit-${entry.id}`}
+              type="submit"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <Icon name="hero-plus" className="size-4" />
+              Add
+            </button>
+          </form>
+        </div>
+      )}
     </article>
   );
 });
@@ -171,12 +373,17 @@ export function VocabPage() {
     wordProgress,
     dictionary,
     settings,
-    categories,
+    tags,
     markWord,
     importWords,
     dueCount,
+    createTag,
+    addWordTag,
+    toggleWordTag,
     pushFlash,
-    refreshFromServer, language } = useApp();
+    refreshFromServer,
+    language,
+  } = useApp();
 
   // Background refresh: pull the latest vocabulary/session state when the
   // Vocab section opens. Local state renders immediately; the merge happens
@@ -185,31 +392,23 @@ export function VocabPage() {
     void refreshFromServer();
   }, [refreshFromServer]);
 
-  const [filter, setFilter] = useState<FilterKey>('all');
-  const [query, setQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [importOpen, setImportOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const [importText, setImportText] = useState('');
   const [importStatus, setImportStatus] = useState<'saved' | 'learning' | 'known'>('learning');
-  const [importCategoryId, setImportCategoryId] = useState('');
-  const [importNewCategory, setImportNewCategory] = useState('');
-  const [importFillCategoryFirst, setImportFillCategoryFirst] = useState(false);
+  const [importSelectedTagIds, setImportSelectedTagIds] = useState<number[]>([]);
+  const [importNewTags, setImportNewTags] = useState('');
+  const [importAddExisting, setImportAddExisting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
-  const sortedCategories = useMemo(
+  const sortedTags = useMemo(
     () =>
-      [...categories].sort((a, b) => {
+      [...tags].sort((a, b) => {
         const byName = a.name.localeCompare(b.name);
         return byName !== 0 ? byName : a.id - b.id;
       }),
-    [categories],
+    [tags],
   );
-
-  const categoryById = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const category of categories) map.set(category.id, category.name);
-    return map;
-  }, [categories]);
 
   const allRows = useMemo<VocabRow[]>(() => {
     return Object.values(wordProgress)
@@ -219,8 +418,6 @@ export function VocabPage() {
         return {
           progress,
           entry,
-          categoryName:
-            progress.categoryId != null ? categoryById.get(progress.categoryId) ?? null : null,
           searchHaystack: entrySearchHaystack(entry),
         };
       })
@@ -231,7 +428,78 @@ export function VocabPage() {
         if (ua !== ub) return ub.localeCompare(ua);
         return b.entry.id - a.entry.id;
       });
-  }, [wordProgress, dictionary, categoryById]);
+  }, [wordProgress, dictionary]);
+
+  const savedEntryIds = useMemo(() => new Set(allRows.map((row) => row.entry.id)), [allRows]);
+
+  const linkState = useMemo<VocabLinkState>(() => {
+    const rawFilter = searchParams.get('filter');
+    const filter: FilterKey =
+      rawFilter != null && (FILTERS as string[]).includes(rawFilter)
+        ? (rawFilter as FilterKey)
+        : 'all';
+    const rawQuery = searchParams.get('q');
+    const query = rawQuery ? rawQuery.slice(0, 80) : '';
+    const ownedIds = new Set(tags.map((tag) => tag.id));
+    let selectedTagIds: number[] = [];
+    let untagged = false;
+    const rawTags = searchParams.get('tags');
+    if (rawTags !== null) {
+      const parsed = parseTagsValue(rawTags, ownedIds);
+      selectedTagIds = parsed.selectedTagIds;
+      untagged = parsed.untagged;
+    } else {
+      const legacyRaw = searchParams.get('category_filter') ?? searchParams.get('category');
+      if (legacyRaw !== null) {
+        const legacy = legacyRaw.trim();
+        if (legacy === 'uncategorized') {
+          untagged = true;
+        } else if (legacy !== '' && legacy !== 'all') {
+          const id = parsePositiveId(legacy);
+          if (id != null && ownedIds.has(id)) {
+            selectedTagIds = [id];
+          }
+        }
+      }
+    }
+    let tagMatch: TagMatch = searchParams.get('tag_match') === 'all' ? 'all' : 'any';
+    if (untagged || selectedTagIds.length < 2) tagMatch = 'any';
+    const rawEditTags = parsePositiveId(searchParams.get('edit_tags'));
+    const editTagsEntryId =
+      rawEditTags != null && savedEntryIds.has(rawEditTags) ? rawEditTags : null;
+    const importOpen = truthyParam(searchParams.get('import'));
+    return {
+      filter,
+      query,
+      selectedTagIds,
+      untagged,
+      tagMatch,
+      editTagsEntryId,
+      importOpen,
+    };
+  }, [searchParams, tags, savedEntryIds]);
+
+  const canonicalParams = useMemo(() => buildSearchParams(linkState), [linkState]);
+  const canonicalQuery = canonicalParams.toString();
+  const currentQuery = searchParams.toString();
+  useEffect(() => {
+    if (currentQuery === canonicalQuery) return;
+    setSearchParams(canonicalParams, { replace: true });
+  }, [currentQuery, canonicalQuery, canonicalParams, setSearchParams]);
+
+  const applyLinkState = useCallback(
+    (patch: Partial<VocabLinkState>) => {
+      const merged: VocabLinkState = { ...linkState, ...patch };
+      const selectedTagIds = Array.from(new Set(merged.selectedTagIds)).sort((a, b) => a - b);
+      const tagMatch: TagMatch =
+        merged.untagged || selectedTagIds.length < 2 ? 'any' : merged.tagMatch;
+      setSearchParams(
+        buildSearchParams({ ...merged, selectedTagIds, tagMatch }),
+        { replace: false },
+      );
+    },
+    [linkState, setSearchParams],
+  );
 
   const counts = useMemo(
     () => ({
@@ -243,50 +511,100 @@ export function VocabPage() {
     [allRows],
   );
 
-  const categoryScope = useMemo<'all' | 'uncategorized' | number>(() => {
-    if (categoryFilter === 'all') return 'all';
-    if (categoryFilter === 'uncategorized') return 'uncategorized';
-    const parsed = Number(categoryFilter);
-    return Number.isInteger(parsed) ? parsed : 'all';
-  }, [categoryFilter]);
+  const tagWordCounts = useMemo(() => {
+    const map: Record<number, number> = {};
+    for (const row of allRows) {
+      const seen = new Set<number>(row.progress.tagIds ?? []);
+      for (const tagId of seen) {
+        map[tagId] = (map[tagId] ?? 0) + 1;
+      }
+    }
+    return map;
+  }, [allRows]);
 
-  const due = dueCount({ category: categoryScope });
-  const reviewPath = languagePath(
-    language,
-    categoryFilter === 'all' ? '/vocab/review' : `/vocab/review?category=${categoryFilter}`,
+  const untaggedCount = useMemo(
+    () => allRows.filter((row) => (row.progress.tagIds ?? []).length === 0).length,
+    [allRows],
   );
-  const categoryWordCount = useMemo(
+
+  const tagScope = useMemo<TagScope>(() => {
+    if (linkState.untagged) return 'untagged';
+    if (linkState.selectedTagIds.length === 0) return 'all';
+    return { tagIds: linkState.selectedTagIds, match: linkState.tagMatch };
+  }, [linkState.untagged, linkState.selectedTagIds, linkState.tagMatch]);
+
+  const due = dueCount({ tags: tagScope });
+
+  const reviewPath = useMemo(() => {
+    const base = languagePath(language, '/vocab/review');
+    const params = new URLSearchParams();
+    if (tagScope === 'untagged') {
+      params.set('tags', 'untagged');
+    } else if (tagScope !== 'all') {
+      params.set('tags', tagScope.tagIds.join(','));
+      if (tagScope.tagIds.length >= 2 && tagScope.match === 'all') {
+        params.set('tag_match', 'all');
+      }
+    }
+    const query = params.toString();
+    return query === '' ? base : `${base}?${query}`;
+  }, [language, tagScope]);
+
+  const reviewAllPath = useMemo(() => {
+    if (tagScope === 'all') return null;
+    const base = languagePath(language, '/vocab/review');
+    const params = new URLSearchParams();
+    if (tagScope === 'untagged') {
+      params.set('tags', 'untagged');
+    } else {
+      params.set('tags', tagScope.tagIds.join(','));
+      if (tagScope.tagIds.length >= 2 && tagScope.match === 'all') {
+        params.set('tag_match', 'all');
+      }
+    }
+    params.set('all', 'true');
+    return `${base}?${params.toString()}`;
+  }, [language, tagScope]);
+
+  const selectedTags = useMemo(
+    () => sortedTags.filter((tag) => linkState.selectedTagIds.includes(tag.id)),
+    [sortedTags, linkState.selectedTagIds],
+  );
+  const scopeLabel = linkState.untagged
+    ? 'Untagged'
+    : selectedTags.map((tag) => tag.name).join(', ');
+  const reviewAllLabel =
+    scopeLabel !== '' ? `Review entire "${scopeLabel}"` : 'Review entire tag';
+  const reviewAllEmpty =
+    scopeLabel !== '' ? `No words in "${scopeLabel}"` : 'No words in this tag';
+
+  const scopeWordCount = useMemo(
     () =>
-      allRows.filter((row) => {
-        if (categoryScope === 'all') return true;
-        if (categoryScope === 'uncategorized') return row.progress.categoryId == null;
-        return row.progress.categoryId === categoryScope;
-      }).length,
-    [allRows, categoryScope],
+      tagScope === 'all'
+        ? allRows.length
+        : allRows.filter((row) => tagScopeMatches(row.progress.tagIds, tagScope)).length,
+    [allRows, tagScope],
   );
-  const reviewAllPath =
-    categoryFilter === 'all'
-      ? null
-      : languagePath(language, `/vocab/review?category=${categoryFilter}&all=true`);
 
-  const needle = normalizeSearch(query.trim());
+  const needle = normalizeSearch(linkState.query.trim());
   const filteredRows = useMemo(() => {
     return allRows.filter((row) => {
-      if (filter !== 'all' && row.progress.status !== filter) return false;
-      if (categoryScope === 'uncategorized') {
-        if (row.progress.categoryId != null) return false;
-      } else if (typeof categoryScope === 'number') {
-        if (row.progress.categoryId !== categoryScope) return false;
-      }
+      if (linkState.filter !== 'all' && row.progress.status !== linkState.filter) return false;
+      if (!tagScopeMatches(row.progress.tagIds, tagScope)) return false;
       if (needle !== '' && !row.searchHaystack.includes(needle)) return false;
       return true;
     });
-  }, [allRows, filter, categoryScope, needle]);
+  }, [allRows, linkState.filter, tagScope, needle]);
 
   // Incremental rendering: only mount a small batch of cards initially and
   // append more as the list scrolls, so navigation stays instant with large
   // vocabularies (thousands of saved words).
-  const listResetKey = `${filter}|${categoryScope}|${needle}`;
+  const tagScopeKey = linkState.untagged
+    ? 'untagged'
+    : linkState.selectedTagIds.length > 0
+      ? `${linkState.selectedTagIds.join(',')}:${linkState.tagMatch}`
+      : 'all';
+  const listResetKey = `${linkState.filter}|${tagScopeKey}|${needle}`;
   const [limitState, setLimitState] = useState({
     key: listResetKey,
     limit: VOCAB_PAGE_SIZE,
@@ -327,40 +645,112 @@ export function VocabPage() {
   const hasSavedWords = counts.all > 0;
 
   function resetFilters() {
-    setFilter('all');
-    setQuery('');
-    setCategoryFilter('all');
+    applyLinkState({
+      filter: 'all',
+      query: '',
+      selectedTagIds: [],
+      untagged: false,
+      tagMatch: 'any',
+      editTagsEntryId: null,
+    });
+  }
+
+  function toggleTagFilter(tagId: number) {
+    const selected = linkState.selectedTagIds.includes(tagId)
+      ? linkState.selectedTagIds.filter((id) => id !== tagId)
+      : [...linkState.selectedTagIds, tagId].sort((a, b) => a - b);
+    applyLinkState({
+      selectedTagIds: selected,
+      untagged: false,
+      tagMatch: selected.length >= 2 ? linkState.tagMatch : 'any',
+    });
+  }
+
+  function toggleUntaggedFilter() {
+    applyLinkState({
+      untagged: !linkState.untagged,
+      selectedTagIds: [],
+      tagMatch: 'any',
+    });
+  }
+
+  function clearTagFilters() {
+    applyLinkState({ selectedTagIds: [], untagged: false, tagMatch: 'any' });
+  }
+
+  function setTagMatch(match: TagMatch) {
+    applyLinkState({
+      tagMatch: linkState.selectedTagIds.length >= 2 && !linkState.untagged ? match : 'any',
+    });
+  }
+
+  function toggleTagEditor(entryId: number) {
+    applyLinkState({
+      editTagsEntryId: linkState.editTagsEntryId === entryId ? null : entryId,
+    });
+  }
+
+  function handleToggleWordTag(entryId: number, tagId: number) {
+    try {
+      toggleWordTag(entryId, tagId);
+    } catch (err: any) {
+      const message =
+        err?.message === 'not_found'
+          ? 'That word is no longer available.'
+          : 'That tag is no longer available.';
+      pushFlash('error', message);
+    }
+  }
+
+  function handleCreateTagForWord(entryId: number, rawName: string): boolean {
+    const name = rawName.trim();
+    if (name.length < 1 || name.length > 40) {
+      pushFlash('error', 'Enter a tag name between 1 and 40 characters.');
+      return false;
+    }
+    try {
+      const progress = wordProgress[String(entryId)];
+      if (!progress) {
+        pushFlash('error', 'That word is no longer available.');
+        return false;
+      }
+      const tag = createTag(name);
+      const alreadyAttached = (progress.tagIds ?? []).includes(tag.id);
+      addWordTag(entryId, tag.id);
+      pushFlash(
+        'info',
+        alreadyAttached
+          ? `Tag "${tag.name}" is already on this word.`
+          : `Added tag "${tag.name}" to this word.`,
+      );
+      return true;
+    } catch (err: any) {
+      if (
+        err?.message === 'invalid_tag' ||
+        err?.message === 'blank' ||
+        err?.message === 'too_long'
+      ) {
+        pushFlash('error', 'Enter a tag name between 1 and 40 characters.');
+      } else if (err?.message === 'not_found') {
+        pushFlash('error', 'That word is no longer available.');
+      } else {
+        pushFlash('error', 'Could not add that tag. Please try again.');
+      }
+      return false;
+    }
   }
 
   function handleImportSubmit(e: FormEvent) {
     e.preventDefault();
     setImportError(null);
 
-    const tokens = Array.from(
-      new Set(
-        importText
-          .split(/[,，、\r\n]+/u)
-          .map((token) => token.trim())
-          .filter(Boolean),
-      ),
-    );
-    if (tokens.length === 0) {
-      const message =
-        language === 'ru'
-          ? 'Enter at least one Russian word separated by commas.'
-          : 'Enter at least one Chinese word separated by commas.';
-      setImportError(message);
-      pushFlash('error', message);
-      return;
-    }
-
     let report: ImportResult;
     try {
       report = importWords(importText, {
-        categoryId: importCategoryId ? Number(importCategoryId) : null,
-        categoryName: importNewCategory.trim() || undefined,
+        tagIds: importSelectedTagIds,
+        tagNames: importNewTags,
         status: importStatus as WordStatus,
-        fillCategoryFirst: importFillCategoryFirst,
+        addToExisting: importAddExisting,
       });
     } catch (err: any) {
       let message = 'Could not import those words. Please try again.';
@@ -371,10 +761,11 @@ export function VocabPage() {
             : 'Enter at least one Chinese word separated by commas.';
       } else if (err?.message === 'too_many') {
         message = 'Import at most 500 words at a time.';
+      } else if (err?.message === 'invalid_tag') {
+        message =
+          'That tag is not available. Use owned tags or valid new names (1–40 characters).';
       } else if (err?.message === 'invalid_status') {
         message = 'Choose a valid status: Saved, Learning, or Known.';
-      } else if (err?.message === 'invalid_category') {
-        message = 'That category is not available. Please choose another.';
       }
       setImportError(message);
       pushFlash('error', message);
@@ -383,7 +774,7 @@ export function VocabPage() {
 
     let message: string;
     let kind: 'info' | 'error';
-    if (report.imported > 0 || report.moved > 0) {
+    if (report.imported > 0 || report.updated > 0) {
       message = importSuccessMessage(report);
       kind = 'info';
     } else if (report.duplicates.length > 0 && report.invalid.length === 0) {
@@ -407,16 +798,28 @@ export function VocabPage() {
       return;
     }
 
-    // Success: reset the form, clear filters, and close the panel.
-    setImportOpen(false);
+    // Success: reset the form and filters, close the panel, and show the result.
     setImportText('');
     setImportStatus('learning');
-    setImportCategoryId('');
-    setImportNewCategory('');
-    setImportFillCategoryFirst(false);
+    setImportSelectedTagIds([]);
+    setImportNewTags('');
+    setImportAddExisting(false);
     setImportError(null);
-    resetFilters();
+    applyLinkState({
+      filter: 'all',
+      query: '',
+      selectedTagIds: [],
+      untagged: false,
+      tagMatch: 'any',
+      editTagsEntryId: null,
+      importOpen: false,
+    });
   }
+
+  const importInstruction =
+    language === 'ru'
+      ? 'Paste Russian words separated by commas and choose zero or more tags.'
+      : 'Paste Chinese words separated by commas and choose zero or more tags.';
 
   return (
     <AppShell activeNav="vocab">
@@ -431,30 +834,33 @@ export function VocabPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <Link
-              id="vocab-manage-categories-link"
-              to={languagePath(language, '/vocab/categories')}
+              id="vocab-manage-tags-link"
+              to={languagePath(language, '/vocab/tags')}
               className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-base-300 bg-base-200/60 px-3.5 py-2 text-sm font-semibold text-base-content/80 transition-all duration-150 hover:border-primary/40 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <Icon name="hero-folder" className="size-4" />
-              Categories
+              <Icon name="hero-tag" className="size-4" />
+              Tags
             </Link>
             <button
               id="vocab-import-toggle"
               type="button"
               onClick={() => {
                 setImportError(null);
-                setImportOpen((open) => !open);
+                applyLinkState({ importOpen: !linkState.importOpen });
               }}
-              aria-expanded={importOpen}
+              aria-expanded={linkState.importOpen}
               className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-2 text-sm font-semibold text-primary transition-all duration-150 hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <Icon name={importOpen ? 'hero-x-mark' : 'hero-plus'} className="size-4" />
-              {importOpen ? 'Close' : 'Import'}
+              <Icon
+                name={linkState.importOpen ? 'hero-x-mark' : 'hero-plus'}
+                className="size-4"
+              />
+              {linkState.importOpen ? 'Close' : 'Import'}
             </button>
           </div>
         </header>
 
-        {importOpen && (
+        {linkState.importOpen && (
           <section
             id="vocab-import-panel"
             className="rounded-3xl border border-primary/25 bg-base-200/60 p-5 shadow-sm"
@@ -465,11 +871,7 @@ export function VocabPage() {
               </div>
               <div className="min-w-0">
                 <h2 className="text-base font-semibold tracking-tight">Import words</h2>
-                <p className="mt-0.5 text-sm text-base-content/65">
-                  {language === 'ru'
-                    ? 'Paste Russian words separated by commas and choose a category.'
-                    : 'Paste Chinese words separated by commas and choose a category.'}
-                </p>
+                <p className="mt-0.5 text-sm text-base-content/65">{importInstruction}</p>
               </div>
             </div>
 
@@ -496,79 +898,112 @@ export function VocabPage() {
                 </label>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="fieldset mb-2">
-                  <label htmlFor="vocab-import-status">
-                    <span className="label mb-1">Status</span>
-                    <select
-                      id="vocab-import-status"
-                      name="import[status]"
-                      value={importStatus}
-                      onChange={(e) =>
-                        setImportStatus(e.target.value as 'saved' | 'learning' | 'known')
-                      }
-                      className="w-full select bg-base-100/60"
-                    >
-                      {IMPORT_STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <div className="fieldset mb-2">
-                  <label htmlFor="vocab-import-category">
-                    <span className="label mb-1">Category</span>
-                    <select
-                      id="vocab-import-category"
-                      name="import[category_id]"
-                      value={importCategoryId}
-                      onChange={(e) => setImportCategoryId(e.target.value)}
-                      className="w-full select bg-base-100/60"
-                    >
-                      <option value="">No category</option>
-                      {sortedCategories.map((category) => (
-                        <option key={category.id} value={String(category.id)}>
-                          {category.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+              <div className="fieldset mb-2">
+                <label htmlFor="vocab-import-status">
+                  <span className="label mb-1">Status</span>
+                  <select
+                    id="vocab-import-status"
+                    name="import[status]"
+                    value={importStatus}
+                    onChange={(e) =>
+                      setImportStatus(e.target.value as 'saved' | 'learning' | 'known')
+                    }
+                    className="w-full select bg-base-100/60"
+                  >
+                    {IMPORT_STATUS_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
+              <fieldset id="vocab-import-tags" className="space-y-2">
+                <legend className="text-sm font-medium text-base-content/80">Tags</legend>
+                {sortedTags.length === 0 && (
+                  <p className="text-xs text-base-content/55">
+                    No tags yet — create one below or on the Tags page.
+                  </p>
+                )}
+                {sortedTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {sortedTags.map((tag) => {
+                      const checked = importSelectedTagIds.includes(tag.id);
+                      return (
+                        <label
+                          key={tag.id}
+                          id={`vocab-import-tag-label-${tag.id}`}
+                          htmlFor={`vocab-import-tag-${tag.id}`}
+                          className="cursor-pointer select-none"
+                        >
+                          <input
+                            id={`vocab-import-tag-${tag.id}`}
+                            name="import[tag_ids][]"
+                            type="checkbox"
+                            value={tag.id}
+                            checked={checked}
+                            onChange={(e) =>
+                              setImportSelectedTagIds((prev) =>
+                                e.target.checked
+                                  ? Array.from(new Set([...prev, tag.id])).sort((a, b) => a - b)
+                                  : prev.filter((id) => id !== tag.id),
+                              )
+                            }
+                            className="peer sr-only"
+                          />
+                          <span
+                            className={[
+                              'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary',
+                              checked
+                                ? `${tagChipClass(tag)} border-transparent shadow-sm`
+                                : 'border-base-300/70 bg-base-100/50 text-base-content/65 hover:border-violet-500/35',
+                            ].join(' ')}
+                          >
+                            <Icon name="hero-tag" className="size-3" />
+                            {tag.name}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </fieldset>
+
               <div className="fieldset mb-2">
-                <label htmlFor="vocab-import-new-category">
-                  <span className="label mb-1">Or create a new category</span>
+                <label htmlFor="vocab-import-new-tags">
+                  <span className="label mb-1">Or create new tags</span>
                   <input
-                    id="vocab-import-new-category"
-                    name="import[new_category]"
+                    id="vocab-import-new-tags"
+                    name="import[new_tags]"
                     type="text"
-                    value={importNewCategory}
-                    onChange={(e) => setImportNewCategory(e.target.value)}
-                    placeholder="e.g. Lesson 1"
-                    maxLength={40}
+                    value={importNewTags}
+                    onChange={(e) => setImportNewTags(e.target.value)}
+                    placeholder="e.g. Class 5, Food"
+                    maxLength={200}
                     autoComplete="off"
                     className="w-full input bg-base-100/60"
                   />
                 </label>
+                <p className="mt-1.5 text-xs text-base-content/55">
+                  Separate multiple new tag names with commas (max 40 characters each).
+                </p>
               </div>
 
               <div className="fieldset mb-2">
                 <label
-                  htmlFor="vocab-import-fill-category"
+                  htmlFor="vocab-import-add-existing"
                   className="flex cursor-pointer items-center gap-2 text-sm font-medium text-base-content/80"
                 >
                   <input
-                    id="vocab-import-fill-category"
-                    name="import[fill_category_first]"
+                    id="vocab-import-add-existing"
+                    name="import[add_to_existing]"
                     type="checkbox"
-                    checked={importFillCategoryFirst}
-                    onChange={(e) => setImportFillCategoryFirst(e.target.checked)}
+                    checked={importAddExisting}
+                    onChange={(e) => setImportAddExisting(e.target.checked)}
                     className="checkbox checkbox-sm"
                   />
-                  <span>Fill Category First</span>
+                  <span>Add these tags to words already saved</span>
                 </label>
               </div>
 
@@ -576,7 +1011,7 @@ export function VocabPage() {
                 <p
                   id="vocab-import-error"
                   role="alert"
-                  className="mt-1.5 flex gap-2 items-center text-sm text-error"
+                  className="mt-1.5 flex items-center gap-2 text-sm text-error"
                 >
                   <Icon name="hero-exclamation-circle" className="size-5" />
                   {importError}
@@ -644,18 +1079,26 @@ export function VocabPage() {
             )}
           </div>
 
-          {reviewAllPath && categoryWordCount > 0 && (
+          {reviewAllPath && scopeWordCount > 0 && (
             <Link
-              id="review-entire-category-link"
+              id="review-entire-tag-link"
               to={reviewAllPath}
               className="mt-2.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-primary/35 bg-primary/5 px-4 py-2.5 text-sm font-semibold text-primary transition-colors duration-150 hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <Icon name="hero-rectangle-stack" className="size-4" />
-              Review entire category
+              {reviewAllLabel}
               <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold tabular-nums">
-                {categoryWordCount} {categoryWordCount === 1 ? 'word' : 'words'}
+                {scopeWordCount} {scopeWordCount === 1 ? 'word' : 'words'}
               </span>
             </Link>
+          )}
+          {reviewAllPath && scopeWordCount === 0 && (
+            <p
+              id="review-entire-tag-empty"
+              className="mt-2.5 text-center text-xs font-medium text-base-content/55"
+            >
+              {reviewAllEmpty}
+            </p>
           )}
         </section>
 
@@ -699,19 +1142,15 @@ export function VocabPage() {
         </section>
 
         <div id="vocab-filters" className="space-y-3">
-          <div
-            role="group"
-            aria-label="Filter saved words"
-            className="flex flex-wrap gap-2"
-          >
+          <div role="group" aria-label="Filter saved words" className="flex flex-wrap gap-2">
             {FILTERS.map((key) => {
-              const active = filter === key;
+              const active = linkState.filter === key;
               return (
                 <button
                   key={key}
                   id={`vocab-filter-${key}`}
                   type="button"
-                  onClick={() => setFilter(key)}
+                  onClick={() => applyLinkState({ filter: key })}
                   aria-pressed={active}
                   className={[
                     'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
@@ -736,29 +1175,122 @@ export function VocabPage() {
             })}
           </div>
 
-          {sortedCategories.length > 0 && (
-            <form id="vocab-category-filter-form" onSubmit={(e) => e.preventDefault()}>
-              <div className="fieldset mb-2">
-                <label htmlFor="vocab-category-filter">
-                  <span className="label mb-1">Filter by category</span>
-                  <select
-                    id="vocab-category-filter"
-                    name="category_filter[value]"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="w-full select bg-base-100/60"
+          {sortedTags.length > 0 && (
+            <section
+              id="vocab-tag-filters"
+              className="space-y-2.5 rounded-2xl border border-base-300/60 bg-base-100/40 p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/50">
+                    Filter by tags
+                  </p>
+                  <p className="text-xs text-base-content/55">
+                    Select one or more tags to combine them.
+                  </p>
+                </div>
+                {linkState.selectedTagIds.length >= 2 && !linkState.untagged && (
+                  <div
+                    id="vocab-tag-match-toggle"
+                    role="group"
+                    aria-label="Combine tags"
+                    className="flex items-center gap-1 rounded-full border border-base-300/70 bg-base-200/50 p-0.5"
                   >
-                    <option value="all">All categories</option>
-                    <option value="uncategorized">Uncategorized</option>
-                    {sortedCategories.map((category) => (
-                      <option key={category.id} value={String(category.id)}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <button
+                      id="vocab-tag-match-any"
+                      type="button"
+                      onClick={() => setTagMatch('any')}
+                      aria-pressed={linkState.tagMatch === 'any'}
+                      className={[
+                        'min-h-8 rounded-full px-2.5 py-1 text-[0.68rem] font-semibold transition-colors',
+                        linkState.tagMatch === 'any'
+                          ? 'bg-primary text-primary-content shadow-sm'
+                          : 'text-base-content/60 hover:text-base-content',
+                      ].join(' ')}
+                    >
+                      Any
+                    </button>
+                    <button
+                      id="vocab-tag-match-all"
+                      type="button"
+                      onClick={() => setTagMatch('all')}
+                      aria-pressed={linkState.tagMatch === 'all'}
+                      className={[
+                        'min-h-8 rounded-full px-2.5 py-1 text-[0.68rem] font-semibold transition-colors',
+                        linkState.tagMatch === 'all'
+                          ? 'bg-primary text-primary-content shadow-sm'
+                          : 'text-base-content/60 hover:text-base-content',
+                      ].join(' ')}
+                    >
+                      All
+                    </button>
+                  </div>
+                )}
               </div>
-            </form>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  id="vocab-tag-filter-all"
+                  type="button"
+                  onClick={clearTagFilters}
+                  aria-pressed={linkState.selectedTagIds.length === 0 && !linkState.untagged}
+                  className={[
+                    'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                    linkState.selectedTagIds.length === 0 && !linkState.untagged
+                      ? 'border-primary/50 bg-primary/15 text-primary shadow-sm'
+                      : 'border-base-300/70 bg-base-100/50 text-base-content/65 hover:border-primary/30 hover:bg-base-200/70',
+                  ].join(' ')}
+                >
+                  All
+                  <span className="rounded-full bg-base-300/50 px-1.5 py-0.5 text-[0.62rem] tabular-nums">
+                    {counts.all}
+                  </span>
+                </button>
+                {sortedTags.map((tag) => {
+                  const active = linkState.selectedTagIds.includes(tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      id={`vocab-tag-filter-${tag.id}`}
+                      type="button"
+                      onClick={() => toggleTagFilter(tag.id)}
+                      aria-pressed={active}
+                      className={[
+                        'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        active
+                          ? `${tagChipClass(tag)} border-transparent shadow-sm`
+                          : 'border-base-300/70 bg-base-100/50 text-base-content/65 hover:border-violet-500/35 hover:bg-violet-500/10',
+                      ].join(' ')}
+                    >
+                      <Icon name="hero-tag" className="size-3" />
+                      {tag.name}
+                      <span className="rounded-full bg-base-300/50 px-1.5 py-0.5 text-[0.62rem] tabular-nums">
+                        {tagWordCounts[tag.id] ?? 0}
+                      </span>
+                    </button>
+                  );
+                })}
+                {(untaggedCount > 0 || linkState.untagged) && (
+                  <button
+                    id="vocab-tag-filter-untagged"
+                    type="button"
+                    onClick={toggleUntaggedFilter}
+                    aria-pressed={linkState.untagged}
+                    className={[
+                      'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                      linkState.untagged
+                        ? 'border-primary/50 bg-primary/15 text-primary shadow-sm'
+                        : 'border-base-300/70 bg-base-100/50 text-base-content/65 hover:border-primary/30 hover:bg-base-200/70',
+                    ].join(' ')}
+                  >
+                    Untagged
+                    <span className="rounded-full bg-base-300/50 px-1.5 py-0.5 text-[0.62rem] tabular-nums">
+                      {untaggedCount}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </section>
           )}
 
           <form id="vocab-search-form" onSubmit={(e) => e.preventDefault()}>
@@ -769,8 +1301,10 @@ export function VocabPage() {
                   id="vocab-search"
                   name="query"
                   type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value.slice(0, 80))}
+                  value={linkState.query}
+                  onChange={(e) =>
+                    applyLinkState({ query: e.target.value.slice(0, 80) })
+                  }
                   placeholder={
                     language === 'ru'
                       ? 'Cyrillic, stress marks, or English'
@@ -785,15 +1319,19 @@ export function VocabPage() {
         </div>
 
         <div id="vocab-list" className="space-y-3">
-          {visibleRows.map(({ progress, entry, categoryName }) => (
+          {visibleRows.map(({ progress, entry }) => (
             <VocabCard
               key={entry.id}
               progress={progress}
               entry={entry}
-              categoryName={categoryName}
+              allTags={sortedTags}
+              tagEditorOpen={linkState.editTagsEntryId === entry.id}
               script={language === 'ru' ? 'simplified' : settings.script}
               language={language}
               onMarkWord={markWord}
+              onToggleTagEditor={toggleTagEditor}
+              onToggleWordTag={handleToggleWordTag}
+              onCreateTag={handleCreateTagForWord}
             />
           ))}
         </div>

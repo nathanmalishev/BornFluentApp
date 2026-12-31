@@ -19,6 +19,7 @@ import {
   type Rating,
 } from "./srs";
 import type { DictionaryEntry, WordProgress } from "./types";
+import type { Tag, TagCounts, TagScope } from "./store";
 import {
   levelLabel as languageLabel,
   maxLevel,
@@ -27,19 +28,13 @@ import {
   type LanguageCode,
 } from "./languages";
 
+export type { Tag, TagCounts, TagScope };
+
 export type FlashcardMode = "read" | "listen" | "both";
-export type CategoryScope = "all" | "uncategorized" | number;
+export type TagMatch = "any" | "all";
 
 export interface FlashcardProgress extends WordProgress {
   dictionaryEntry?: DictionaryEntry | null;
-}
-
-export type Category = { id: number; name: string };
-
-export interface CategoryCounts {
-  all: number;
-  uncategorized: number;
-  categories: Record<number, number>;
 }
 
 export interface LevelCounts {
@@ -60,7 +55,8 @@ export const HARD_REQUEUE_MAX_GAP = 4;
 export const MODES: readonly FlashcardMode[] = ["read", "listen", "both"];
 export const URL_PARAM_KEYS = [
   "mode",
-  "category",
+  "tags",
+  "tag_match",
   "level",
   "all",
   "seed",
@@ -305,50 +301,140 @@ export function normalizeLevel(
   return null;
 }
 
-export function normalizeCategory(
-  value: unknown,
-  categories: Category[],
-  hasUncategorized: boolean,
-): string {
-  const trimmed =
-    value === null || value === undefined
-      ? ""
-      : String(value).trim();
-  if (trimmed === "" || trimmed === "all") return "all";
-  if (trimmed === "uncategorized") {
-    return hasUncategorized ? "uncategorized" : "all";
+function parsePositiveId(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return value;
   }
-  if (/^[+-]?\d+$/.test(trimmed)) {
-    const id = Number(trimmed);
-    if (Number.isSafeInteger(id) && categories.some((category) => category.id === id)) {
-      return String(id);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^\+?\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
     }
   }
-  return "all";
+  return null;
 }
 
-export function categoryScope(category: string): CategoryScope {
-  if (category === "all") return "all";
-  if (category === "uncategorized") return "uncategorized";
-  if (/^[+-]?\d+$/.test(category)) {
-    const id = Number(category);
-    if (Number.isSafeInteger(id)) return id;
+function normalizeTagIdList(ids: unknown): number[] {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set<number>();
+  const result: number[] = [];
+  for (const raw of ids) {
+    const id = parsePositiveId(raw);
+    if (id !== null && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
   }
-  return "all";
+  return result.sort((a, b) => a - b);
 }
 
-export function inCategoryScope(
-  progress: Pick<FlashcardProgress, "categoryId">,
-  scope: CategoryScope,
+function progressTagIds(
+  progress: Pick<FlashcardProgress, "tagIds"> | null | undefined,
+): number[] {
+  return normalizeTagIdList(progress?.tagIds ?? []);
+}
+
+function dedupeTags(tags: Tag[] | null | undefined): Tag[] {
+  const byId = new Map<number, Tag>();
+  for (const tag of tags ?? []) {
+    if (
+      tag &&
+      typeof tag.id === "number" &&
+      Number.isInteger(tag.id) &&
+      tag.id > 0 &&
+      typeof tag.name === "string" &&
+      !byId.has(tag.id)
+    ) {
+      byId.set(tag.id, tag);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const byName = a.name.localeCompare(b.name);
+    return byName !== 0 ? byName : a.id - b.id;
+  });
+}
+
+/**
+ * Parses the `tags` query param: `untagged` or comma-separated owned tag ids.
+ * Any `untagged` token wins; invalid/foreign ids are dropped; ids are unique
+ * and sorted. `untagged` is only honoured when the user has untagged words.
+ */
+export function normalizeTagsParam(
+  value: unknown,
+  ownedTags: Array<Pick<Tag, "id">>,
+  hasUntagged: boolean,
+): { tagIds: number[]; untagged: boolean } {
+  if (typeof value !== "string") return { tagIds: [], untagged: false };
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed === "all") return { tagIds: [], untagged: false };
+  if (trimmed === "untagged") {
+    return { tagIds: [], untagged: hasUntagged };
+  }
+  const parts = trimmed
+    .split(/[,，]+/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  if (parts.some((part) => part === "untagged")) {
+    return { tagIds: [], untagged: hasUntagged };
+  }
+  const ownedIds = new Set((ownedTags ?? []).map((tag) => tag.id));
+  const ids = parts
+    .map((part) => parsePositiveId(part))
+    .filter((id): id is number => id !== null)
+    .filter((id) => ownedIds.has(id));
+  return { tagIds: [...new Set(ids)].sort((a, b) => a - b), untagged: false };
+}
+
+/** Canonicalizes the legacy single-category `category` query param into tags. */
+export function normalizeLegacyCategoryParam(
+  value: unknown,
+  ownedTags: Array<Pick<Tag, "id">>,
+  hasUntagged: boolean,
+): { tagIds: number[]; untagged: boolean } {
+  const trimmed =
+    value === null || value === undefined ? "" : String(value).trim();
+  if (trimmed === "" || trimmed === "all") return { tagIds: [], untagged: false };
+  if (trimmed === "uncategorized") {
+    return { tagIds: [], untagged: hasUntagged };
+  }
+  const id = parsePositiveId(trimmed);
+  if (id !== null && (ownedTags ?? []).some((tag) => tag.id === id)) {
+    return { tagIds: [id], untagged: false };
+  }
+  return { tagIds: [], untagged: false };
+}
+
+export function normalizeTagMatch(value: unknown): TagMatch {
+  return value === "all" ? "all" : "any";
+}
+
+export function tagScope(
+  tagIds: number[],
+  untagged: boolean,
+  match: TagMatch = "any",
+): TagScope {
+  if (untagged) return "untagged";
+  const ids = normalizeTagIdList(tagIds);
+  if (ids.length === 0) return "all";
+  return { tagIds: ids, match: normalizeTagMatch(match) };
+}
+
+export function inTagScope(
+  progress: Pick<FlashcardProgress, "tagIds"> | number[] | null | undefined,
+  scope: TagScope | undefined,
 ): boolean {
-  if (scope === "all") return true;
-  if (scope === "uncategorized") {
-    return progress.categoryId === null || progress.categoryId === undefined;
+  if (!scope || scope === "all") return true;
+  const ids = Array.isArray(progress)
+    ? normalizeTagIdList(progress)
+    : progressTagIds(progress);
+  if (scope === "untagged") return ids.length === 0;
+  const selected = normalizeTagIdList(scope.tagIds);
+  if (selected.length === 0) return true;
+  if (scope.match === "all") {
+    return selected.every((id) => ids.includes(id));
   }
-  if (typeof scope === "number") {
-    return progress.categoryId === scope;
-  }
-  return false;
+  return selected.some((id) => ids.includes(id));
 }
 
 export function inHskScope(
@@ -361,104 +447,72 @@ export function inHskScope(
   return typeof hskLevel === "number" && hskLevel === level;
 }
 
-export function categoryLabel(
-  category: string,
-  selectedCategory: Category | null | undefined,
+export function tagFilterLabel(
+  selectedTags: Array<Pick<Tag, "name">> | null | undefined,
+  untagged: boolean,
 ): string | null {
-  if (category === "all") return null;
-  if (category === "uncategorized") return "Uncategorized";
-  if (selectedCategory && typeof selectedCategory.name === "string") {
-    return selectedCategory.name;
-  }
-  return null;
-}
-
-export function categoryOptions(
-  categories: Category[],
-  counts: CategoryCounts,
-  hasUncategorized: boolean,
-): Array<{ id: string; label: string; count: number }> {
-  const all = [
-    { id: "all", label: "All categories", count: counts.all },
-  ];
-  const uncategorized = hasUncategorized
-    ? [
-        {
-          id: "uncategorized",
-          label: "Uncategorized",
-          count: counts.uncategorized,
-        },
-      ]
-    : [];
-  const mapped = categories.map((category) => ({
-    id: String(category.id),
-    label: category.name,
-    count: counts.categories[category.id] ?? 0,
-  }));
-  return [...all, ...uncategorized, ...mapped];
-}
-
-export function categoryOptionLabel(
-  options: Array<{ id: string; label: string }>,
-  category: string,
-): string {
-  return options.find((option) => option.id === category)?.label ?? "All categories";
-}
-
-export function categoryOptionCount(
-  options: Array<{ id: string; count: number }>,
-  category: string,
-): number {
-  return options.find((option) => option.id === category)?.count ?? 0;
-}
-
-export function categorySelectOptions(
-  options: Array<{ id: string; label: string; count: number }>,
-): Array<[string, string]> {
-  return options.map((option) => [
-    `${option.label} (${option.count})`,
-    option.id,
-  ]);
+  if (untagged) return "Untagged";
+  const tags = selectedTags ?? [];
+  if (tags.length === 0) return null;
+  return tags.map((tag) => tag.name).join(", ");
 }
 
 export function emptyStateTitle(
+  tagLabel: string | null | undefined,
+  untagged: boolean,
+  level: number | null | undefined,
+  reviewAll?: boolean,
+  language?: LanguageCode,
+): string;
+export function emptyStateTitle(
   category: string,
-  label: string | null,
+  label: string | null | undefined,
+  level: number | null | undefined,
+  reviewAll?: boolean,
+  language?: LanguageCode,
+): string;
+export function emptyStateTitle(
+  tagOrCategory: string | null | undefined,
+  untaggedOrLabel: boolean | string | null | undefined,
   level: number | null | undefined,
   reviewAll = false,
   language: LanguageCode = "zh",
 ): string {
+  const legacy = typeof untaggedOrLabel !== "boolean";
+  const label = legacy
+    ? tagOrCategory === "all" ||
+      tagOrCategory === null ||
+      tagOrCategory === undefined
+      ? null
+      : tagOrCategory === "uncategorized"
+        ? "Uncategorized"
+        : (untaggedOrLabel ?? null)
+    : untaggedOrLabel
+      ? "Untagged"
+      : (tagOrCategory ?? null);
   const levelName = (value: number) =>
     language === "ru" ? languageLabel(language, value) : `HSK ${value}`;
+  const hasLevel = typeof level === "number" && Number.isInteger(level);
+  const hasLabel = typeof label === "string" && label !== "";
   if (reviewAll) {
-    if (
-      typeof level === "number" &&
-      Number.isInteger(level) &&
-      category !== "all" &&
-      typeof label === "string"
-    ) {
+    if (hasLevel && hasLabel) {
       return `No ${levelName(level)} words in ${label}`;
     }
-    if (typeof level === "number" && Number.isInteger(level)) {
+    if (hasLevel) {
       return `No ${levelName(level)} words`;
     }
-    if (category !== "all" && typeof label === "string") {
+    if (hasLabel) {
       return `No words in ${label}`;
     }
     return "No saved words";
   }
-  if (
-    typeof level === "number" &&
-    Number.isInteger(level) &&
-    category !== "all" &&
-    typeof label === "string"
-  ) {
+  if (hasLevel && hasLabel) {
     return `No ${levelName(level)} words due in ${label}`;
   }
-  if (typeof level === "number" && Number.isInteger(level)) {
+  if (hasLevel) {
     return `No ${levelName(level)} words due`;
   }
-  if (category !== "all" && typeof label === "string") {
+  if (hasLabel) {
     return `No words due in ${label}`;
   }
   return "No words due";
@@ -498,19 +552,19 @@ export function dueWords(
   opts: {
     now?: Date;
     limit?: number | null;
-    category?: CategoryScope;
+    tags?: TagScope;
     hskLevel?: number | null;
     /** Include every word in scope regardless of status or due date. */
     includeNotDue?: boolean;
   } = {},
 ): FlashcardProgress[] {
   const now = opts.now ?? new Date();
-  const scope: CategoryScope = opts.category ?? "all";
+  const scope: TagScope = opts.tags ?? "all";
   const level = opts.hskLevel ?? null;
   const filtered = (progressRows ?? []).filter(
     (progress) =>
       (opts.includeNotDue === true || isDue(progress, now)) &&
-      inCategoryScope(progress, scope) &&
+      inTagScope(progress, scope) &&
       inHskScope(progress, level),
   );
   const dueTime = (progress: FlashcardProgress): number => {
@@ -533,44 +587,49 @@ export function dueWords(
   return filtered;
 }
 
-export function dueCategoryCounts(
+export function dueTagCounts(
   progressRows: FlashcardProgress[],
   opts: { now?: Date; hskLevel?: number | null; includeNotDue?: boolean } = {},
-): CategoryCounts {
+): TagCounts {
   const now = opts.now ?? new Date();
   const level = opts.hskLevel ?? null;
   let all = 0;
-  let uncategorized = 0;
-  const categories: Record<number, number> = {};
+  let untagged = 0;
+  const tags: Record<number, number> = {};
 
   for (const progress of progressRows ?? []) {
-    if ((opts.includeNotDue !== true && !isDue(progress, now)) || !inHskScope(progress, level)) {
+    if (
+      (opts.includeNotDue !== true && !isDue(progress, now)) ||
+      !inHskScope(progress, level)
+    ) {
       continue;
     }
     all += 1;
-    const categoryId = progress.categoryId;
-    if (typeof categoryId === "number" && Number.isInteger(categoryId)) {
-      categories[categoryId] = (categories[categoryId] ?? 0) + 1;
-    } else if (categoryId === null || categoryId === undefined) {
-      uncategorized += 1;
+    const ids = progressTagIds(progress);
+    if (ids.length === 0) {
+      untagged += 1;
+    } else {
+      for (const id of ids) {
+        tags[id] = (tags[id] ?? 0) + 1;
+      }
     }
   }
-  return { all, uncategorized, categories };
+  return { all, untagged, tags };
 }
 
 export function dueLevelCounts(
   progressRows: FlashcardProgress[],
-  opts: { now?: Date; category?: CategoryScope; includeNotDue?: boolean } = {},
+  opts: { now?: Date; tags?: TagScope; includeNotDue?: boolean } = {},
 ): LevelCounts {
   const now = opts.now ?? new Date();
-  const scope: CategoryScope = opts.category ?? "all";
+  const scope: TagScope = opts.tags ?? "all";
   const levels: Record<number, number> = {};
   let all = 0;
 
   for (const progress of progressRows ?? []) {
     if (
       (opts.includeNotDue !== true && !isDue(progress, now)) ||
-      !inCategoryScope(progress, scope)
+      !inTagScope(progress, scope)
     ) {
       continue;
     }
@@ -583,9 +642,9 @@ export function dueLevelCounts(
   return { all, levels };
 }
 
-export function hasUncategorizedWords(progressRows: FlashcardProgress[]): boolean {
+export function hasUntaggedWords(progressRows: FlashcardProgress[]): boolean {
   return (progressRows ?? []).some(
-    (progress) => progress.categoryId === null || progress.categoryId === undefined,
+    (progress) => progressTagIds(progress).length === 0,
   );
 }
 
@@ -740,7 +799,7 @@ export function sessionCapacity(
 export function loadEntries(
   progressRows: FlashcardProgress[],
   entryIds: number[],
-  scope: CategoryScope,
+  scope: TagScope,
   level: number | null,
 ): FlashcardProgress[] {
   if (entryIds.length === 0) return [];
@@ -754,7 +813,7 @@ export function loadEntries(
   for (const entryId of entryIds) {
     const progress = byEntryId.get(entryId);
     if (!progress) continue;
-    if (!inCategoryScope(progress, scope)) continue;
+    if (!inTagScope(progress, scope)) continue;
     if (!inHskScope(progress, level)) continue;
     result.push(progress);
   }
@@ -796,7 +855,7 @@ export function resolveSessionQueue(
   orderIds: number[],
   completed: number,
   progressRows: FlashcardProgress[],
-  scope: CategoryScope,
+  scope: TagScope,
   level: number | null,
   limit: number = SESSION_LIMIT,
   reviewAll = false,
@@ -853,17 +912,19 @@ export function resolveQueue(
 
 export interface FlashcardSession {
   mode: FlashcardMode;
-  category: string;
-  categoryScope: CategoryScope;
+  tagIds: number[];
+  untagged: boolean;
+  tagMatch: TagMatch;
   selectedLevel: number | null;
-  selectedCategory: Category | null;
-  categoryLabel: string | null;
-  categories: Category[];
-  hasCategoryPicker: boolean;
-  categoryOptions: Array<{ id: string; label: string; count: number }>;
+  selectedTags: Tag[];
+  tags: Tag[];
+  tagCounts: TagCounts;
+  hasTagPicker: boolean;
+  hasUntagged: boolean;
+  tagLabel: string | null;
+  tagScope: TagScope;
   levels: number[];
   levelCounts: LevelCounts;
-  categoryCounts: CategoryCounts;
   seed: number;
   queue: FlashcardProgress[];
   current: FlashcardProgress | null;
@@ -882,8 +943,8 @@ export interface FlashcardSession {
 
 export interface BuildFlashcardSessionOptions {
   now?: Date;
-  categories?: Category[];
-  hasUncategorized?: boolean;
+  tags?: Tag[];
+  hasUntagged?: boolean;
   defaultMode?: FlashcardMode;
   randomSeed?: number;
   language?: LanguageCode;
@@ -899,26 +960,45 @@ export function buildFlashcardSession(
   opts: BuildFlashcardSessionOptions = {},
 ): FlashcardSession {
   const now = opts.now ?? new Date();
-  const categories = opts.categories ?? [];
-  const hasUncat = opts.hasUncategorized ?? hasUncategorizedWords(progressRows);
+  const tags = dedupeTags(opts.tags ?? []);
+  const hasUntagged = opts.hasUntagged ?? hasUntaggedWords(progressRows);
   const mode = normalizeMode(params.mode ?? opts.defaultMode ?? "read");
   const reviewAll = truthy(params.all);
 
-  const category = normalizeCategory(params.category, categories, hasUncat);
-  const scope = categoryScope(category);
-  const selectedCategory =
-    categories.find((item) => String(item.id) === category) ?? null;
-  const label = categoryLabel(category, selectedCategory);
+  const rawTagsParam =
+    typeof params.tags === "string" ? params.tags.trim() : "";
+  let selection: { tagIds: number[]; untagged: boolean };
+  if (rawTagsParam !== "") {
+    selection = normalizeTagsParam(rawTagsParam, tags, hasUntagged);
+  } else if (
+    params.category !== undefined &&
+    params.category !== null &&
+    String(params.category).trim() !== ""
+  ) {
+    selection = normalizeLegacyCategoryParam(params.category, tags, hasUntagged);
+  } else {
+    selection = { tagIds: [], untagged: false };
+  }
+  const selectedTagIds = selection.tagIds;
+  const untagged = selection.untagged;
+  let tagMatch = normalizeTagMatch(params.tag_match);
+  if (selectedTagIds.length < 2 || untagged) {
+    tagMatch = "any";
+  }
+  const selectedTags = tags.filter((tag) => selectedTagIds.includes(tag.id));
+  const label = tagFilterLabel(selectedTags, untagged);
+  const scope = tagScope(selectedTagIds, untagged, tagMatch);
+
   const language = opts.language ?? "zh";
   const selectedLevel = normalizeLevel(params.level, language);
-  const categoryCounts = dueCategoryCounts(progressRows, {
+  const tagCounts = dueTagCounts(progressRows, {
     now,
     hskLevel: selectedLevel,
     includeNotDue: reviewAll,
   });
   const levelCounts = dueLevelCounts(progressRows, {
     now,
-    category: scope,
+    tags: scope,
     includeNotDue: reviewAll,
   });
   const levels = levelOptions(levelCounts, selectedLevel, language);
@@ -942,7 +1022,7 @@ export function buildFlashcardSession(
 
   const due = dueWords(progressRows, {
     limit: reviewAll ? null : SESSION_LIMIT,
-    category: scope,
+    tags: scope,
     hskLevel: selectedLevel,
     now,
     includeNotDue: reviewAll,
@@ -999,17 +1079,19 @@ export function buildFlashcardSession(
 
   return {
     mode,
-    category,
-    categoryScope: scope,
+    tagIds: selectedTagIds,
+    untagged,
+    tagMatch,
     selectedLevel,
-    selectedCategory,
-    categoryLabel: label,
-    categories,
-    hasCategoryPicker: categories.length > 0,
-    categoryOptions: categoryOptions(categories, categoryCounts, hasUncat),
+    selectedTags,
+    tags,
+    tagCounts,
+    hasTagPicker: tags.length > 0,
+    hasUntagged,
+    tagLabel: label,
+    tagScope: scope,
     levels,
     levelCounts,
-    categoryCounts,
     seed,
     queue,
     current,
@@ -1117,7 +1199,9 @@ export function applyFlashcardRating(
  */
 export function buildReviewParams(session: {
   mode?: FlashcardMode;
-  category?: string;
+  tagIds?: number[];
+  untagged?: boolean;
+  tagMatch?: TagMatch;
   selectedLevel?: number | null;
   current?: FlashcardProgress | null;
   finished?: boolean;
@@ -1141,8 +1225,19 @@ export function buildReviewParams(session: {
       params[key] = value;
     }
   };
-  if (session.category && session.category !== "all") {
-    put("category", session.category);
+  const tagIds = normalizeTagIdList(session.tagIds ?? []);
+  const untagged = session.untagged === true;
+  if (untagged) {
+    put("tags", "untagged");
+  } else if (tagIds.length > 0) {
+    put("tags", tagIds.join(","));
+  }
+  if (
+    !untagged &&
+    tagIds.length >= 2 &&
+    normalizeTagMatch(session.tagMatch) === "all"
+  ) {
+    put("tag_match", "all");
   }
   if (session.reviewAll) {
     put("all", "true");

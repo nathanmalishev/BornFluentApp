@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent } from '@testing-library/react';
-import { defaultApiMock, renderApp, screen, waitFor } from '../test/utils';
+import { defaultApiMock, renderApp, waitFor } from '../test/utils';
 
 // Shared test harness calls `indexedDB.deleteDatabase` while connections opened
 // by earlier tests in this file remain open, which blocks fake-indexeddb.
@@ -12,6 +12,11 @@ import { kvGet } from '../lib/db';
 const PAST = new Date(Date.now() - 60_000).toISOString();
 const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
 
+const TAGS = [
+  { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
+  { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
+];
+
 function wordProgress(
   dictionaryEntryId: number,
   status: string,
@@ -19,7 +24,7 @@ function wordProgress(
     dueAt?: string | null;
     intervalDays?: number;
     reps?: number;
-    categoryId?: number | null;
+    tagIds?: number[];
   } = {},
 ) {
   return {
@@ -37,7 +42,7 @@ function wordProgress(
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: opts.categoryId ?? null,
+    tagIds: opts.tagIds ?? [],
     referenceSentenceId: null,
     updatedAt: new Date().toISOString(),
   };
@@ -45,6 +50,8 @@ function wordProgress(
 
 const byId = (id: string) => document.getElementById(id);
 const hanzi = () => byId('flashcard-hanzi')?.textContent?.trim() ?? '';
+const hasSettingsDot = () =>
+  byId('flashcard-mobile-settings-button')?.querySelector('span.rounded-full') != null;
 
 describe('FlashcardsPage', () => {
   it('shows a due card, reveals it, applies a rating, and shows the completed summary', async () => {
@@ -169,7 +176,10 @@ describe('FlashcardsPage', () => {
       api: defaultApiMock({ signedIn: true }),
       state: {
         wordProgress: {
-          '14': { ...wordProgress(14, 'needs_practice', { dueAt: PAST }), referenceSentenceId: 101001 },
+          '14': {
+            ...wordProgress(14, 'needs_practice', { dueAt: PAST }),
+            referenceSentenceId: 101001,
+          },
         },
       },
     });
@@ -184,24 +194,45 @@ describe('FlashcardsPage', () => {
     expect(sentence.className).toContain('break-words');
   });
 
-  it('reviews all words in a category when all=true, ignoring due dates and status', async () => {
+  it('shows tag chips for the current card', async () => {
     await renderApp({
-      route: '/vocab/review?category=1&all=true',
+      route: '/vocab/review',
       signedIn: true,
       api: defaultApiMock({ signedIn: true }),
       state: {
-        categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+        tags: TAGS,
         wordProgress: {
-          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, categoryId: 1 }),
-          '13': wordProgress(13, 'learning', { dueAt: FUTURE, categoryId: 1 }),
-          '6': wordProgress(6, 'known', { dueAt: null, categoryId: 1 }),
-          '15': wordProgress(15, 'saved', { dueAt: null, categoryId: 1 }),
-          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, categoryId: null }),
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, tagIds: [1, 2] }),
+        },
+      },
+    });
+
+    expect(byId('flashcard-tag-labels')).toBeNull();
+    expect(byId('flashcard-card-tags')).not.toBeNull();
+    expect(byId('flashcard-card-tag-1')?.textContent).toContain('Food');
+    expect(byId('flashcard-card-tag-2')?.textContent).toContain('Travel');
+  });
+
+  it('reviews all words in a tag when all=true, ignoring due dates and status', async () => {
+    await renderApp({
+      route: '/vocab/review?tags=1&all=true',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        tags: TAGS,
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, tagIds: [1] }),
+          '13': wordProgress(13, 'learning', { dueAt: FUTURE, tagIds: [1] }),
+          '6': wordProgress(6, 'known', { dueAt: null, tagIds: [1] }),
+          '15': wordProgress(15, 'saved', { dueAt: null, tagIds: [1] }),
+          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, tagIds: [] }),
         },
       },
     });
 
     expect(byId('flashcard-all-words-label')?.textContent).toContain('All words');
+    expect(byId('flashcard-tag-label-1')?.textContent).toContain('Food');
+    expect(byId('flashcard-category-label')).toBeNull();
     expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 4');
     expect(byId('flashcard-remaining')?.textContent).toBe('4 remaining');
 
@@ -213,19 +244,19 @@ describe('FlashcardsPage', () => {
     expect(byId('flashcard-remaining')?.textContent).toBe('3 remaining');
   });
 
-  it('can switch from reviewing all words in a category to due-only cards', async () => {
+  it('can switch from reviewing all words in a tag scope to due-only cards', async () => {
     await renderApp({
-      route: '/vocab/review?category=1&all=true',
+      route: '/vocab/review?tags=1&all=true',
       signedIn: true,
       api: defaultApiMock({ signedIn: true }),
       state: {
-        categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+        tags: TAGS,
         wordProgress: {
-          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, categoryId: 1 }),
-          '13': wordProgress(13, 'learning', { dueAt: FUTURE, categoryId: 1 }),
-          '6': wordProgress(6, 'known', { dueAt: null, categoryId: 1 }),
-          '15': wordProgress(15, 'saved', { dueAt: null, categoryId: 1 }),
-          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, categoryId: null }),
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, tagIds: [1] }),
+          '13': wordProgress(13, 'learning', { dueAt: FUTURE, tagIds: [1] }),
+          '6': wordProgress(6, 'known', { dueAt: null, tagIds: [1] }),
+          '15': wordProgress(15, 'saved', { dueAt: null, tagIds: [1] }),
+          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, tagIds: [] }),
         },
       },
     });
@@ -239,6 +270,34 @@ describe('FlashcardsPage', () => {
       expect(byId('flashcard-all-words-label')).toBeNull();
     });
     expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
+  });
+
+  it('canonicalizes a legacy category= link into a tag scope', async () => {
+    await renderApp({
+      route: '/vocab/review?category=1&all=true',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        tags: TAGS,
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, tagIds: [1] }),
+          '13': wordProgress(13, 'known', { dueAt: null, tagIds: [1] }),
+          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, tagIds: [2] }),
+        },
+      },
+    });
+
+    expect(byId('flashcard-category-label')).toBeNull();
+    expect(byId('flashcard-tag-label-1')?.textContent).toContain('Food');
+    expect(byId('flashcard-all-words-label')?.textContent).toContain('All words');
+    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
+
+    fireEvent.click(byId('flashcard-review-due-only')!);
+    await waitFor(() => {
+      expect(byId('flashcard-all-words-label')).toBeNull();
+    });
+    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
+    expect(hanzi()).toBe('苹果');
   });
 
   it('shows the empty state when no words are due', async () => {
@@ -257,7 +316,62 @@ describe('FlashcardsPage', () => {
     expect(byId('flashcard-empty')).not.toBeNull();
     expect(byId('flashcard-empty')?.textContent).toContain('No words due');
     expect(byId('flashcards-empty-back-link')?.getAttribute('href')).toBe('/vocab');
+    expect(byId('review-all-tags')).toBeNull();
+    expect(byId('review-all-in-scope-button')).toBeNull();
     expect(byId('flashcard')).toBeNull();
+  });
+
+  it('shows scoped empty states, review-all-in-scope and review-all-tags links', async () => {
+    const { unmount } = await renderApp({
+      route: '/vocab/review?tags=1',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        tags: TAGS,
+        wordProgress: {
+          '14': wordProgress(14, 'learning', { dueAt: FUTURE, tagIds: [1] }),
+          '13': wordProgress(13, 'known', { dueAt: null, tagIds: [] }),
+        },
+      },
+    });
+
+    expect(byId('flashcard-empty')).not.toBeNull();
+    expect(byId('flashcard-empty')?.textContent).toContain('No words due in Food');
+    expect(byId('review-all-in-scope-button')?.textContent).toContain(
+      'Review all words in Food',
+    );
+    const reviewAllTags = byId('review-all-tags');
+    expect(reviewAllTags?.textContent).toContain('Review all words');
+    expect(reviewAllTags?.getAttribute('href')).toBe('/vocab/review');
+
+    fireEvent.click(byId('review-all-in-scope-button')!);
+    await waitFor(() => {
+      expect(byId('flashcard-all-words-label')?.textContent).toContain('All words');
+    });
+    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
+    expect(hanzi()).toBe('苹果');
+
+    unmount();
+
+    await renderApp({
+      route: '/vocab/review?tags=untagged',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        tags: TAGS,
+        wordProgress: {
+          '14': wordProgress(14, 'learning', { dueAt: PAST, tagIds: [1] }),
+          '13': wordProgress(13, 'learning', { dueAt: FUTURE, tagIds: [] }),
+        },
+      },
+    });
+
+    expect(byId('flashcard-tag-label-untagged')).not.toBeNull();
+    expect(byId('flashcard-empty')?.textContent).toContain('No words due in Untagged');
+    expect(byId('review-all-in-scope-button')?.textContent).toContain(
+      'Review all words in Untagged',
+    );
+    expect(byId('review-all-tags')?.getAttribute('href')).toBe('/vocab/review');
   });
 
   it('switches study mode chips, updates settings, and restores the saved mode', async () => {
@@ -322,69 +436,116 @@ describe('FlashcardsPage', () => {
     expect(byId('flashcard-play-audio')).not.toBeNull();
   });
 
-  it('filters by HSK level and category, and exposes deck settings in the mobile sheet', async () => {
+  it('filters by tags (any/all/untagged) and HSK level on desktop and in the mobile sheet', async () => {
     await renderApp({
       route: '/vocab/review',
       signedIn: true,
       api: defaultApiMock({ signedIn: true }),
       state: {
-        categories: [
-          { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
-          { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
-        ],
+        tags: TAGS,
         wordProgress: {
-          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, categoryId: 1 }),
-          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, categoryId: 1 }),
-          '13': wordProgress(13, 'needs_practice', { dueAt: PAST, categoryId: null }),
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, tagIds: [1, 2] }),
+          '20': wordProgress(20, 'needs_practice', { dueAt: PAST, tagIds: [1, 2] }),
+          '22': wordProgress(22, 'needs_practice', { dueAt: PAST, tagIds: [2] }),
+          '13': wordProgress(13, 'needs_practice', { dueAt: PAST, tagIds: [] }),
         },
       },
     });
 
     expect(byId('flashcard-filters')).not.toBeNull();
-    const select = byId('flashcard-category-select') as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      'All categories (3)',
-      'Uncategorized (1)',
-      'Food (2)',
-      'Travel (0)',
-    ]);
-    expect(byId('flashcard-level-all')?.textContent).toContain('3');
+    expect(byId('flashcard-filters')?.textContent).toContain('Deck filters');
+    expect(byId('flashcard-filters')?.textContent).toContain(
+      'Combine tags and level to focus your review',
+    );
+    expect(byId('flashcard-tag-filters')).not.toBeNull();
+    expect(byId('flashcard-tag-all')?.textContent).toContain('All');
+    expect(byId('flashcard-tag-all')?.textContent).toContain('4');
+    expect(byId('flashcard-tag-1')?.textContent).toContain('Food');
+    expect(byId('flashcard-tag-1')?.textContent).toContain('2');
+    expect(byId('flashcard-tag-2')?.textContent).toContain('Travel');
+    expect(byId('flashcard-tag-2')?.textContent).toContain('3');
+    expect(byId('flashcard-tag-untagged')?.textContent).toContain('Untagged');
+    expect(byId('flashcard-tag-untagged')?.textContent).toContain('1');
+    expect(byId('flashcard-tag-match')).toBeNull();
+
+    expect(byId('flashcard-level-all')?.textContent).toContain('4');
     expect(byId('flashcard-level-1')?.textContent).toContain('HSK 1');
     expect(byId('flashcard-level-2')?.textContent).toContain('HSK 2');
+    expect(byId('flashcard-filter-reset')).toBeNull();
+    expect(hasSettingsDot()).toBe(false);
 
     fireEvent.click(byId('flashcard-level-2')!);
     await waitFor(() => {
-      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
     });
-    expect(hanzi()).toBe('中国');
     expect(byId('flashcard-level-2')?.getAttribute('aria-pressed')).toBe('true');
     expect(byId('flashcard-level-all')?.getAttribute('aria-pressed')).toBe('false');
     expect(byId('flashcard-level-label')?.textContent).toContain('HSK 2');
     expect(byId('flashcard-filter-reset')).not.toBeNull();
+    expect(hasSettingsDot()).toBe(true);
 
-    fireEvent.change(select, { target: { value: '1' } });
+    fireEvent.click(byId('flashcard-tag-1')!);
     await waitFor(() => {
-      expect(byId('flashcard-category-label')?.textContent).toContain('Food');
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
     });
-    expect(byId('flashcard-level-label')?.textContent).toContain('HSK 2');
-    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
     expect(hanzi()).toBe('中国');
+    expect(byId('flashcard-tag-1')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId('flashcard-tag-label-1')?.textContent).toContain('Food');
+    expect(byId('flashcard-tag-label-1')?.getAttribute('aria-label')).toBe(
+      'Remove Food tag filter',
+    );
+    expect(byId('flashcard-tag-match')).toBeNull();
+
+    fireEvent.click(byId('flashcard-tag-2')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
+    });
+    expect(byId('flashcard-tag-label-2')?.textContent).toContain('Travel');
+    expect(byId('flashcard-tag-match')).not.toBeNull();
+    expect(byId('flashcard-tag-match-any')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId('flashcard-tag-match-all')?.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(byId('flashcard-tag-match-all')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
+    });
+    expect(byId('flashcard-tag-match-all')?.getAttribute('aria-pressed')).toBe('true');
+    expect(hanzi()).toBe('中国');
+
+    fireEvent.click(byId('flashcard-tag-label-1')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
+    });
+    expect(byId('flashcard-tag-label-1')).toBeNull();
+    expect(byId('flashcard-tag-label-2')?.textContent).toContain('Travel');
+    expect(byId('flashcard-tag-match')).toBeNull();
+    expect(byId('flashcard-tag-2')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId('flashcard-level-label')?.textContent).toContain('HSK 2');
 
     fireEvent.click(byId('flashcard-filter-reset')!);
     await waitFor(() => {
-      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 3');
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 4');
     });
-    expect(byId('flashcard-category-label')).toBeNull();
+    expect(byId('flashcard-tag-label-1')).toBeNull();
+    expect(byId('flashcard-tag-label-2')).toBeNull();
     expect(byId('flashcard-level-label')).toBeNull();
     expect(byId('flashcard-level-all')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId('flashcard-tag-all')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId('flashcard-filter-reset')).toBeNull();
 
     // Mobile deck settings sheet.
     expect(byId('flashcard-settings-modal')).toBeNull();
     fireEvent.click(byId('flashcard-mobile-settings-button')!);
     expect(byId('flashcard-settings-modal')).not.toBeNull();
     expect(byId('flashcard-settings-title')?.textContent).toBe('Deck settings');
+    expect(byId('flashcard-mobile-tag-filters')).not.toBeNull();
+    expect(byId('flashcard-mobile-tag-all')).not.toBeNull();
+    expect(byId('flashcard-mobile-tag-1')).not.toBeNull();
+    expect(byId('flashcard-mobile-tag-2')).not.toBeNull();
+    expect(byId('flashcard-mobile-tag-untagged')).not.toBeNull();
     expect(byId('flashcard-mobile-level-filters')).not.toBeNull();
     expect(byId('flashcard-mobile-mode-listen')).not.toBeNull();
+    expect(byId('flashcard-mobile-category-menu')).toBeNull();
 
     fireEvent.click(byId('flashcard-mobile-mode-listen')!);
     await waitFor(() => {
@@ -393,18 +554,40 @@ describe('FlashcardsPage', () => {
     expect(byId('flashcard-mode-listen')?.getAttribute('aria-pressed')).toBe('true');
     expect(byId('flashcard-settings-modal')).not.toBeNull();
 
-    expect(byId('flashcard-mobile-category-menu')).toBeNull();
-    fireEvent.click(byId('flashcard-mobile-category-button')!);
-    expect(byId('flashcard-mobile-category-menu')).not.toBeNull();
-    expect(byId('flashcard-mobile-category-option-1')).not.toBeNull();
-    fireEvent.click(byId('flashcard-mobile-category-option-1')!);
+    fireEvent.click(byId('flashcard-mobile-tag-1')!);
     await waitFor(() => {
-      expect(byId('flashcard-category-label')?.textContent).toContain('Food');
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
     });
-    expect(byId('flashcard-mobile-category-menu')).toBeNull();
+    expect(byId('flashcard-tag-label-1')?.textContent).toContain('Food');
     expect(byId('flashcard-settings-modal')).not.toBeNull();
-    expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
     expect(byId('flashcard-mobile-filter-reset')).not.toBeNull();
+
+    fireEvent.click(byId('flashcard-mobile-tag-2')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 3');
+    });
+    expect(byId('flashcard-tag-label-2')?.textContent).toContain('Travel');
+    expect(byId('flashcard-mobile-tag-match')).not.toBeNull();
+    expect(byId('flashcard-mobile-tag-match-any')?.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(byId('flashcard-mobile-tag-match-all')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 2');
+    });
+    expect(byId('flashcard-mobile-tag-match-all')?.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(byId('flashcard-mobile-tag-untagged')!);
+    await waitFor(() => {
+      expect(byId('flashcard-progress')?.textContent).toBe('Reviewed 0 of 1');
+    });
+    expect(byId('flashcard-tag-label-untagged')?.textContent).toContain('Untagged');
+    expect(byId('flashcard-tag-label-untagged')?.getAttribute('aria-label')).toBe(
+      'Remove Untagged filter',
+    );
+    expect(byId('flashcard-tag-label-1')).toBeNull();
+    expect(byId('flashcard-tag-label-2')).toBeNull();
+    expect(byId('flashcard-mobile-tag-untagged')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId('flashcard-settings-modal')).not.toBeNull();
 
     fireEvent.click(byId('flashcard-settings-done')!);
     expect(byId('flashcard-settings-modal')).toBeNull();

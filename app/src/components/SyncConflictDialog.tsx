@@ -6,8 +6,8 @@ function conflictTitle(conflict: SyncConflict): string {
   switch (conflict.recordType) {
     case 'wordProgress':
       return 'Word review progress';
-    case 'category':
-      return 'Vocabulary category';
+    case 'tag':
+      return 'Vocabulary tag';
     case 'settings':
       return 'Settings';
     case 'listeningMiss':
@@ -22,8 +22,8 @@ function summarizeValue(conflict: SyncConflict, value: any): string {
   switch (conflict.recordType) {
     case 'wordProgress':
       return [value.status, value.updatedAt].filter(Boolean).join(' · ') || 'updated';
-    case 'category':
-      return value.name ? `"${value.name}"` : 'category';
+    case 'tag':
+      return value.name ? `"${value.name}"` : 'tag';
     case 'listeningMiss':
       return `missed ${value.missCount ?? 1}${typeof value.lastScore === 'number' ? ` · ${value.lastScore}/100` : ''}`;
     case 'settings':

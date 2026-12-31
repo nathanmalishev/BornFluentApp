@@ -4,6 +4,10 @@ import { renderApp, screen, waitFor, defaultApiMock } from '../test/utils';
 import { testStories } from '../test/fixtures';
 import type { CustomStoryRequest } from '../lib/api';
 import type { Story } from '../lib/types';
+import {
+  customWordTagFilterParams,
+  parseCustomWordTagFilter,
+} from './CustomDetailsPage';
 
 const DEFAULT_OPTIONS = {
   voices: [
@@ -251,11 +255,11 @@ describe('Custom story wizard', () => {
       expect(known.container.querySelector('#custom-known-words-info')).toBeInTheDocument(),
     );
     expect(known.container.querySelector('#custom-known-words-info')).toHaveTextContent(
-      'Using 2 word(s) from all categories. Auto level: HSK 1',
+      'Using 2 word(s) from all tags. Auto level: HSK 1',
     );
     expect(known.container.querySelector('#custom-word-list')).not.toBeInTheDocument();
     expect(known.container.querySelector('#custom-story-prompt')).toBeInTheDocument();
-    expect(known.container.querySelector('#custom-word-category')).toBeInTheDocument();
+    expect(known.container.querySelector('#custom-word-tags')).toBeInTheDocument();
     expect(known.container.querySelector('#custom-hsk-level')).not.toBeInTheDocument();
     expect(known.container.querySelector('#custom-auto-level')).toHaveTextContent('Auto · HSK 1');
     expect(known.container.querySelector('#custom-vocab-preference-level')).not.toBeInTheDocument();
@@ -385,22 +389,22 @@ describe('Custom story wizard', () => {
     expect(container.querySelector('#custom-story-submit')).toBeDisabled();
   });
 
-  test('known_words uses a prompt, filters by category, averages the level, and guards empty categories', async () => {
+  test('known_words uses a prompt, filters by tags, averages the level, and guards empty tags', async () => {
     const log: RequestLog = { createBodies: [], validateTexts: [] };
     const { container } = await renderApp({
       route: '/custom/new/known_words',
       signedIn: true,
       state: {
-        categories: [
+        tags: [
           { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
           { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
           { id: 3, name: 'Empty', createdAt: '2026-01-01T00:00:00Z' },
         ],
         wordProgress: {
-          '1': { dictionaryEntryId: 1, status: 'known', categoryId: 1 },
-          '20': { dictionaryEntryId: 20, status: 'learning', categoryId: 1 },
-          '21': { dictionaryEntryId: 21, status: 'saved', categoryId: 2 },
-          '22': { dictionaryEntryId: 22, status: 'new', categoryId: 2 },
+          '1': { dictionaryEntryId: 1, status: 'known', tagIds: [1] },
+          '20': { dictionaryEntryId: 20, status: 'learning', tagIds: [1] },
+          '21': { dictionaryEntryId: 21, status: 'saved', tagIds: [2] },
+          '22': { dictionaryEntryId: 22, status: 'new', tagIds: [2] },
         },
       },
       api: customApi({
@@ -420,7 +424,6 @@ describe('Custom story wizard', () => {
               vocabPreference: body.vocab_preference,
               voice: body.voice,
               wordList: ['你', '中国'],
-              categoryId: body.category_id ?? null,
               status: 'queued',
             }),
           },
@@ -429,16 +432,24 @@ describe('Custom story wizard', () => {
     });
 
     await waitFor(() =>
-      expect(container.querySelector('#custom-word-category')).toBeInTheDocument(),
+      expect(container.querySelector('#custom-word-tags')).toBeInTheDocument(),
     );
-    const categorySelect = container.querySelector('#custom-word-category') as HTMLSelectElement;
-    expect(within(categorySelect).getByText('All categories (3)')).toBeInTheDocument();
-    expect(within(categorySelect).getByText('Food (2)')).toBeInTheDocument();
-    expect(within(categorySelect).getByText('Travel (1)')).toBeInTheDocument();
-    expect(within(categorySelect).getByText('Empty (0)')).toBeInTheDocument();
+    const tagFilters = container.querySelector('#custom-word-tag-filters') as HTMLElement;
+    expect(container.querySelector('#custom-word-tag-all')).toHaveTextContent('All tags (3)');
+    const foodTag = container.querySelector('#custom-word-tag-1') as HTMLElement;
+    const travelTag = container.querySelector('#custom-word-tag-2') as HTMLElement;
+    const emptyTag = container.querySelector('#custom-word-tag-3') as HTMLElement;
+    expect(foodTag).toHaveTextContent('Food');
+    expect(foodTag).toHaveTextContent('2');
+    expect(travelTag).toHaveTextContent('Travel');
+    expect(travelTag).toHaveTextContent('1');
+    expect(emptyTag).toHaveTextContent('Empty');
+    expect(emptyTag).toHaveTextContent('0');
+    expect(container.querySelector('#custom-word-tag-untagged')).toBeNull();
     expect(container.querySelector('#custom-hsk-level')).not.toBeInTheDocument();
+    expect(within(tagFilters).getByText('Food')).toBeInTheDocument();
 
-    fireEvent.change(categorySelect, { target: { value: '1' } });
+    fireEvent.click(foodTag);
     await waitFor(() =>
       expect(container.querySelector('#custom-known-words-info')).toHaveTextContent(
         'Using 2 word(s) from Food. Auto level: HSK 2 (average of the selected words).',
@@ -448,13 +459,19 @@ describe('Custom story wizard', () => {
     expect(within(preview).getByText('你')).toBeInTheDocument();
     expect(within(preview).getByText('中国')).toBeInTheDocument();
 
-    fireEvent.change(categorySelect, { target: { value: '3' } });
+    // Deselect Food and select the empty tag -> guard disabled submit.
+    fireEvent.click(foodTag);
+    fireEvent.click(emptyTag);
     await waitFor(() =>
       expect(container.querySelector('#custom-no-words-notice')).toBeInTheDocument(),
     );
+    expect(container.querySelector('#custom-no-words-notice')).toHaveTextContent(
+      'No saved words in Empty.',
+    );
     expect(container.querySelector('#custom-story-submit')).toBeDisabled();
 
-    fireEvent.change(categorySelect, { target: { value: '1' } });
+    fireEvent.click(emptyTag);
+    fireEvent.click(foodTag);
     fireEvent.change(container.querySelector('#custom-story-prompt')!, {
       target: { value: 'A day at the market' },
     });
@@ -470,25 +487,171 @@ describe('Custom story wizard', () => {
       prompt: 'A day at the market',
       hsk_level: 2,
       max_story_tokens: 120,
-      category_id: 1,
       vocab_preference: 'my_words',
       voice: 'zh-CN-XiaoxiaoNeural',
     });
+    expect(log.createBodies[0]).not.toHaveProperty('category_id');
     const selectedWords = String(log.createBodies[0].word_list_text).split(/\s+/).sort();
     expect(selectedWords).toEqual(['中国', '你'].sort());
   });
 
-  test('prompt and word_list requests can pick a saved-word category as preferred vocabulary', async () => {
+  test('saved-word tag picker supports legacy category URLs, untagged, and ANY/ALL matching', async () => {
+    const log: RequestLog = { createBodies: [], validateTexts: [] };
+    const { container } = await renderApp({
+      route: '/custom/new/known_words?category=1',
+      signedIn: true,
+      state: {
+        tags: [
+          { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
+          { id: 3, name: 'Empty', createdAt: '2026-01-01T00:00:00Z' },
+        ],
+        wordProgress: {
+          '1': { dictionaryEntryId: 1, status: 'known', tagIds: [1] },
+          '20': { dictionaryEntryId: 20, status: 'learning', tagIds: [1, 2] },
+          '21': { dictionaryEntryId: 21, status: 'saved', tagIds: [2] },
+          '23': { dictionaryEntryId: 23, status: 'known', tagIds: [] },
+        },
+      },
+      api: customApi({
+        log,
+        create: (body) => ({
+          __status: 201,
+          body: {
+            request: makeRequest({
+              id: 78,
+              kind: body.kind,
+              format: body.format,
+              prompt: body.prompt || null,
+              hskLevel: body.hsk_level,
+              maxStoryTokens: body.max_story_tokens,
+              creditsCharged: body.max_story_tokens,
+              vocabPreference: body.vocab_preference,
+              voice: body.voice,
+              wordList: ['中国'],
+              status: 'queued',
+            }),
+          },
+        }),
+      }),
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector('#custom-word-tags')).toBeInTheDocument(),
+    );
+    expect(container.querySelector('#custom-word-tag-all')).toHaveTextContent('All tags (4)');
+    expect(container.querySelector('#custom-word-tag-1')).toHaveTextContent('2');
+    expect(container.querySelector('#custom-word-tag-2')).toHaveTextContent('2');
+    expect(container.querySelector('#custom-word-tag-untagged')).toHaveTextContent(
+      'Untagged (1)',
+    );
+
+    // Legacy ?category=1 selects tag 1 on load.
+    expect(container.querySelector('#custom-word-tag-1')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() =>
+      expect(container.querySelector('#custom-known-words-info')).toHaveTextContent(
+        'Using 2 word(s) from Food.',
+      ),
+    );
+
+    // Untagged clears the selected tags and shows the untagged word.
+    fireEvent.click(container.querySelector('#custom-word-tag-untagged')!);
+    expect(container.querySelector('#custom-word-tag-1')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await waitFor(() =>
+      expect(container.querySelector('#custom-known-words-info')).toHaveTextContent(
+        'Using 1 word(s) from untagged words.',
+      ),
+    );
+    let preview = container.querySelector('#custom-known-words-preview') as HTMLElement;
+    expect(within(preview).getByText('故事')).toBeInTheDocument();
+
+    // Select Food + Travel -> defaults to ANY (3 words).
+    fireEvent.click(container.querySelector('#custom-word-tag-1')!);
+    fireEvent.click(container.querySelector('#custom-word-tag-2')!);
+    expect(container.querySelector('#custom-word-tag-match-any')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await waitFor(() =>
+      expect(container.querySelector('#custom-known-words-info')).toHaveTextContent(
+        'Using 3 word(s) from Food, Travel.',
+      ),
+    );
+
+    // ALL requires both tags -> only 中国 (entry 20).
+    fireEvent.click(container.querySelector('#custom-word-tag-match-all')!);
+    await waitFor(() =>
+      expect(container.querySelector('#custom-known-words-info')).toHaveTextContent(
+        'Using 1 word(s) from Food + Travel.',
+      ),
+    );
+    preview = container.querySelector('#custom-known-words-preview') as HTMLElement;
+    expect(within(preview).getByText('中国')).toBeInTheDocument();
+    expect(within(preview).queryByText('你')).not.toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('#custom-story-submit')!);
+    await waitFor(() =>
+      expect(container.querySelector('#custom-stories-step')).toBeInTheDocument(),
+    );
+    expect(log.createBodies).toHaveLength(1);
+    expect(log.createBodies[0]).toMatchObject({
+      kind: 'known_words',
+      hsk_level: 2,
+      vocab_preference: 'my_words',
+    });
+    expect(log.createBodies[0]).not.toHaveProperty('category_id');
+    expect(log.createBodies[0].word_list_text).toBe('中国');
+  });
+
+  test('canonicalizes saved-word tag URL params and replaces legacy category links', () => {
+    expect(parseCustomWordTagFilter(new URLSearchParams('category=2'))).toEqual({
+      tagIds: [2],
+      untagged: false,
+      match: 'any',
+    });
+    expect(
+      customWordTagFilterParams(parseCustomWordTagFilter(new URLSearchParams('category=2'))),
+    ).toEqual({ tags: '2' });
+    expect(
+      customWordTagFilterParams(
+        parseCustomWordTagFilter(new URLSearchParams('category=uncategorized')),
+      ),
+    ).toEqual({ tags: 'untagged' });
+
+    const multi = parseCustomWordTagFilter(
+      new URLSearchParams('tags=3,1&tag_match=all'),
+    );
+    expect(multi).toEqual({ tagIds: [1, 3], untagged: false, match: 'all' });
+    expect(customWordTagFilterParams(multi)).toEqual({ tags: '1,3', tag_match: 'all' });
+
+    const single = parseCustomWordTagFilter(new URLSearchParams('tags=2&tag_match=all'));
+    expect(single.match).toBe('any');
+    expect(customWordTagFilterParams(single)).toEqual({ tags: '2' });
+    expect(
+      parseCustomWordTagFilter(new URLSearchParams('tags=untagged&tag_match=all')),
+    ).toEqual({ tagIds: [], untagged: true, match: 'any' });
+    expect(customWordTagFilterParams({ tagIds: [], untagged: false, match: 'any' })).toEqual(
+      {},
+    );
+  });
+
+  test('prompt and word_list requests can pick saved-word tags as preferred vocabulary', async () => {
     const log: RequestLog = { createBodies: [], validateTexts: [] };
     const state = {
-      categories: [
+      tags: [
         { id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00Z' },
         { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00Z' },
       ],
       wordProgress: {
-        '1': { dictionaryEntryId: 1, status: 'known', categoryId: 1 },
-        '20': { dictionaryEntryId: 20, status: 'learning', categoryId: 1 },
-        '21': { dictionaryEntryId: 21, status: 'saved', categoryId: 2 },
+        '1': { dictionaryEntryId: 1, status: 'known', tagIds: [1] },
+        '20': { dictionaryEntryId: 20, status: 'learning', tagIds: [1] },
+        '21': { dictionaryEntryId: 21, status: 'saved', tagIds: [2] },
       },
     };
     const create = (body: any) => ({
@@ -506,7 +669,6 @@ describe('Custom story wizard', () => {
           vocabPreference: body.vocab_preference,
           voice: body.voice,
           wordList: ['你', '中国'],
-          categoryId: body.category_id ?? null,
           status: 'queued',
         }),
       },
@@ -523,19 +685,18 @@ describe('Custom story wizard', () => {
         prompt.container.querySelector('#custom-voice option[value="zh-CN-YunxiNeural"]'),
       ).toBeInTheDocument(),
     );
-    expect(prompt.container.querySelector('#custom-word-category')).not.toBeInTheDocument();
+    expect(prompt.container.querySelector('#custom-word-tags')).not.toBeInTheDocument();
     fireEvent.change(prompt.container.querySelector('#custom-story-prompt')!, {
       target: { value: 'A day at the market' },
     });
     fireEvent.click(prompt.container.querySelector('#custom-vocab-preference-my_words')!);
     await waitFor(() =>
-      expect(prompt.container.querySelector('#custom-word-category')).toBeInTheDocument(),
+      expect(prompt.container.querySelector('#custom-word-tags')).toBeInTheDocument(),
     );
-    const promptCategory = prompt.container.querySelector(
-      '#custom-word-category',
-    ) as HTMLSelectElement;
-    expect(within(promptCategory).getByText('Food (2)')).toBeInTheDocument();
-    fireEvent.change(promptCategory, { target: { value: '1' } });
+    const promptFoodTag = prompt.container.querySelector('#custom-word-tag-1') as HTMLElement;
+    expect(promptFoodTag).toHaveTextContent('Food');
+    expect(promptFoodTag).toHaveTextContent('2');
+    fireEvent.click(promptFoodTag);
     await waitFor(() =>
       expect(
         prompt.container.querySelector('#custom-known-words-info'),
@@ -550,8 +711,8 @@ describe('Custom story wizard', () => {
       kind: 'prompt',
       prompt: 'A day at the market',
       vocab_preference: 'my_words',
-      category_id: 1,
     });
+    expect(log.createBodies[0]).not.toHaveProperty('category_id');
     expect(
       String(log.createBodies[0].word_list_text).split(/[\s,]+/).filter(Boolean).sort(),
     ).toEqual(['中国', '你'].sort());
@@ -573,11 +734,9 @@ describe('Custom story wizard', () => {
     });
     fireEvent.click(wordList.container.querySelector('#custom-vocab-preference-my_words')!);
     await waitFor(() =>
-      expect(wordList.container.querySelector('#custom-word-category')).toBeInTheDocument(),
+      expect(wordList.container.querySelector('#custom-word-tags')).toBeInTheDocument(),
     );
-    fireEvent.change(wordList.container.querySelector('#custom-word-category')!, {
-      target: { value: '1' },
-    });
+    fireEvent.click(wordList.container.querySelector('#custom-word-tag-1')!);
     fireEvent.click(wordList.container.querySelector('#custom-story-submit')!);
     await waitFor(() =>
       expect(wordList.container.querySelector('#custom-stories-step')).toBeInTheDocument(),
@@ -586,8 +745,8 @@ describe('Custom story wizard', () => {
     expect(log.createBodies[0]).toMatchObject({
       kind: 'word_list',
       vocab_preference: 'my_words',
-      category_id: 1,
     });
+    expect(log.createBodies[0]).not.toHaveProperty('category_id');
     const payloadWords = String(log.createBodies[0].word_list_text)
       .split(/[\s,]+/)
       .filter(Boolean);

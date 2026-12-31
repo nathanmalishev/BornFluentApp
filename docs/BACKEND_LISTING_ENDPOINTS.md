@@ -16,7 +16,7 @@ Request body:
 Behavior:
 - `422 validation_error` with `fields.confirm` when `confirm` is missing/wrong.
 - Delete/erase the user account and associated data: username/password hash, mobile + web tokens,
-  settings, word progress, story progress, categories, listening misses, practice attempts/results
+  settings, word progress, story progress, tags, listening misses, practice attempts/results
   (and per-syllable results), votes/upvotes, custom story requests/generated stories owned by the
   user, reports submitted by the user, block list. Keep anonymous moderation records required for
   abuse handling only where allowed by law (document in privacy policy).

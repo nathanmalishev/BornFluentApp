@@ -13,7 +13,7 @@ BornFluent now supports two study languages: Chinese (`zh`, unchanged default) a
 ## Language config (`app/src/lib/languages.ts`)
 
 - Levels: Chinese `HSK 1–9`; Russian CEFR `A1–C2` mapped to the existing integer `hskLevel` wire field (1..6). All labels/parsing/ranges use `languageConfig` helpers.
-- Features: Russian disables tones/tone colors/tone guesser/number games/listening game/practice assessment; reading aid (`Pinyin`/`Stress marks` modes `off|smart|full`), library, reader, vocab, flashcards, categories, custom stories, community, car mode, Cloze, Daily Challenge (cloze + meaning only), offline/backup/sync remain enabled.
+- Features: Russian disables tones/tone colors/tone guesser/number games/listening game/practice assessment; reading aid (`Pinyin`/`Stress marks` modes `off|smart|full`), library, reader, vocab, flashcards, tags, custom stories, community, car mode, Cloze, Daily Challenge (cloze + meaning only), offline/backup/sync remain enabled.
 - Speech: `zh-CN` voices (Xiaoxiao/Yunxi pool); Russian `ru-RU` voices (Svetlana default, Dariya, Dmitry).
 - Content paths: zh `/content/*` + `/covers/*` + `seed/*`; ru `/content/ru/*` + `/covers/ru/*` + `ru/seed/*`.
 
@@ -30,9 +30,9 @@ BornFluent now supports two study languages: Chinese (`zh`, unchanged default) a
 
 ## State, sync & backup
 
-- Local state schema v3 (`app-state-v1`) has `languages: { zh, ru }` buckets for word progress, story progress, listening misses, custom dictionary entries, activity (tagged with `language`) and daily challenge records; shared settings/categories/retention remain global. Legacy v2 state migrates into `zh` with no loss.
+- Local state schema v3 (`app-state-v1`) has `languages: { zh, ru }` buckets for word progress, story progress, listening misses, custom dictionary entries, activity (tagged with `language`) and daily challenge records; shared settings/tags/retention remain global. Legacy v2 state migrates into `zh` with no loss.
 - Sync outbox v2 (`bf:sync-outbox-v2`) is per language; legacy `bf:sync-outbox-v1` migrates to `zh`. Every `/api/v1` request appends `language=ru` only when Russian is active (zh omits it, keeping the default contract byte-compatible); outbox flush loops all pending language outboxes without mixing IDs. Server `revision` remains global.
-- Backup envelope v2 (`languages: { zh?, ru? }` plus shared settings/retention/categories) exports all local buckets, imports legacy v1 as `zh`, applies replace/merge per included language, and validates custom-entry ID collisions per target language. Preview shows totals and per-language counts.
+- Backup envelope v2 (`languages: { zh?, ru? }` plus shared settings/retention/tags; legacy `categories`/`categoryId` backup fields migrate to tags) exports all local buckets, imports legacy v1 as `zh`, applies replace/merge per included language, and validates custom-entry ID collisions per target language. Preview shows totals and per-language counts.
 - Offline media keys stay namespaced (`seed/...` vs `ru/seed/...`); manifests/pack IDs are language-scoped; Russian has no number pack; `clearMediaCache` clears the shared cache for all languages.
 
 ## API mock (`api-mock`)
@@ -41,7 +41,7 @@ All `/api/v1` routes accept `language=zh|ru` (aliases `zh-cn/chinese/mandarin/ru
 
 ## Screenshots & verification
 
-- Screen list: `app/scripts/screens.mjs` keeps the 18 Chinese screens and adds Russian screens (welcome, library, reader, settings, word sheet, vocab/import, flashcards, custom, community, car mode, account, categories, attribution, gated redirects).
+- Screen list: `app/scripts/screens.mjs` keeps the 18 Chinese screens and adds Russian screens (welcome, library, reader, settings, word sheet, vocab/import, flashcards, custom, community, car mode, account, tags, attribution, gated redirects).
 - Reference baseline: `.claude/plans/russian-language-support/research/ref-ru-screens/`; capture helper `app/scripts/screenshots/capture-reference-ru.mjs`; comparison `app/scripts/screenshots/compare-reference.mjs` (threshold `DIFF_THRESHOLD`, default 0.12). Intentional deviations: `screenshots/ru-intentional-deviations.json`.
 - Perf: `npm run perf:nav` covers Chinese 5-item nav and Russian 4-item nav routes.
 - Verification: `npm run typecheck`, `npm test`, `npx playwright test` (includes `e2e/russian.spec.ts`), `RUN_API_CONTRACT=1 npx vitest run src/lib/api.contract.test.ts`, `cd api-mock && npm test`, `node scripts/validate-content.mjs`, `npm run build`.

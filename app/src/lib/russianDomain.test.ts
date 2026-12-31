@@ -284,7 +284,7 @@ describe('multi-language backup v2 and outbox v2', () => {
       repeatSentence: false,
       repeatPauseSeconds: 3,
     },
-    categories: [{ id: 1, name: 'Shared', createdAt: '2026-01-01T00:00:00Z' }],
+    tags: [{ id: 1, name: 'Shared', createdAt: '2026-01-01T00:00:00Z' }],
     retention: {} as any,
   };
   const progress = (id: number, updatedAt: string) => ({
@@ -297,7 +297,7 @@ describe('multi-language backup v2 and outbox v2', () => {
     lapses: 0,
     knownStreak: 1,
     lastReviewedAt: updatedAt,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: null,
     updatedAt,
   });
@@ -403,8 +403,8 @@ describe('multi-language backup v2 and outbox v2', () => {
       nextSeq: 2,
       settings: null,
       wordProgress: { '9': { seq: 1, queuedAt: '2026-01-01T00:00:00Z', value: { dictionaryEntryId: 9 } } },
-      categories: {},
-      deletedCategories: {},
+      tags: {},
+      deletedTags: {},
       storyProgress: {},
       listeningMisses: {},
       deletedListeningMisses: {},

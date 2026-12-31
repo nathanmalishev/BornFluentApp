@@ -138,14 +138,14 @@ test('vocab: due summary, stats, import words, search', async ({ page, request }
   await expect(page.locator('#vocab-stats')).toContainText('6');
   await expect(page.locator('#start-review-link')).toBeVisible();
 
-  // Import two new words into a category.
+  // Import two new words with a new tag.
   await page.click('#vocab-import-toggle');
   await expect(page.locator('#vocab-import-panel')).toBeVisible();
   await page.fill('#vocab-import-words', '猫, 狗');
   await page.selectOption('#vocab-import-status', 'learning');
-  await page.fill('#vocab-import-new-category', 'Animals');
+  await page.fill('#vocab-import-new-tags', 'Animals');
   await page.click('#vocab-import-submit');
-  await expect(page.getByText('Imported 2 words into Animals')).toBeVisible();
+  await expect(page.getByText('Imported 2 words with tags: Animals')).toBeVisible();
   await expect(page.locator('#vocab-list')).toContainText('猫');
   await expect(page.locator('#vocab-list')).toContainText('狗');
 

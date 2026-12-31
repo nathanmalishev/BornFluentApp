@@ -42,7 +42,67 @@ import {
   type WordListValidationResult,
 } from '../components/community/customHelpers';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { useApp } from '../lib/store';
+import { tagScopeMatches, useApp, type TagScope } from '../lib/store';
+import { tagChipClass } from '../components/vocab/TagChip';
+
+export interface CustomWordTagFilter {
+  tagIds: number[];
+  untagged: boolean;
+  match: 'any' | 'all';
+}
+
+function normalizeCustomTagIds(ids: number[]): number[] {
+  return Array.from(
+    new Set(ids.filter((id) => Number.isInteger(id) && id > 0)),
+  ).sort((a, b) => a - b);
+}
+
+/**
+ * Parses saved-word tag filters from the URL. Canonical params are
+ * `tags=untagged` or `tags=<sorted comma-separated tag ids>` plus
+ * `tag_match=all` when two or more tags are combined with ALL. Legacy
+ * `category=<id>|uncategorized` links are read and canonicalized away by the
+ * page's URL mirror.
+ */
+export function parseCustomWordTagFilter(
+  params: URLSearchParams,
+): CustomWordTagFilter {
+  const rawTags = params.get('tags');
+  const legacy = params.get('category');
+  if (rawTags != null && rawTags.trim() !== '') {
+    const value = rawTags.trim();
+    if (value === 'untagged') return { tagIds: [], untagged: true, match: 'any' };
+    const tagIds = normalizeCustomTagIds(
+      value.split(',').map((part) => Number(part.trim())),
+    );
+    const match =
+      tagIds.length >= 2 && params.get('tag_match') === 'all' ? 'all' : 'any';
+    return { tagIds, untagged: false, match };
+  }
+  if (legacy != null && legacy.trim() !== '' && legacy.trim() !== 'all') {
+    const value = legacy.trim();
+    if (value === 'uncategorized' || value === 'untagged') {
+      return { tagIds: [], untagged: true, match: 'any' };
+    }
+    const id = Number(value);
+    if (Number.isInteger(id) && id > 0) {
+      return { tagIds: [id], untagged: false, match: 'any' };
+    }
+  }
+  return { tagIds: [], untagged: false, match: 'any' };
+}
+
+/** Returns the canonical URL query entries for a saved-word tag filter. */
+export function customWordTagFilterParams(
+  filter: CustomWordTagFilter,
+): { tags?: string; tag_match?: 'all' } {
+  if (filter.untagged) return { tags: 'untagged' };
+  const tagIds = normalizeCustomTagIds(filter.tagIds);
+  if (tagIds.length === 0) return {};
+  const out: { tags?: string; tag_match?: 'all' } = { tags: tagIds.join(',') };
+  if (tagIds.length >= 2 && filter.match === 'all') out.tag_match = 'all';
+  return out;
+}
 
 function FieldError({ id, messages }: { id?: string; messages?: string[] }) {
   if (!messages || messages.length === 0) return null;
@@ -75,7 +135,7 @@ export function CustomDetailsPage() {
 }
 
 function CustomDetails({ kind }: { kind: CustomStoryKind }) {
-  const { user, setCredits, pushFlash, dictionary, wordProgress, categories, recordActivity, language } =
+  const { user, setCredits, pushFlash, dictionary, wordProgress, tags, recordActivity, language } =
     useApp();
   const { accepted, accept } = useTermsAccepted();
   const navigate = useNavigate();
@@ -98,8 +158,8 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     if (legacyTokens != null && legacyTokens > 0) return storyLengthForTokens(legacyTokens);
     return DEFAULT_STORY_LENGTH;
   });
-  const [wordCategory, setWordCategory] = useState(
-    () => searchParams.get('category') || 'all',
+  const [wordTagFilter, setWordTagFilter] = useState<CustomWordTagFilter>(() =>
+    parseCustomWordTagFilter(searchParams),
   );
   const [vocabPreference, setVocabPreference] = useState<CustomVocabPreference>(() =>
     searchParams.get('vocab_preference') === 'my_words' ? 'my_words' : 'level',
@@ -107,6 +167,19 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   const [voice, setVoice] = useState(
     () => searchParams.get('voice') || defaultVoiceForLanguage(language),
   );
+
+  const knownTagIds = useMemo(() => new Set(tags.map((tag) => tag.id)), [tags]);
+  const effectiveTagFilter = useMemo<CustomWordTagFilter>(() => {
+    if (wordTagFilter.untagged) return { tagIds: [], untagged: true, match: 'any' };
+    const tagIds = normalizeCustomTagIds(
+      wordTagFilter.tagIds.filter((id) => knownTagIds.has(id)),
+    );
+    return {
+      tagIds,
+      untagged: false,
+      match: tagIds.length >= 2 ? wordTagFilter.match : 'any',
+    };
+  }, [wordTagFilter, knownTagIds]);
 
   const [options, setOptions] = useState<NormalizedCustomOptions>(
     fallbackCustomOptions(language),
@@ -118,6 +191,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const mirrorReady = useRef(false);
+  const hadLegacyCategoryParam = useRef(searchParams.has('category'));
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -157,12 +231,15 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
   }, [optionsLoaded, options.voices, voice]);
 
   // Mirror the draft into the URL query string like the reference LiveView.
+  // Legacy `?category=` links are rewritten on mount so they canonicalize to
+  // `tags` / `tag_match` immediately.
   useEffect(() => {
     if (!mirrorReady.current) {
       mirrorReady.current = true;
-      return;
+      if (!hadLegacyCategoryParam.current) return;
     }
     const next = new URLSearchParams();
+    const tagParams = customWordTagFilterParams(effectiveTagFilter);
     const entries: [string, string][] = [
       ['title', title],
       ['prompt', prompt],
@@ -170,22 +247,23 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       ['format', format],
       ['length', storyLength],
       ['hsk_level', String(hskLevel)],
-      ['category', wordCategory],
+      ...(tagParams.tags ? ([['tags', tagParams.tags]] as [string, string][]) : []),
+      ...(tagParams.tag_match
+        ? ([['tag_match', tagParams.tag_match]] as [string, string][])
+        : []),
       ['vocab_preference', vocabPreference],
       ['voice', voice],
     ];
     for (const [key, value] of entries) {
       if ((key === 'title' || key === 'prompt' || key === 'word_list') && value === '') continue;
       if (
-        key === 'category' &&
+        (key === 'tags' || key === 'tag_match') &&
         kind !== 'known_words' &&
         vocabPreference !== 'my_words'
       ) {
         continue;
       }
       if ((key === 'hsk_level' || key === 'vocab_preference') && kind === 'known_words') continue;
-      // Only keep non-default category/form values out of the URL when they add noise.
-      if (key === 'category' && value === 'all') continue;
       next.set(key, value);
     }
     setSearchParams(next, { replace: true });
@@ -196,7 +274,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     format,
     storyLength,
     hskLevel,
-    wordCategory,
+    effectiveTagFilter,
     vocabPreference,
     voice,
     kind,
@@ -245,70 +323,65 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     [wordProgress],
   );
 
-  const categoryById = useMemo(
-    () => new Map(categories.map((category) => [category.id, category.name])),
-    [categories],
+  const tagById = useMemo(
+    () => new Map(tags.map((tag) => [tag.id, tag.name])),
+    [tags],
   );
 
   // Saved words available to "My Word List Only": anything not marked "new",
-  // grouped by the category stored on the word progress row.
+  // tagged with the known tags stored on the word progress row.
   const knownWordRows = useMemo(() => {
     const rows: {
       entry: (typeof dictionary)['entries'][number];
       status: string;
-      categoryId: number | null;
+      tagIds: number[];
     }[] = [];
-    const categoryIds = new Set(categories.map((category) => category.id));
     for (const progress of Object.values(wordProgress)) {
       if (!progress || progress.status === 'new') continue;
       const entry = dictionary.byId.get(progress.dictionaryEntryId);
       if (!entry) continue;
-      const rawCategoryId = progress.categoryId;
-      const categoryId =
-        typeof rawCategoryId === 'number' && categoryIds.has(rawCategoryId) ? rawCategoryId : null;
-      rows.push({ entry, status: progress.status, categoryId });
+      const rawTagIds = Array.isArray(progress.tagIds) ? progress.tagIds : [];
+      const tagIds = normalizeCustomTagIds(
+        rawTagIds.filter((id) => knownTagIds.has(id)),
+      );
+      rows.push({ entry, status: progress.status, tagIds });
     }
     return rows.sort((a, b) => a.entry.simplified.localeCompare(b.entry.simplified));
-  }, [wordProgress, dictionary, categories]);
+  }, [wordProgress, dictionary, knownTagIds]);
 
-  const categoryOptions = useMemo(() => {
+  const tagCounts = useMemo(() => {
     const counts = new Map<number, number>();
-    let uncategorized = 0;
+    let untagged = 0;
     for (const row of knownWordRows) {
-      if (row.categoryId == null) uncategorized += 1;
-      else counts.set(row.categoryId, (counts.get(row.categoryId) || 0) + 1);
+      if (row.tagIds.length === 0) {
+        untagged += 1;
+        continue;
+      }
+      for (const tagId of row.tagIds) {
+        counts.set(tagId, (counts.get(tagId) || 0) + 1);
+      }
     }
-    const list: { value: string; label: string; count: number }[] = [
-      { value: 'all', label: 'All categories', count: knownWordRows.length },
-    ];
-    if (uncategorized > 0) {
-      list.push({ value: 'uncategorized', label: 'Uncategorized', count: uncategorized });
-    }
-    const sortedCategories = [...categories].sort((a, b) => a.name.localeCompare(b.name));
-    for (const category of sortedCategories) {
-      list.push({
-        value: String(category.id),
-        label: category.name,
-        count: counts.get(category.id) || 0,
-      });
-    }
-    return list;
-  }, [knownWordRows, categories]);
+    return { counts, untagged };
+  }, [knownWordRows]);
 
-  const effectiveCategory = useMemo(() => {
-    if (categoryOptions.some((option) => option.value === wordCategory)) return wordCategory;
-    return 'all';
-  }, [categoryOptions, wordCategory]);
+  const sortedTags = useMemo(
+    () => [...tags].sort((a, b) => a.name.localeCompare(b.name)),
+    [tags],
+  );
 
-  const selectedKnownRows = useMemo(() => {
-    if (effectiveCategory === 'all') return knownWordRows;
-    if (effectiveCategory === 'uncategorized') {
-      return knownWordRows.filter((row) => row.categoryId == null);
-    }
-    const categoryId = Number(effectiveCategory);
-    if (!Number.isInteger(categoryId)) return knownWordRows;
-    return knownWordRows.filter((row) => row.categoryId === categoryId);
-  }, [knownWordRows, effectiveCategory]);
+  const tagScope = useMemo<TagScope>(() => {
+    if (effectiveTagFilter.untagged) return 'untagged';
+    if (effectiveTagFilter.tagIds.length === 0) return 'all';
+    return {
+      tagIds: effectiveTagFilter.tagIds,
+      match: effectiveTagFilter.match,
+    };
+  }, [effectiveTagFilter]);
+
+  const selectedKnownRows = useMemo(
+    () => knownWordRows.filter((row) => tagScopeMatches(row.tagIds, tagScope)),
+    [knownWordRows, tagScope],
+  );
 
   const selectedKnownWords = useMemo(
     () => selectedKnownRows.map((row) => row.entry.simplified),
@@ -330,11 +403,52 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
 
   const knownWordsCount = selectedKnownRows.length;
 
-  const selectedCategoryLabel = useMemo(() => {
-    if (effectiveCategory === 'uncategorized') return 'Uncategorized';
-    if (effectiveCategory === 'all') return 'all categories';
-    return categoryById.get(Number(effectiveCategory)) || 'selected category';
-  }, [effectiveCategory, categoryById]);
+  const selectedTagsLabel = useMemo(() => {
+    if (effectiveTagFilter.untagged) return 'untagged words';
+    if (effectiveTagFilter.tagIds.length === 0) return 'all tags';
+    const names = effectiveTagFilter.tagIds
+      .map((id) => tagById.get(id))
+      .filter((name): name is string => !!name);
+    if (names.length === 0) return 'selected tags';
+    if (names.length === 1) return names[0];
+    return effectiveTagFilter.match === 'all' ? names.join(' + ') : names.join(', ');
+  }, [effectiveTagFilter, tagById]);
+
+  function toggleWordTag(tagId: number) {
+    setWordTagFilter((prev) => {
+      const base = prev.untagged
+        ? []
+        : normalizeCustomTagIds(prev.tagIds.filter((id) => knownTagIds.has(id)));
+      const tagIds = base.includes(tagId)
+        ? base.filter((id) => id !== tagId)
+        : normalizeCustomTagIds([...base, tagId]);
+      return {
+        tagIds,
+        untagged: false,
+        match: tagIds.length >= 2 ? prev.match : 'any',
+      };
+    });
+  }
+
+  function toggleUntaggedWords() {
+    setWordTagFilter((prev) =>
+      prev.untagged
+        ? { tagIds: [], untagged: false, match: 'any' }
+        : { tagIds: [], untagged: true, match: 'any' },
+    );
+  }
+
+  function clearWordTagFilter() {
+    setWordTagFilter({ tagIds: [], untagged: false, match: 'any' });
+  }
+
+  function setWordTagMatch(match: 'any' | 'all') {
+    setWordTagFilter((prev) => ({
+      ...prev,
+      untagged: false,
+      match: prev.tagIds.length >= 2 ? match : 'any',
+    }));
+  }
 
   const credits = user?.credits ?? 0;
   const lengthBounds = options.maxStoryTokens;
@@ -377,7 +491,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       value: 'my_words',
       label: 'Prefer my word list',
       description:
-        'Pick a category from your saved vocabulary below and weave those words in when they fit.',
+        'Pick tags from your saved vocabulary below and weave those words in when they fit.',
     },
   ];
 
@@ -403,7 +517,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     if (noKnownWords) {
       pushFlash(
         'error',
-        'Pick a category with saved words before generating a custom story.',
+        'Pick tags with saved words before generating a custom story.',
       );
       return;
     }
@@ -411,10 +525,6 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
     setFieldErrors({});
     setSubmitError(null);
 
-    const selectedCategoryId =
-      effectiveCategory === 'all' || effectiveCategory === 'uncategorized'
-        ? null
-        : Number(effectiveCategory);
     const finalHskLevel = kind === 'known_words' ? autoKnownLevel : hskLevel;
     const joinWords = (words: string[]) =>
       words.join(language === 'ru' ? ', ' : ' ');
@@ -441,7 +551,6 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
       vocab_preference: kind === 'known_words' ? 'my_words' : vocabPreference,
       voice,
       max_story_tokens: selectedLengthTokens,
-      ...(usesMyWordList ? { category_id: selectedCategoryId } : {}),
     };
 
     try {
@@ -570,7 +679,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
               >
                 <Icon name="hero-rectangle-stack" className="mt-0.5 size-4 shrink-0" />
                 <span>
-                  No saved words in {selectedCategoryLabel}. Pick another category or save words to
+                  No saved words in {selectedTagsLabel}. Pick different tags or save words to
                   your word list first.
                 </span>
               </div>
@@ -678,23 +787,109 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                     id="custom-word-list-picker"
                     className="space-y-3 rounded-2xl border border-base-300/70 bg-base-100/40 p-3.5"
                   >
-                    <div className="fieldset mb-0">
-                      <label htmlFor="custom-word-category">
-                        <span className="label mb-1">Word list category</span>
-                        <select
-                          id="custom-word-category"
-                          name="custom_story[category]"
-                          value={effectiveCategory}
-                          onChange={(e) => setWordCategory(e.target.value)}
-                          className="w-full select"
+                    <div className="fieldset mb-0" id="custom-word-tags">
+                      <span className="label mb-1">Word list tags</span>
+                      <div
+                        id="custom-word-tag-filters"
+                        className="flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label="Filter saved words by tags"
+                      >
+                        <button
+                          type="button"
+                          id="custom-word-tag-all"
+                          onClick={clearWordTagFilter}
+                          aria-pressed={
+                            !effectiveTagFilter.untagged &&
+                            effectiveTagFilter.tagIds.length === 0
+                          }
+                          className={[
+                            'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                            !effectiveTagFilter.untagged &&
+                            effectiveTagFilter.tagIds.length === 0
+                              ? 'border-primary bg-primary text-primary-content'
+                              : 'border-base-300/70 bg-base-200/50 text-base-content/70 hover:bg-base-300 hover:text-base-content',
+                          ].join(' ')}
                         >
-                          {categoryOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label} ({option.count})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          All tags ({knownWordRows.length})
+                        </button>
+                        {sortedTags.map((tag) => {
+                          const active =
+                            !effectiveTagFilter.untagged &&
+                            effectiveTagFilter.tagIds.includes(tag.id);
+                          const count = tagCounts.counts.get(tag.id) || 0;
+                          return (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              id={`custom-word-tag-${tag.id}`}
+                              onClick={() => toggleWordTag(tag.id)}
+                              aria-pressed={active}
+                              className={[
+                                'inline-flex min-h-10 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                                active
+                                  ? 'border-primary bg-primary text-primary-content'
+                                  : `border-transparent ${tagChipClass(tag)}`,
+                              ].join(' ')}
+                            >
+                              <Icon name="hero-tag" className="size-3" />
+                              <span className="truncate max-w-[10rem]">{tag.name}</span>
+                              <span className="rounded-full bg-base-300/50 px-1.5 py-0.5 text-[0.62rem] tabular-nums">
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {tagCounts.untagged > 0 && (
+                          <button
+                            type="button"
+                            id="custom-word-tag-untagged"
+                            onClick={toggleUntaggedWords}
+                            aria-pressed={effectiveTagFilter.untagged}
+                            className={[
+                              'inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                              effectiveTagFilter.untagged
+                                ? 'border-primary bg-primary text-primary-content'
+                                : 'border-base-300/70 bg-base-200/50 text-base-content/70 hover:bg-base-300 hover:text-base-content',
+                            ].join(' ')}
+                          >
+                            Untagged ({tagCounts.untagged})
+                          </button>
+                        )}
+                      </div>
+                      {!effectiveTagFilter.untagged &&
+                        effectiveTagFilter.tagIds.length >= 2 && (
+                          <div
+                            id="custom-word-tag-match"
+                            className="mt-2 flex items-center gap-1.5"
+                            role="group"
+                            aria-label="Tag match mode"
+                          >
+                            <span className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-base-content/50">
+                              Match
+                            </span>
+                            {(['any', 'all'] as const).map((mode) => {
+                              const active = effectiveTagFilter.match === mode;
+                              return (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  id={`custom-word-tag-match-${mode}`}
+                                  onClick={() => setWordTagMatch(mode)}
+                                  aria-pressed={active}
+                                  className={[
+                                    'min-h-10 rounded-xl border px-3 py-1.5 text-xs font-semibold capitalize transition-colors',
+                                    active
+                                      ? 'border-primary bg-primary text-primary-content'
+                                      : 'border-base-300/70 bg-base-200/50 text-base-content/70 hover:bg-base-300 hover:text-base-content',
+                                  ].join(' ')}
+                                >
+                                  {mode}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                     </div>
 
                     <div
@@ -708,12 +903,12 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                       <span>
                         {knownWordsCount > 0
                           ? kind === 'known_words'
-                            ? `Using ${knownWordsCount} word(s) from ${selectedCategoryLabel}. Auto level: ${levelLabel(
+                            ? `Using ${knownWordsCount} word(s) from ${selectedTagsLabel}. Auto level: ${levelLabel(
                                 language,
                                 autoKnownLevel,
                               )} (average of the selected words). The story will draw only from these words.`
-                            : `Using ${knownWordsCount} word(s) from ${selectedCategoryLabel} as preferred vocabulary. These words will be passed to the story generator and given preference when they fit.`
-                          : `No saved words in ${selectedCategoryLabel}. Pick another category or save words from the reader or vocabulary list first.`}
+                            : `Using ${knownWordsCount} word(s) from ${selectedTagsLabel} as preferred vocabulary. These words will be passed to the story generator and given preference when they fit.`
+                          : `No saved words in ${selectedTagsLabel}. Pick different tags or save words from the reader or vocabulary list first.`}
                       </span>
                     </div>
                     <FieldError id="custom-hsk-level-error" messages={errHsk} />

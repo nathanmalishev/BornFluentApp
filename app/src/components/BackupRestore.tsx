@@ -166,11 +166,11 @@ export function BackupRestore() {
       const summary = applyBackupImport(preview.envelope.data, mode);
       const words = summary.wordProgress.added + summary.wordProgress.updated;
       const stories = summary.storyProgress.added + summary.storyProgress.updated;
-      const categories = summary.categories.added + summary.categories.updated;
+      const tagCount = summary.tags.added + summary.tags.updated;
       const message =
         mode === 'replace'
-          ? `Restored backup: ${words} words, ${stories} stories, ${categories} categories.`
-          : `Merged backup: ${words} words, ${stories} stories, ${categories} categories changed.`;
+          ? `Restored backup: ${words} words, ${stories} stories, ${tagCount} tags.`
+          : `Merged backup: ${words} words, ${stories} stories, ${tagCount} tags changed.`;
       setStatus(message);
       pushFlash('info', message);
       setPreview(null);
@@ -299,9 +299,9 @@ export function BackupRestore() {
               </dd>
             </div>
             <div className="rounded-xl bg-base-100/60 px-3 py-2">
-              <dt className="text-base-content/55">Categories</dt>
-              <dd id="backup-preview-categories" className="font-semibold tabular-nums">
-                {preview.preview.categories}
+              <dt className="text-base-content/55">Tags</dt>
+              <dd id="backup-preview-tags" className="font-semibold tabular-nums">
+                {preview.preview.tags}
               </dd>
             </div>
             <div className="rounded-xl bg-base-100/60 px-3 py-2">

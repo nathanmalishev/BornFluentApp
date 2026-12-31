@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   ackOutboxBatch,
   createEmptyOutbox,
-  enqueueCategory,
-  enqueueDeletedCategory,
+  enqueueTag,
+  enqueueDeletedTag,
   enqueueDeletedListeningMiss,
   enqueueDeletedStoryProgress,
   enqueueDeletedWordProgress,
@@ -39,7 +39,7 @@ describe('syncQueue outbox', () => {
       percentComplete: 10,
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
-    outbox = enqueueCategory(outbox, 7, { id: 3, name: 'Food' });
+    outbox = enqueueTag(outbox, 7, { id: 3, name: 'Food' });
 
     expect(hasPendingOutbox(outbox)).toBe(true);
     const batch = takeOutboxBatch(outbox)!;
@@ -47,6 +47,7 @@ describe('syncQueue outbox', () => {
     expect(batch.payload.wordProgress).toHaveLength(1);
     expect((batch.payload.wordProgress as any[])[0].status).toBe('known');
     expect(batch.payload.storyProgress).toHaveLength(1);
+    expect(batch.payload.tags).toEqual([{ id: 3, name: 'Food' }]);
     expect(batch.payload.categories).toEqual([{ id: 3, name: 'Food' }]);
   });
 
@@ -83,19 +84,67 @@ describe('syncQueue outbox', () => {
     expect(hasPendingOutbox(switched)).toBe(false);
   });
 
-  it('queues category deletions and cancels matching pending updates', () => {
+  it('queues tag deletions and cancels matching pending updates', () => {
     let outbox = createEmptyOutbox(7);
-    outbox = enqueueCategory(outbox, 7, { id: 3, name: 'Food' });
-    outbox = enqueueDeletedCategory(outbox, 7, { id: 3, name: 'Food' });
+    outbox = enqueueTag(outbox, 7, { id: 3, name: 'Food' });
+    outbox = enqueueDeletedTag(outbox, 7, { id: 3, name: 'Food' });
     let batch = takeOutboxBatch(outbox)!;
+    expect(batch.payload.tags).toBeUndefined();
     expect(batch.payload.categories).toBeUndefined();
+    expect(batch.payload.deleteTags).toEqual([3]);
     expect(batch.payload.deleteCategories).toEqual([3]);
 
     // Re-creating the same client id cancels the pending delete.
-    outbox = enqueueCategory(outbox, 7, { id: 3, name: 'Food' });
+    outbox = enqueueTag(outbox, 7, { id: 3, name: 'Food' });
     batch = takeOutboxBatch(outbox)!;
-    expect(batch.payload.deleteCategories).toBeUndefined();
+    expect(batch.payload.deleteTags).toBeUndefined();
+    expect(batch.payload.tags).toHaveLength(1);
     expect(batch.payload.categories).toHaveLength(1);
+  });
+
+  it('serializes word progress with tagIds plus legacy categoryId alias', () => {
+    let outbox = createEmptyOutbox(7);
+    outbox = enqueueWordProgress(outbox, 7, {
+      dictionaryEntryId: 42,
+      status: 'learning',
+      tagIds: [5, 2, 5],
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    outbox = enqueueWordProgress(outbox, 7, {
+      dictionaryEntryId: 43,
+      status: 'known',
+      tagIds: [],
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const batch = takeOutboxBatch(outbox)!;
+    const rows = batch.payload.wordProgress as any[];
+    expect(rows.find((r) => r.dictionaryEntryId === 42)).toMatchObject({
+      tagIds: [2, 5],
+      categoryId: 2,
+    });
+    expect(rows.find((r) => r.dictionaryEntryId === 43)).toMatchObject({
+      tagIds: [],
+      categoryId: null,
+    });
+  });
+
+  it('migrates legacy outbox categories/deletedCategories to tags/deletedTags', () => {
+    const legacy = {
+      userId: 7,
+      nextSeq: 4,
+      settings: null,
+      wordProgress: {},
+      categories: { '3': { seq: 1, queuedAt: '2026-01-01T00:00:00Z', value: { id: 3, name: 'Food' } } },
+      deletedCategories: { '4': { seq: 2, queuedAt: '2026-01-01T00:00:00Z', value: { id: 4, name: 'Old' } } },
+      storyProgress: {},
+      listeningMisses: {},
+      deletedListeningMisses: {},
+    };
+    const outbox = normalizeOutbox(legacy);
+    expect(outbox.tags['3'].value.name).toBe('Food');
+    expect(outbox.deletedTags['4'].value.name).toBe('Old');
+    expect((outbox as any).categories).toBeUndefined();
+    expect((outbox as any).deletedCategories).toBeUndefined();
   });
 
   it('replaces a queued listening miss with a delete (and vice versa)', () => {
@@ -218,8 +267,8 @@ describe('pendingOutboxCount', () => {
     outbox = enqueueSettings(outbox, 1, { theme: 'dark' });
     outbox = enqueueWordProgress(outbox, 1, { dictionaryEntryId: 14, status: 'known' });
     outbox = enqueueWordProgress(outbox, 1, { dictionaryEntryId: 13, status: 'known' });
-    outbox = enqueueCategory(outbox, 1, { id: 1, name: 'Food' });
-    outbox = enqueueDeletedCategory(outbox, 1, { id: 2, name: 'Old' });
+    outbox = enqueueTag(outbox, 1, { id: 1, name: 'Food' });
+    outbox = enqueueDeletedTag(outbox, 1, { id: 2, name: 'Old' });
     outbox = enqueueStoryProgress(outbox, 1, { storyId: 5 });
     outbox = enqueueListeningMiss(outbox, 1, { sentenceId: 9 });
     outbox = enqueueDeletedListeningMiss(outbox, 1, 10);
@@ -287,9 +336,9 @@ describe('detectSyncConflicts', () => {
     expect(detectSyncConflicts({ outbox, remoteWordProgress: {} })).toEqual([]);
   });
 
-  it('detects category, settings, and listening miss conflicts but ignores tombstones/story LWW', () => {
+  it('detects tag, settings, and listening miss conflicts but ignores tombstones/story LWW', () => {
     let outbox = createEmptyOutbox(1);
-    outbox = enqueueCategory(outbox, 1, { id: 3, name: 'Food', createdAt: '2026-01-01T00:00:00Z' });
+    outbox = enqueueTag(outbox, 1, { id: 3, name: 'Food', createdAt: '2026-01-01T00:00:00Z' });
     outbox = enqueueSettings(outbox, 1, { theme: 'dark', fontSize: 'large' });
     outbox = enqueueListeningMiss(outbox, 1, {
       sentenceId: 101,
@@ -299,8 +348,8 @@ describe('detectSyncConflicts', () => {
     });
     const conflicts = detectSyncConflicts({
       outbox,
-      localCategories: [{ id: 3, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
-      remoteCategories: [{ id: 3, name: 'Meals', createdAt: '2026-01-01T00:00:00Z' }],
+      localTags: [{ id: 3, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+      remoteTags: [{ id: 3, name: 'Meals', createdAt: '2026-01-01T00:00:00Z' }],
       remoteSettings: { theme: 'light', fontSize: 'large' },
       remoteListeningMisses: {
         '101': {
@@ -312,19 +361,19 @@ describe('detectSyncConflicts', () => {
       },
     });
     expect(conflicts.map((c) => c.id).sort()).toEqual([
-      'category:3',
       'listeningMiss:101',
       'settings:settings',
+      'tag:3',
     ]);
     expect(conflicts.find((c) => c.id === 'settings:settings')?.localUpdatedAt).toBeTruthy();
 
-    // Deleted categories/listening misses (tombstones) never conflict or resurrect.
+    // Deleted tags/listening misses (tombstones) never conflict or resurrect.
     let tombstoned = createEmptyOutbox(1);
-    tombstoned = enqueueDeletedCategory(tombstoned, 1, { id: 3, name: 'Food' });
+    tombstoned = enqueueDeletedTag(tombstoned, 1, { id: 3, name: 'Food' });
     tombstoned = enqueueDeletedListeningMiss(tombstoned, 1, 101);
     const tombstoneConflicts = detectSyncConflicts({
       outbox: tombstoned,
-      remoteCategories: [{ id: 3, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
+      remoteTags: [{ id: 3, name: 'Food', createdAt: '2026-01-01T00:00:00Z' }],
       remoteListeningMisses: {
         '101': {
           sentenceId: 101,
@@ -341,15 +390,15 @@ describe('detectSyncConflicts', () => {
     let outbox = createEmptyOutbox(1);
     outbox = enqueueSettings(outbox, 1, { theme: 'dark' });
     outbox = enqueueWordProgress(outbox, 1, { dictionaryEntryId: 14, status: 'known' });
-    outbox = enqueueCategory(outbox, 1, { id: 3, name: 'Food' });
+    outbox = enqueueTag(outbox, 1, { id: 3, name: 'Food' });
     outbox = enqueueListeningMiss(outbox, 1, { sentenceId: 101 });
     let next = removeOutboxRecord(outbox, 'wordProgress', '14');
     expect(next.wordProgress).toEqual({});
     expect(next.settings).not.toBeNull();
     next = removeOutboxRecord(next, 'settings', 'settings');
     expect(next.settings).toBeNull();
-    next = removeOutboxRecord(next, 'category', '3');
-    expect(next.categories).toEqual({});
+    next = removeOutboxRecord(next, 'tag', '3');
+    expect(next.tags).toEqual({});
     next = removeOutboxRecord(next, 'listeningMiss', '101');
     expect(next.listeningMisses).toEqual({});
   });

@@ -22,8 +22,8 @@ export interface VocabCarWord {
   pinyin: string;
   definition: string;
   status: string;
-  categoryId: number | null;
-  categoryName: string | null;
+  tagIds: number[];
+  tagNames: string[];
   hskLevel: number | null;
   /** Empty string when the dictionary entry has no stored word clip. */
   audioKey: string;
@@ -55,8 +55,8 @@ export interface VocabCarQueueMeta extends QueueEntryMeta {
   pinyin: string;
   definition: string;
   status: string;
-  categoryId: number | null;
-  categoryName: string | null;
+  tagIds: number[];
+  tagNames: string[];
   hskLevel: number | null;
   mediaKey: string;
 }
@@ -115,7 +115,9 @@ export function buildVocabCarQueue(
   playable.forEach((word, index) => {
     const mediaKey = word.audioKey.trim();
     const groupKey = `vocab:${word.dictionaryEntryId}`;
-    const artistBase = word.categoryName || 'Vocabulary';
+    const tagIds = Array.isArray(word.tagIds) ? word.tagIds : [];
+    const tagNames = Array.isArray(word.tagNames) ? word.tagNames : [];
+    const artistBase = tagNames.find((name) => name.trim() !== '') || 'Vocabulary';
     for (let repeatIndex = 0; repeatIndex < repeatTotal; repeatIndex += 1) {
       const isLast = repeatIndex === repeatTotal - 1;
       const gap = isLast ? pauseMs : 0;
@@ -138,8 +140,8 @@ export function buildVocabCarQueue(
           pinyin: word.pinyin,
           definition: word.definition,
           status: word.status,
-          categoryId: word.categoryId,
-          categoryName: word.categoryName,
+          tagIds,
+          tagNames,
           hskLevel: word.hskLevel,
           mediaKey,
         },

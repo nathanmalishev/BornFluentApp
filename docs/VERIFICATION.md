@@ -85,3 +85,22 @@ The same React bundle and CSS render on all platforms. Remaining pixel differenc
 ## Russian verification
 
 Russian tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.test.tsx`, `app/src/lib/russianDomain.test.ts`, `app/src/pages/russianUi.test.tsx`, `api-mock/test/russian.test.mjs`, `app/e2e/russian.spec.ts`. Content validation: `node scripts/validate-content.mjs`. Screenshot/reference comparison: `app/scripts/screenshots/compare-reference.mjs` + `screenshots/ru-intentional-deviations.json`.
+
+
+## Vocabulary tags migration verification (categories → tags)
+
+Backend reference: `language_app` branch `categories` @ `8418da99` (tags schemas, multi-tag filters, sync legacy aliases, `/vocab/tags`). Device changes mirror that contract with dual read/write compatibility.
+
+| Suite | Command | Result |
+|---|---|---|
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 75 files passed, 1 skipped; 602 passed, 13 skipped |
+| Build | `cd app && npm run build` | PASS |
+| E2E (web mobile) | `cd app && npx playwright test` | 29 passed (incl. new `e2e/tags.spec.ts`) |
+| Mock API | `cd api-mock && npm test` | 27 passed |
+| API contract vs fresh mock | `API_BASE_URL=http://127.0.0.1:8789 RUN_API_CONTRACT=1 npm run test:contract` | 13 passed |
+| Bottom-nav perf | `cd app && npm run perf:nav` | PASS (all budgets met) |
+
+Tag coverage added: persisted state/outbox/backup legacy migration (`src/lib/tags.test.ts`, `syncQueue.test.ts`, `backup.test.ts`), tag CRUD + URL edit (`TagsPage.test.tsx`), multi-tag Vocab filters/editor/import (`VocabPage.test.tsx`), flashcards ANY/ALL/untagged + legacy category params (`flashcards.test.ts`, `FlashcardsPage.test.tsx`), car queue + custom story tag picking, mock sync tag/legacy semantics, contract round-trips, and end-to-end tags flow (create/rename, multi-tag import, filters, scoped review, legacy redirect, delete keeping other tags).
+
+Not run here: native builds/screenshot parity recapture (`screens:web`/`screens:ios`/`screens:android`/`screens:compare`) — screenshot scripts/routes were updated to `/vocab/tags`; recapturing device replays requires the native toolchains/reference backend.

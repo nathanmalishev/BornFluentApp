@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon';
 import { PlecoLink } from '../components/PlecoLink';
 import { entryDisplay, sentenceDisplay } from '../lib/script';
 import { hapticSelection } from '../lib/haptics';
-import { useApp, type Rating } from '../lib/store';
+import { useApp, type Rating, type Tag, type TagCounts } from '../lib/store';
 import { playSentenceClip, playWordClip, stopClip } from '../lib/audio/clipPlayer';
 import {
   RATING_KEYS,
@@ -16,15 +16,14 @@ import {
   buildFlashcardSession,
   buildReviewParams,
   buildSessionParams,
-  categoryScope,
   dueWords as flashDueWords,
   emptyRatings,
   emptyStateTitle,
-  hasUncategorizedWords,
+  hasUntaggedWords,
   levelDotClass,
   modeOptions,
-  normalizeCategory,
   normalizeLevel,
+  normalizeTagMatch,
   parseSeed,
   progressPercent,
   randomSeed,
@@ -32,11 +31,12 @@ import {
   ratingOptions,
   revealCard,
   shuffleEntries,
-  type CategoryCounts,
+  tagScope,
   type FlashcardMode,
   type FlashcardProgress,
   type FlashcardSession,
   type LevelCounts,
+  type TagMatch,
 } from '../lib/flashcards';
 import type { DictionaryEntry } from '../lib/types';
 import {
@@ -44,14 +44,14 @@ import {
   StatusBadge,
   formatDefinitions,
 } from '../components/vocab/vocabShared';
+import { TagChip, tagChipClass } from '../components/vocab/TagChip';
 
-const CATEGORY_DROPDOWN_OPTION_CLASS = {
-  selected:
-    'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg bg-primary/10 px-2.5 py-2 text-left text-xs font-semibold text-primary',
-  unselected:
-    'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-base-content/75 transition-colors hover:bg-base-200 hover:text-base-content',
-};
-
+const TAG_FILTER_BUTTON_BASE =
+  'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+const TAG_FILTER_NEUTRAL =
+  'border-base-300/70 bg-base-100/60 text-base-content/70 hover:border-primary/30 hover:bg-base-200/70';
+const TAG_FILTER_ACTIVE =
+  'border-primary/50 bg-primary/15 text-primary shadow-sm';
 const LEVEL_PILL_CLASS = {
   selected:
     'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[0.68rem] font-semibold text-primary-content shadow-sm transition-all duration-200 sm:min-h-9 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs',
@@ -80,9 +80,11 @@ function stopSpeech() {
   }
 }
 
+const LEGACY_URL_PARAM_KEYS = ['category'] as const;
+
 function paramsEqual(current: URLSearchParams, expected: Record<string, string>): boolean {
   const normalized: Record<string, string> = {};
-  for (const key of URL_PARAM_KEYS) {
+  for (const key of [...URL_PARAM_KEYS, ...LEGACY_URL_PARAM_KEYS]) {
     const value = current.get(key);
     if (value === null || value === '') continue;
     if ((RATING_KEYS as readonly string[]).includes(key) && value === '0') continue;
@@ -136,138 +138,144 @@ function FlashcardModeSelector({
 
 function FlashcardFilterFields({
   prefix,
-  categoryOptions,
-  category,
-  hasCategoryPicker,
+  tags,
+  selectedTagIds,
+  untagged,
+  tagMatch,
+  tagCounts,
+  hasUntagged,
   levels,
   selectedLevel,
   levelCounts,
   language = 'zh',
   stacked = false,
-  categoryOpen = false,
-  onToggleCategory,
-  onSelectCategory,
+  onSetTag,
+  onSetTagMatch,
   onSetLevel,
 }: {
   prefix: string;
-  categoryOptions: Array<{ id: string; label: string; count: number }>;
-  category: string;
-  hasCategoryPicker: boolean;
+  tags: Tag[];
+  selectedTagIds: number[];
+  untagged: boolean;
+  tagMatch: TagMatch;
+  tagCounts: TagCounts;
+  hasUntagged: boolean;
   levels: number[];
   selectedLevel: number | null;
   levelCounts: LevelCounts;
   language?: 'zh' | 'ru';
   stacked?: boolean;
-  categoryOpen?: boolean;
-  onToggleCategory?: () => void;
-  onSelectCategory: (value: string) => void;
+  onSetTag: (value: 'all' | 'untagged' | number) => void;
+  onSetTagMatch: (match: TagMatch) => void;
   onSetLevel: (level: number | null) => void;
 }) {
-  const selectedOption =
-    categoryOptions.find((option) => option.id === category) ?? {
-      id: 'all',
-      label: 'All categories',
-      count: 0,
-    };
+  const allSelected = selectedTagIds.length === 0 && !untagged;
+  const showUntagged = hasUntagged || tagCounts.untagged > 0;
+  const showMatch = selectedTagIds.length >= 2;
   return (
-    <div className={`flex gap-2 sm:items-end sm:gap-3 ${stacked ? 'flex-col' : 'items-center'}`}>
-      {hasCategoryPicker &&
-        (stacked ? (
-          <div id={`${prefix}category-picker`} className="relative w-full space-y-1.5">
-            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
-              Category
-            </p>
+    <div className="space-y-3">
+      {tags.length > 0 && (
+        <div id={`${prefix}tag-filters`} className="space-y-2">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
+            Tags
+          </p>
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              id={`${prefix}category-button`}
-              onClick={onToggleCategory}
-              aria-haspopup="listbox"
-              aria-expanded={categoryOpen}
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-base-300/70 bg-base-100 px-3 py-2 text-left text-sm font-semibold text-base-content transition-colors hover:border-primary/35 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              id={`${prefix}tag-all`}
+              onClick={() => onSetTag('all')}
+              aria-pressed={allSelected}
+              className={`${TAG_FILTER_BUTTON_BASE} ${
+                allSelected ? TAG_FILTER_ACTIVE : TAG_FILTER_NEUTRAL
+              }`}
             >
-              <span className="truncate">{selectedOption.label}</span>
-              <span className="flex shrink-0 items-center gap-1.5 text-base-content/45">
-                <span className="text-xs font-medium tabular-nums">{selectedOption.count}</span>
-                <Icon
-                  name="hero-chevron-down"
-                  className={`size-4 transition-transform ${categoryOpen ? 'rotate-180' : ''}`}
-                />
-              </span>
+              All
+              <span className="tabular-nums opacity-70">{tagCounts.all}</span>
             </button>
-            {categoryOpen && (
-              <div
-                id={`${prefix}category-menu`}
-                role="listbox"
-                aria-label="Review category"
-                className="absolute inset-x-0 top-full z-30 mt-1 max-h-[min(18rem,45vh)] overflow-y-auto rounded-xl border border-base-300/70 bg-base-100 p-1 shadow-2xl"
+            {tags.map((tag) => {
+              const active = selectedTagIds.includes(tag.id);
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  id={`${prefix}tag-${tag.id}`}
+                  onClick={() => onSetTag(tag.id)}
+                  aria-pressed={active}
+                  className={`${TAG_FILTER_BUTTON_BASE} ${
+                    active
+                      ? `${tagChipClass(tag)} border-transparent shadow-sm`
+                      : 'border-base-300/70 bg-base-100/60 text-base-content/70 hover:border-violet-500/35 hover:bg-violet-500/10'
+                  }`}
+                >
+                  <Icon name="hero-tag" className="size-3" />
+                  {tag.name}
+                  <span className="tabular-nums opacity-70">
+                    {tagCounts.tags[tag.id] ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+            {showUntagged && (
+              <button
+                type="button"
+                id={`${prefix}tag-untagged`}
+                onClick={() => onSetTag('untagged')}
+                aria-pressed={untagged}
+                className={`${TAG_FILTER_BUTTON_BASE} ${
+                  untagged ? TAG_FILTER_ACTIVE : TAG_FILTER_NEUTRAL
+                }`}
               >
-                {categoryOptions.map((option) => {
-                  const selected = category === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      id={`${prefix}category-option-${option.id}`}
-                      role="option"
-                      onClick={() => onSelectCategory(option.id)}
-                      aria-selected={selected}
-                      className={
-                        selected
-                          ? CATEGORY_DROPDOWN_OPTION_CLASS.selected
-                          : CATEGORY_DROPDOWN_OPTION_CLASS.unselected
-                      }
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        {selected && (
-                          <Icon name="hero-check" className="size-4 shrink-0 text-primary" />
-                        )}
-                        <span className="truncate">{option.label}</span>
-                      </span>
-                      <span className="shrink-0 text-xs font-medium tabular-nums text-base-content/45">
-                        {option.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                Untagged
+                <span className="tabular-nums opacity-70">{tagCounts.untagged}</span>
+              </button>
             )}
           </div>
-        ) : (
-          <form
-            id={`${prefix}category-picker`}
-            onSubmit={(e) => e.preventDefault()}
-            className="w-[38%] max-w-[9rem] shrink-0 [&_.fieldset]:mb-0 sm:w-auto sm:max-w-xs"
-          >
-            <div className="fieldset mb-0">
-              <select
-                id={`${prefix}category-select`}
-                aria-label="Review category"
-                value={category}
-                onChange={(e) => onSelectCategory(e.target.value)}
-                className="min-h-9 w-full rounded-xl border border-base-300/70 bg-base-200/40 px-2.5 py-1.5 text-xs font-semibold text-base-content focus:border-primary focus:outline-none sm:min-h-11 sm:px-3 sm:py-2 sm:text-sm"
+          {showMatch && (
+            <div
+              id={`${prefix}tag-match`}
+              role="group"
+              aria-label="Combine selected tags"
+              className="inline-flex items-center gap-1 rounded-full border border-base-300/70 bg-base-200/50 p-0.5"
+            >
+              <button
+                type="button"
+                id={`${prefix}tag-match-any`}
+                onClick={() => onSetTagMatch('any')}
+                aria-pressed={tagMatch === 'any'}
+                className={`min-h-8 rounded-full px-2.5 py-1 text-[0.68rem] font-semibold transition-colors ${
+                  tagMatch === 'any'
+                    ? 'bg-primary text-primary-content shadow-sm'
+                    : 'text-base-content/60 hover:text-base-content'
+                }`}
               >
-                {categoryOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label} ({option.count})
-                  </option>
-                ))}
-              </select>
+                Match any
+              </button>
+              <button
+                type="button"
+                id={`${prefix}tag-match-all`}
+                onClick={() => onSetTagMatch('all')}
+                aria-pressed={tagMatch === 'all'}
+                className={`min-h-8 rounded-full px-2.5 py-1 text-[0.68rem] font-semibold transition-colors ${
+                  tagMatch === 'all'
+                    ? 'bg-primary text-primary-content shadow-sm'
+                    : 'text-base-content/60 hover:text-base-content'
+                }`}
+              >
+                Match all
+              </button>
             </div>
-          </form>
-        ))}
+          )}
+        </div>
+      )}
 
       {levels.length > 0 && (
-        <div className={`min-w-0 flex-1 ${stacked ? 'w-full space-y-1.5' : 'sm:space-y-1.5'}`}>
-          <p
-            className={`text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/45 ${
-              stacked ? '' : 'sr-only sm:not-sr-only sm:block'
-            }`}
-          >
-            {language === 'ru' ? 'Level' : 'HSK level'}
+        <div className={`min-w-0 ${stacked ? 'w-full space-y-1.5' : 'space-y-1.5'}`}>
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-base-content/45">
+            Level
           </p>
           <nav
             id={`${prefix}level-filters`}
-            aria-label={language === 'ru' ? 'Filter by level' : 'Filter by HSK level'}
+            aria-label="Filter by level"
             className={`flex gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1.5 sm:pb-0.5 ${
               stacked ? 'flex-wrap overflow-visible' : ''
             }`}
@@ -315,29 +323,30 @@ export function FlashcardsPage() {
     wordProgress,
     dictionary,
     catalog,
-    categories,
+    tags,
     settings,
     updateSettings,
     reviewWord,
-    refreshFromServer, language } = useApp();
+    refreshFromServer,
+    language,
+  } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showSettings, setShowSettings] = useState(false);
-  const [mobileCategoryOpen, setMobileCategoryOpen] = useState(false);
 
   // Background refresh: keep due cards/scheduling in sync with the API.
   useEffect(() => {
     void refreshFromServer();
   }, [refreshFromServer]);
 
-  const flashCategories = useMemo(
+  const flashTags = useMemo<Tag[]>(
     () =>
-      [...categories]
+      [...tags]
         .sort((a, b) => {
           const byName = a.name.localeCompare(b.name);
           return byName !== 0 ? byName : a.id - b.id;
         })
-        .map((category) => ({ id: category.id, name: category.name })),
-    [categories],
+        .map((tag) => ({ ...tag })),
+    [tags],
   );
 
   const progressRows = useMemo<FlashcardProgress[]>(() => {
@@ -355,8 +364,8 @@ export function FlashcardsPage() {
       .filter((row): row is FlashcardProgress => row !== null);
   }, [wordProgress, dictionary]);
 
-  const hasUncategorized = useMemo(
-    () => hasUncategorizedWords(progressRows),
+  const hasUntagged = useMemo(
+    () => hasUntaggedWords(progressRows),
     [progressRows],
   );
 
@@ -378,8 +387,8 @@ export function FlashcardsPage() {
 
   const session: FlashcardSession = buildFlashcardSession(progressRows, sessionParams, {
     now: new Date(),
-    categories: flashCategories,
-    hasUncategorized,
+    tags: flashTags,
+    hasUntagged,
     defaultMode: settings.flashcardMode,
     language,
   });
@@ -414,6 +423,15 @@ export function FlashcardsPage() {
   const cardKey = current ? `${current.dictionaryEntryId}-${session.reviewedCount}` : '';
   const script = language === 'ru' ? 'simplified' : settings.script;
   const displayWord = currentEntry ? entryDisplay(currentEntry, script, language) : '';
+  const currentTagIdSet = new Set(current?.tagIds ?? []);
+  const cardTags = current
+    ? session.tags
+        .filter((tag) => currentTagIdSet.has(tag.id))
+        .sort((a, b) => {
+          const byName = a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+          return byName !== 0 ? byName : a.id - b.id;
+        })
+    : [];
 
   // Audio hook parity with the LiveView `.FlashcardAudio` colocated hook.
   const lastCardKeyRef = useRef<string | null>(null);
@@ -458,7 +476,6 @@ export function FlashcardsPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setShowSettings(false);
-        setMobileCategoryOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -471,15 +488,17 @@ export function FlashcardsPage() {
   }
 
   function startFreshSession(
-    category: string,
+    tagIds: number[],
+    untagged: boolean,
+    tagMatch: TagMatch,
     level: number | null,
     reviewAll: boolean = session.reviewAll,
   ) {
     const seed = randomSeed();
-    const scope = categoryScope(category);
+    const scope = tagScope(tagIds, untagged, tagMatch);
     const due = flashDueWords(progressRows, {
       limit: reviewAll ? null : SESSION_LIMIT,
-      category: scope,
+      tags: scope,
       hskLevel: level,
       now: new Date(),
       includeNotDue: reviewAll,
@@ -488,7 +507,9 @@ export function FlashcardsPage() {
     const first = shuffled[0] ?? null;
     const params = buildReviewParams({
       mode: session.mode,
-      category,
+      tagIds,
+      untagged,
+      tagMatch,
       selectedLevel: level,
       current: first,
       finished: false,
@@ -525,26 +546,93 @@ export function FlashcardsPage() {
 
   function handleSetReviewAll(value: boolean) {
     if (session.reviewAll === value) return;
-    startFreshSession(session.category, session.selectedLevel, value);
+    startFreshSession(
+      session.tagIds,
+      session.untagged,
+      session.tagMatch,
+      session.selectedLevel,
+      value,
+    );
   }
 
-  function handleSetCategory(raw: string) {
-    setMobileCategoryOpen(false);
-    const canonical = normalizeCategory(raw, flashCategories, hasUncategorized);
-    if (canonical === session.category) return;
-    startFreshSession(canonical, session.selectedLevel);
+  function commitTagSelection(tagIds: number[], untagged: boolean, match: TagMatch) {
+    const ownedIds = new Set(flashTags.map((tag) => tag.id));
+    const canonicalIds = [...new Set(tagIds.filter((id) => ownedIds.has(id)))].sort(
+      (a, b) => a - b,
+    );
+    const canonicalUntagged = untagged && hasUntagged;
+    let canonicalMatch = normalizeTagMatch(match);
+    if (canonicalIds.length < 2 || canonicalUntagged) canonicalMatch = 'any';
+    const sameIds =
+      canonicalIds.length === session.tagIds.length &&
+      canonicalIds.every((id, index) => id === session.tagIds[index]);
+    if (
+      sameIds &&
+      canonicalUntagged === session.untagged &&
+      canonicalMatch === session.tagMatch
+    ) {
+      return;
+    }
+    startFreshSession(
+      canonicalIds,
+      canonicalUntagged,
+      canonicalMatch,
+      session.selectedLevel,
+    );
+  }
+
+  function handleSetTag(value: 'all' | 'untagged' | number) {
+    if (value === 'all') {
+      commitTagSelection([], false, 'any');
+      return;
+    }
+    if (value === 'untagged') {
+      if (session.untagged) {
+        commitTagSelection([], false, 'any');
+      } else {
+        commitTagSelection([], true, 'any');
+      }
+      return;
+    }
+    if (!Number.isInteger(value) || value <= 0) return;
+    if (!flashTags.some((tag) => tag.id === value)) return;
+    let nextIds: number[];
+    let nextMatch: TagMatch = session.tagMatch;
+    if (session.untagged) {
+      nextIds = [value];
+      nextMatch = 'any';
+    } else if (session.tagIds.includes(value)) {
+      nextIds = session.tagIds.filter((id) => id !== value);
+      if (nextIds.length < 2) nextMatch = 'any';
+    } else {
+      nextIds = [...session.tagIds, value].sort((a, b) => a - b);
+      if (nextIds.length < 2) nextMatch = 'any';
+    }
+    commitTagSelection(nextIds, false, nextMatch);
+  }
+
+  function handleSetTagMatch(match: TagMatch) {
+    if (session.tagIds.length < 2 || session.untagged) return;
+    const next = normalizeTagMatch(match);
+    if (next === session.tagMatch) return;
+    startFreshSession(session.tagIds, false, next, session.selectedLevel);
   }
 
   function handleSetLevel(value: number | null) {
-    const level = normalizeLevel(value);
+    const level = normalizeLevel(value, language);
     if (level === session.selectedLevel) return;
-    startFreshSession(session.category, level);
+    startFreshSession(session.tagIds, session.untagged, session.tagMatch, level);
   }
 
   function handleClearFilters() {
-    setMobileCategoryOpen(false);
-    if (session.category === 'all' && session.selectedLevel === null) return;
-    startFreshSession('all', null);
+    if (
+      session.tagIds.length === 0 &&
+      !session.untagged &&
+      session.selectedLevel === null
+    ) {
+      return;
+    }
+    startFreshSession([], false, 'any', null);
   }
 
   function handlePlayWord() {
@@ -562,7 +650,8 @@ export function FlashcardsPage() {
     }
   }
 
-  const filtersActive = session.category !== 'all' || session.selectedLevel !== null;
+  const filtersActive =
+    session.tagIds.length > 0 || session.untagged || session.selectedLevel !== null;
   const sentenceAudioKey = reference
     ? reference.sentence.audioKey || reference.chapter?.audioKey || ''
     : '';
@@ -581,14 +670,38 @@ export function FlashcardsPage() {
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Review</p>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight">Flashcards</h1>
-              {session.categoryLabel && (
-                <span
-                  id="flashcard-category-label"
-                  className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2.5 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300"
-                >
-                  <Icon name="hero-folder" className="size-3.5" />
-                  {session.categoryLabel}
-                </span>
+              {(session.tagIds.length > 0 || session.untagged) && (
+                <div id="flashcard-tag-labels" className="flex flex-wrap items-center gap-1.5">
+                  {session.selectedTags.map((tag) => (
+                    <button
+                      key={tag.id}
+                      id={`flashcard-tag-label-${tag.id}`}
+                      type="button"
+                      onClick={() => handleSetTag(tag.id)}
+                      aria-label={`Remove ${tag.name} tag filter`}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${tagChipClass(
+                        tag,
+                      )}`}
+                    >
+                      <Icon name="hero-tag" className="size-3.5" />
+                      {tag.name}
+                      <Icon name="hero-x-mark" className="size-3" />
+                    </button>
+                  ))}
+                  {session.untagged && (
+                    <button
+                      id="flashcard-tag-label-untagged"
+                      type="button"
+                      onClick={() => handleSetTag('untagged')}
+                      aria-label="Remove Untagged filter"
+                      className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary transition-all hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <Icon name="hero-tag" className="size-3.5" />
+                      Untagged
+                      <Icon name="hero-x-mark" className="size-3" />
+                    </button>
+                  )}
+                </div>
               )}
               {session.selectedLevel !== null && (
                 <span
@@ -620,16 +733,13 @@ export function FlashcardsPage() {
                 Due only
               </button>
             )}
-            {(session.hasCategoryPicker ||
+            {(session.tags.length > 0 ||
               session.levels.length > 0 ||
               (current !== null && !session.finished)) && (
               <button
                 type="button"
                 id="flashcard-mobile-settings-button"
-                onClick={() => {
-                  setShowSettings(true);
-                  setMobileCategoryOpen(false);
-                }}
+                onClick={() => setShowSettings(true)}
                 aria-label="Deck settings"
                 className="relative flex size-11 shrink-0 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/70 transition-colors hover:bg-base-200 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:hidden"
               >
@@ -650,7 +760,7 @@ export function FlashcardsPage() {
           </div>
         </header>
 
-        {(session.hasCategoryPicker || session.levels.length > 0) && (
+        {(session.tags.length > 0 || session.levels.length > 0) && (
           <section
             id="flashcard-filters"
             className="hidden space-y-3 rounded-3xl border border-base-300/60 bg-base-100/50 p-4 shadow-sm sm:block"
@@ -665,8 +775,7 @@ export function FlashcardsPage() {
                     Deck filters
                   </p>
                   <p className="hidden truncate text-xs text-base-content/60 sm:block">
-                    Focus your review by category and{' '}
-                    {language === 'ru' ? 'level' : 'HSK level'}
+                    Combine tags and level to focus your review
                   </p>
                 </div>
               </div>
@@ -683,20 +792,22 @@ export function FlashcardsPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:items-end sm:gap-3">
-              <FlashcardFilterFields
-                prefix="flashcard-"
-                categoryOptions={session.categoryOptions}
-                category={session.category}
-                hasCategoryPicker={session.hasCategoryPicker}
-                levels={session.levels}
-                selectedLevel={session.selectedLevel}
-                levelCounts={session.levelCounts}
-                language={language}
-                onSelectCategory={handleSetCategory}
-                onSetLevel={handleSetLevel}
-              />
-            </div>
+            <FlashcardFilterFields
+              prefix="flashcard-"
+              tags={session.tags}
+              selectedTagIds={session.tagIds}
+              untagged={session.untagged}
+              tagMatch={session.tagMatch}
+              tagCounts={session.tagCounts}
+              hasUntagged={session.hasUntagged}
+              levels={session.levels}
+              selectedLevel={session.selectedLevel}
+              levelCounts={session.levelCounts}
+              language={language}
+              onSetTag={handleSetTag}
+              onSetTagMatch={handleSetTagMatch}
+              onSetLevel={handleSetLevel}
+            />
           </section>
         )}
 
@@ -760,8 +871,8 @@ export function FlashcardsPage() {
             </div>
             <h2 className="mt-4 text-lg font-semibold">
               {emptyStateTitle(
-                session.category,
-                session.categoryLabel,
+                session.tagLabel,
+                session.untagged,
                 session.selectedLevel,
                 session.reviewAll,
                 language,
@@ -771,25 +882,25 @@ export function FlashcardsPage() {
               You're all caught up. Save new words while reading or come back later.
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
-              {session.category !== 'all' && !session.reviewAll && (
+              {(session.tagIds.length > 0 || session.untagged) && !session.reviewAll && (
                 <button
-                  id="review-all-in-category-button"
+                  id="review-all-in-scope-button"
                   type="button"
                   onClick={() => handleSetReviewAll(true)}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-primary/40 bg-primary/10 px-5 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <Icon name="hero-arrow-path" className="size-4" />
-                  Review all words in {session.categoryLabel ?? 'this category'}
+                  Review all words in {session.tagLabel ?? 'Untagged'}
                 </button>
               )}
-              {session.category !== 'all' && (
+              {(session.tagIds.length > 0 || session.untagged) && (
                 <Link
-                  id="review-all-categories"
+                  id="review-all-tags"
                   to={languagePath(language, '/vocab/review')}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-110 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <Icon name="hero-rectangle-stack" className="size-4" />
-                  Review all categories
+                  Review all words
                 </Link>
               )}
               <Link
@@ -869,6 +980,19 @@ export function FlashcardsPage() {
                     Card {Math.min(session.reviewedCount + 1, Math.max(session.total, 1))}
                   </span>
                 </div>
+
+                {cardTags.length > 0 && (
+                  <div id="flashcard-card-tags" className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {cardTags.map((tag) => (
+                      <TagChip
+                        key={tag.id}
+                        tag={tag}
+                        id={`flashcard-card-tag-${tag.id}`}
+                        className="text-[0.65rem]"
+                      />
+                    ))}
+                  </div>
+                )}
 
                 <div className="flex min-h-48 flex-col items-center justify-center py-8 text-center">
                   {(session.mode !== 'listen' || session.revealed) && (
@@ -1010,10 +1134,7 @@ export function FlashcardsPage() {
             <button
               type="button"
               id="flashcard-settings-backdrop"
-              onClick={() => {
-                setShowSettings(false);
-                setMobileCategoryOpen(false);
-              }}
+              onClick={() => setShowSettings(false)}
               aria-label="Close deck settings"
               className="absolute inset-0 h-full w-full bg-black/55 backdrop-blur-[2px]"
             ></button>
@@ -1052,10 +1173,7 @@ export function FlashcardsPage() {
                   <button
                     type="button"
                     id="flashcard-settings-close"
-                    onClick={() => {
-                      setShowSettings(false);
-                      setMobileCategoryOpen(false);
-                    }}
+                    onClick={() => setShowSettings(false)}
                     aria-label="Close deck settings"
                     className="flex size-9 items-center justify-center rounded-full border border-base-300/70 bg-base-200/50 text-base-content/65 transition-colors hover:bg-base-200 hover:text-base-content"
                   >
@@ -1065,24 +1183,26 @@ export function FlashcardsPage() {
               </div>
 
               <div className="mt-4 space-y-4">
-                {(session.hasCategoryPicker || session.levels.length > 0) && (
+                {(session.tags.length > 0 || session.levels.length > 0) && (
                   <section className="space-y-2 rounded-2xl border border-base-300/60 bg-base-200/30 p-3">
                     <p className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
                       Focus
                     </p>
                     <FlashcardFilterFields
                       prefix="flashcard-mobile-"
-                      categoryOptions={session.categoryOptions}
-                      category={session.category}
-                      hasCategoryPicker={session.hasCategoryPicker}
+                      tags={session.tags}
+                      selectedTagIds={session.tagIds}
+                      untagged={session.untagged}
+                      tagMatch={session.tagMatch}
+                      tagCounts={session.tagCounts}
+                      hasUntagged={session.hasUntagged}
                       levels={session.levels}
                       selectedLevel={session.selectedLevel}
                       levelCounts={session.levelCounts}
                       language={language}
                       stacked
-                      categoryOpen={mobileCategoryOpen}
-                      onToggleCategory={() => setMobileCategoryOpen((open) => !open)}
-                      onSelectCategory={handleSetCategory}
+                      onSetTag={handleSetTag}
+                      onSetTagMatch={handleSetTagMatch}
                       onSetLevel={handleSetLevel}
                     />
                   </section>
@@ -1105,10 +1225,7 @@ export function FlashcardsPage() {
                 <button
                   type="button"
                   id="flashcard-settings-done"
-                  onClick={() => {
-                    setShowSettings(false);
-                    setMobileCategoryOpen(false);
-                  }}
+                  onClick={() => setShowSettings(false)}
                   className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-content shadow-sm transition-all duration-150 hover:brightness-105 active:scale-[0.99]"
                 >
                   <Icon name="hero-check" className="size-4" />

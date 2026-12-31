@@ -52,7 +52,7 @@ async function seedState(page, { language = 'zh', freshInstall = false } = {}) {
               store.put(
                 {
                   ...current,
-                  schemaVersion: 3,
+                  schemaVersion: 4,
                   preferredLanguage: lang,
                   languageChosen: true,
                 },

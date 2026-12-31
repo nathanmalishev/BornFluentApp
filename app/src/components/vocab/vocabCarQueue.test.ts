@@ -22,7 +22,11 @@ function entry(id: number, word: string, audioKey: string | null): DictionaryEnt
   };
 }
 
-function word(id: number, audioKey: string | null): VocabCarWord {
+function word(
+  id: number,
+  audioKey: string | null,
+  tags: { id: number; name: string }[] = [],
+): VocabCarWord {
   return {
     dictionaryEntryId: id,
     entry: entry(id, `word-${id}`, audioKey),
@@ -30,8 +34,8 @@ function word(id: number, audioKey: string | null): VocabCarWord {
     pinyin: 'pinyin',
     definition: 'meaning',
     status: 'learning',
-    categoryId: null,
-    categoryName: null,
+    tagIds: tags.map((tag) => tag.id),
+    tagNames: tags.map((tag) => tag.name),
     hskLevel: 1,
     audioKey: audioKey ?? '',
   };
@@ -70,6 +74,22 @@ describe('vocabCarQueue', () => {
     expect(drafts[1].meta.wordIndex).toBe(1);
     expect(isVocabCarQueueMeta(drafts[0].meta)).toBe(true);
     expect(isVocabCarQueueMeta({ kind: 'zh' })).toBe(false);
+  });
+
+  it('uses the first tag name for artist metadata and carries all tags', () => {
+    const drafts = buildVocabCarQueue(
+      [
+        word(1, 'a.mp3', [
+          { id: 2, name: 'Food' },
+          { id: 5, name: 'Travel' },
+        ]),
+      ],
+      { pauseSeconds: 3, repeatWord: false },
+    );
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0].meta.artist).toBe('1/1 · Food');
+    expect(drafts[0].meta.tagIds).toEqual([2, 5]);
+    expect(drafts[0].meta.tagNames).toEqual(['Food', 'Travel']);
   });
 
   it('skips words without audio and counts only playable words', () => {

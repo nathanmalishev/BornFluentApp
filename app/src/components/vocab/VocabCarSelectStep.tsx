@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../Icon';
+import { tagScopeMatches, type Tag, type TagScope } from '../../lib/store';
+import { TagChip, tagChipClass } from './TagChip';
 import {
   entrySearchHaystack,
   formatDefinitions,
@@ -27,15 +29,10 @@ const STATUS_FILTER_LABELS: Record<VocabCarStatusFilter, string> = {
   known: 'Known',
 };
 
-export interface VocabCarCategoryOption {
-  id: number;
-  name: string;
-}
-
 export interface VocabCarSelectStepProps {
   rows: VocabCarWord[];
   selectedIds: number[];
-  categories: VocabCarCategoryOption[];
+  tags: Tag[];
   onToggleWord: (entryId: number) => void;
   onSelectWords: (entryIds: number[]) => void;
   onClearSelection: () => void;
@@ -46,7 +43,7 @@ export interface VocabCarSelectStepProps {
 export function VocabCarSelectStep({
   rows,
   selectedIds,
-  categories,
+  tags,
   onToggleWord,
   onSelectWords,
   onClearSelection,
@@ -55,24 +52,31 @@ export function VocabCarSelectStep({
 }: VocabCarSelectStepProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<VocabCarStatusFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [tagMatch, setTagMatch] = useState<'any' | 'all'>('any');
+  const [untaggedOnly, setUntaggedOnly] = useState(false);
   const [page, setPage] = useState(1);
+
+  const tagById = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags]);
+  const tagScope = useMemo<TagScope>(() => {
+    if (untaggedOnly) return 'untagged';
+    if (selectedTagIds.length === 0) return 'all';
+    return {
+      tagIds: selectedTagIds,
+      match: selectedTagIds.length >= 2 ? tagMatch : 'any',
+    };
+  }, [untaggedOnly, selectedTagIds, tagMatch]);
 
   const needle = normalizeSearch(query.trim());
   const filtered = useMemo(() => {
     return rows.filter((row) => {
       if (statusFilter !== 'all' && row.status !== statusFilter) return false;
-      if (categoryFilter === 'uncategorized') {
-        if (row.categoryId != null) return false;
-      } else if (categoryFilter !== 'all') {
-        const requested = Number(categoryFilter);
-        if (!Number.isInteger(requested) || row.categoryId !== requested) return false;
-      }
+      if (!tagScopeMatches(row.tagIds, tagScope)) return false;
       if (needle !== '') {
         const haystack = normalizeSearch(
           [
             entrySearchHaystack(row.entry),
-            row.categoryName || '',
+            ...row.tagNames,
             statusLabel(row.status),
           ].join(' '),
         );
@@ -80,7 +84,22 @@ export function VocabCarSelectStep({
       }
       return true;
     });
-  }, [rows, statusFilter, categoryFilter, needle]);
+  }, [rows, statusFilter, tagScope, needle]);
+
+  function clearTagFilters() {
+    setSelectedTagIds([]);
+    setTagMatch('any');
+    setUntaggedOnly(false);
+  }
+
+  function toggleTagFilter(tagId: number) {
+    setUntaggedOnly(false);
+    const next = selectedTagIds.includes(tagId)
+      ? selectedTagIds.filter((id) => id !== tagId)
+      : [...selectedTagIds, tagId].sort((a, b) => a - b);
+    setSelectedTagIds(next);
+    if (next.length < 2) setTagMatch('any');
+  }
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / VOCAB_CAR_PAGE_SIZE));
   const currentPage = Math.min(Math.max(1, page), pageCount);
@@ -192,26 +211,111 @@ export function VocabCarSelectStep({
           })}
         </div>
 
-        {categories.length > 0 && (
-          <select
-            id="vocab-car-category-filter"
-            name="category_filter"
-            value={categoryFilter}
-            aria-label="Filter by category"
-            onChange={(e) => {
-              setCategoryFilter(e.target.value);
-              resetPage();
-            }}
-            className="select min-h-11 w-full bg-base-100/60 text-sm"
+        {tags.length > 0 && (
+          <div
+            id="vocab-car-tag-filters"
+            className="space-y-2"
+            role="group"
+            aria-label="Filter by tags"
           >
-            <option value="all">All categories</option>
-            <option value="uncategorized">Uncategorized</option>
-            {categories.map((category) => (
-              <option key={category.id} value={String(category.id)}>
-                {category.name}
-              </option>
-            ))}
-          </select>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                id="vocab-car-tag-all"
+                onClick={() => {
+                  clearTagFilters();
+                  resetPage();
+                }}
+                aria-pressed={!untaggedOnly && selectedTagIds.length === 0}
+                className={[
+                  'min-h-10 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors',
+                  !untaggedOnly && selectedTagIds.length === 0
+                    ? 'border-primary bg-primary text-primary-content'
+                    : 'border-base-300/70 bg-base-200/50 text-base-content/70 hover:bg-base-300 hover:text-base-content',
+                ].join(' ')}
+              >
+                All tags
+              </button>
+              {tags.map((tag) => {
+                const active = !untaggedOnly && selectedTagIds.includes(tag.id);
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    id={`vocab-car-tag-${tag.id}`}
+                    onClick={() => {
+                      toggleTagFilter(tag.id);
+                      resetPage();
+                    }}
+                    aria-pressed={active}
+                    className={[
+                      'inline-flex min-h-10 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                      active
+                        ? 'border-primary bg-primary text-primary-content'
+                        : `border-transparent ${tagChipClass(tag)}`,
+                    ].join(' ')}
+                  >
+                    <Icon name="hero-tag" className="size-3" />
+                    <span className="truncate max-w-[10rem]">{tag.name}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                id="vocab-car-tag-untagged"
+                onClick={() => {
+                  setSelectedTagIds([]);
+                  setTagMatch('any');
+                  setUntaggedOnly((prev) => !prev);
+                  resetPage();
+                }}
+                aria-pressed={untaggedOnly}
+                className={[
+                  'min-h-10 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors',
+                  untaggedOnly
+                    ? 'border-primary bg-primary text-primary-content'
+                    : 'border-base-300/70 bg-base-200/50 text-base-content/70 hover:bg-base-300 hover:text-base-content',
+                ].join(' ')}
+              >
+                Untagged
+              </button>
+            </div>
+            {!untaggedOnly && selectedTagIds.length >= 2 && (
+              <div
+                id="vocab-car-tag-match"
+                className="flex items-center gap-1.5"
+                role="group"
+                aria-label="Tag match mode"
+              >
+                <span className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-base-content/50">
+                  Match
+                </span>
+                {(['any', 'all'] as const).map((mode) => {
+                  const active = tagMatch === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      id={`vocab-car-tag-match-${mode}`}
+                      onClick={() => {
+                        setTagMatch(mode);
+                        resetPage();
+                      }}
+                      aria-pressed={active}
+                      className={[
+                        'min-h-10 rounded-xl border px-3 py-1.5 text-xs font-semibold capitalize transition-colors',
+                        active
+                          ? 'border-primary bg-primary text-primary-content'
+                          : 'border-base-300/70 bg-base-200/50 text-base-content/70 hover:bg-base-300 hover:text-base-content',
+                      ].join(' ')}
+                    >
+                      {mode}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         <div className="flex items-center justify-between gap-2">
@@ -307,7 +411,7 @@ export function VocabCarSelectStep({
             onClick={() => {
               setQuery('');
               setStatusFilter('all');
-              setCategoryFilter('all');
+              clearTagFilters();
               resetPage();
             }}
             className="mt-3 text-xs font-semibold text-primary transition-opacity hover:opacity-75"
@@ -366,11 +470,20 @@ export function VocabCarSelectStep({
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] font-medium text-base-content/55">
                     <HskBadge level={row.hskLevel} language={language} />
                     <StatusBadge status={row.status} />
-                    {row.categoryName && (
-                      <span className="truncate rounded-full bg-violet-500/10 px-2 py-0.5 text-violet-700 dark:text-violet-300">
-                        {row.categoryName}
-                      </span>
-                    )}
+                    {row.tagIds.map((tagId, index) => {
+                      const tag = tagById.get(tagId) ?? {
+                        id: tagId,
+                        name: row.tagNames[index] ?? '',
+                      };
+                      if (!tag.name) return null;
+                      return (
+                        <TagChip
+                          key={tagId}
+                          id={`vocab-car-word-${row.dictionaryEntryId}-tag-${tagId}`}
+                          tag={tag}
+                        />
+                      );
+                    })}
                     {!playable && (
                       <span className="rounded-full bg-base-300/70 px-2 py-0.5 text-base-content/60">
                         No audio

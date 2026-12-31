@@ -17,7 +17,7 @@ function wordProgress(dictionaryEntryId: number, status: string) {
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: null,
     updatedAt: new Date().toISOString(),
   };

@@ -41,7 +41,7 @@ export const SCREENS = [
   { name: '36-community-ru', route: '/ru/community', auth: true, language: 'ru' },
   { name: '37-car-mode-ru-select', route: '/ru/car-mode/stories', auth: true, language: 'ru' },
   { name: '38-account-ru', route: '/ru/account', auth: true, language: 'ru' },
-  { name: '39-categories-ru', route: '/ru/vocab/categories', auth: true, language: 'ru' },
+  { name: '39-categories-ru', route: '/ru/vocab/tags', auth: true, language: 'ru' }, // tags manager (legacy screen id)
   { name: '40-attribution', route: '/attribution', auth: false, language: 'ru' },
   { name: '41-unsupported-route-redirect', route: '/ru/vocab/tone-guess', auth: true, language: 'ru' },
 ];

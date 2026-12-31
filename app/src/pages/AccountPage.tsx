@@ -548,7 +548,7 @@ export function AccountPage() {
           <div className="rounded-2xl border border-error/30 bg-error/5 p-4 shadow-sm">
             <p className="text-sm font-medium text-error">Delete account</p>
             <p className="mt-1 text-xs leading-relaxed text-base-content/60">
-              Permanently deletes your account, vocabulary progress, reading progress, categories,
+              Permanently deletes your account, vocabulary progress, reading progress, tags,
               listening history, votes, and custom stories. This cannot be undone.
             </p>
             {!deleteOpen ? (

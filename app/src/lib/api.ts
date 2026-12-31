@@ -184,7 +184,8 @@ export interface SyncState {
   revision: number;
   settings: Record<string, unknown> | null;
   wordProgress: any[];
-  categories: any[];
+  tags?: any[];
+  categories?: any[];
   storyProgress: any[];
   listeningMisses: any[];
   votes: any[];

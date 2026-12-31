@@ -134,7 +134,7 @@ export function CustomNewPage() {
                       </span>
                     </span>
                     <span className="text-xs leading-relaxed text-base-content/55">
-                      Pick a category from your word list and add an optional prompt.
+                      Pick tags from your word list and add an optional prompt.
                     </span>
                   </Link>
                 </div>

@@ -36,7 +36,7 @@ const routeLoaders = {
   carMode: () => import('./pages/CarModePage').then((m) => ({ default: m.CarModePage })),
   vocabCarMode: () =>
     import('./pages/VocabCarPage').then((m) => ({ default: m.VocabCarPage })),
-  categories: () => import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
+  tags: () => import('./pages/TagsPage').then((m) => ({ default: m.TagsPage })),
   flashcards: () => import('./pages/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage })),
   toneGuess: () => import('./pages/ToneGuessPage').then((m) => ({ default: m.ToneGuessPage })),
   cloze: () => import('./pages/ClozePage').then((m) => ({ default: m.ClozePage })),
@@ -71,7 +71,7 @@ function routeLoaderForPath(path: string): RouteLoaderKey | null {
   if (pathname === '/car-mode') return 'carModeHome';
   if (pathname === '/car-mode/stories') return 'carMode';
   if (pathname === '/car-mode/vocab' || pathname === '/vocab/car-mode') return 'vocabCarMode';
-  if (pathname === '/vocab/categories') return 'categories';
+  if (pathname === '/vocab/tags' || pathname === '/vocab/categories') return 'tags';
   if (pathname === '/vocab/review') return 'flashcards';
   if (pathname === '/vocab/tone-guess') return 'toneGuess';
   if (pathname === '/vocab/cloze') return 'cloze';
@@ -108,7 +108,7 @@ const ReaderPage = lazy(routeLoaders.reader);
 const CarModeHomePage = lazy(routeLoaders.carModeHome);
 const CarModePage = lazy(routeLoaders.carMode);
 const VocabCarPage = lazy(routeLoaders.vocabCarMode);
-const CategoriesPage = lazy(routeLoaders.categories);
+const TagsPage = lazy(routeLoaders.tags);
 const FlashcardsPage = lazy(routeLoaders.flashcards);
 const ToneGuessPage = lazy(routeLoaders.toneGuess);
 const ClozePage = lazy(routeLoaders.cloze);
@@ -439,6 +439,12 @@ function InvalidLanguagePage({ segment }: { segment: string }) {
   );
 }
 
+function LegacyCategoriesRedirect({ prefix }: { prefix: '' | '/zh' | '/ru' }) {
+  const location = useLocation();
+  const base = prefix ? `${prefix}/vocab/tags` : '/vocab/tags';
+  return <Navigate to={`${base}${location.search}`} replace />;
+}
+
 function CatchAllRoute() {
   const location = useLocation();
   const invalid = invalidLanguageSegment(location.pathname);
@@ -487,7 +493,11 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     { path: p('/users/register'), element: <RegisterPage /> },
     { path: p('/vocab'), element: authGuarded(<VocabPage />) },
     { path: p('/vocab/car-mode'), element: authGuarded(<VocabCarPage />) },
-    { path: p('/vocab/categories'), element: authGuarded(<CategoriesPage />) },
+    { path: p('/vocab/tags'), element: authGuarded(<TagsPage />) },
+    {
+      path: p('/vocab/categories'),
+      element: authGuarded(<LegacyCategoriesRedirect prefix={prefix} />),
+    },
     { path: p('/vocab/review'), element: authGuarded(<FlashcardsPage />) },
     {
       path: p('/vocab/tone-guess'),

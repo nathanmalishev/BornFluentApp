@@ -154,7 +154,7 @@ async function measureScenario(browser, { words, throttle, rounds, language = 'z
         lapses: 0,
         knownStreak: 0,
         lastReviewedAt: null,
-        categoryId: null,
+        tagIds: [],
         referenceSentenceId: null,
         updatedAt: now,
       });

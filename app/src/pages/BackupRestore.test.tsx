@@ -25,7 +25,7 @@ function word(entryId: number, status: string, updatedAt = '2026-01-02T00:00:00.
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: null,
     updatedAt,
   } as any;
@@ -64,7 +64,7 @@ function backupSnapshot(): BackupSnapshot {
         updatedAt: '2026-01-02T00:00:00.000Z',
       },
     },
-    categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' }],
+    tags: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' }],
     customDictionaryEntries: [
       {
         id: 900001,
@@ -173,7 +173,7 @@ describe('BackupRestore', () => {
     await waitFor(() => expect(byId('backup-preview')).not.toBeNull());
     expect(byId('backup-preview-word-progress')?.textContent).toBe('2');
     expect(byId('backup-preview-story-progress')?.textContent).toBe('1');
-    expect(byId('backup-preview-categories')?.textContent).toBe('1');
+    expect(byId('backup-preview-tags')?.textContent).toBe('1');
     expect(byId('backup-preview-custom-entries')?.textContent).toBe('1');
     expect(byId('backup-preview-listening-misses')?.textContent).toBe('1');
     expect(byId('backup-preview-exported')?.textContent).toContain('2026-03-14');
@@ -194,8 +194,8 @@ describe('BackupRestore', () => {
       expect(saved.wordProgress['6'].status).toBe('known');
       expect(saved.wordProgress['13'].status).toBe('learning');
       expect(saved.storyProgress['1'].percentComplete).toBe(100);
-      expect(saved.categories).toHaveLength(1);
-      expect(saved.categories[0].name).toBe('Food');
+      expect(saved.tags).toHaveLength(1);
+      expect(saved.tags[0].name).toBe('Food');
       expect(saved.customDictionaryEntries).toHaveLength(1);
       expect(saved.listeningMisses['5'].missCount).toBe(2);
       expect(saved.retention.dailyGoalReviews).toBe(8);
@@ -282,7 +282,7 @@ describe('BackupRestore', () => {
             revision: 0,
             settings: null,
             wordProgress: [],
-            categories: [],
+            tags: [],
             storyProgress: [],
             listeningMisses: [],
             votes: [],
@@ -295,7 +295,7 @@ describe('BackupRestore', () => {
             word(1, 'known', '2030-01-01T00:00:00.000Z'),
             word(8, 'known', '2030-01-01T00:00:00.000Z'),
           ],
-          categories: [
+          tags: [
             { id: 99, name: 'Local only', createdAt: '2026-01-01T00:00:00.000Z' },
           ],
           storyProgress: [
@@ -349,7 +349,7 @@ describe('BackupRestore', () => {
             updatedAt: '2026-01-01T00:00:00.000Z',
           },
         },
-        categories: [
+        tags: [
           { id: 99, name: 'Local only', createdAt: '2026-01-01T00:00:00.000Z' },
         ],
         listeningMisses: {
@@ -368,7 +368,7 @@ describe('BackupRestore', () => {
       '7': word(7, 'learning', '2026-01-03T00:00:00.000Z'),
     };
     incoming.storyProgress = {};
-    incoming.categories = [];
+    incoming.tags = [];
     incoming.listeningMisses = {};
     incoming.customDictionaryEntries = [];
     const file = new File([serializeBackup(incoming)], 'smaller.json', {
@@ -382,7 +382,7 @@ describe('BackupRestore', () => {
 
     await waitFor(async () => {
       const outbox: any = await kvGet('bf:sync-outbox-v1');
-      expect(outbox.deletedCategories['99']?.value).toEqual({
+      expect(outbox.deletedTags['99']?.value).toEqual({
         id: 99,
         name: 'Local only',
       });
@@ -408,7 +408,7 @@ describe('BackupRestore', () => {
       expect(saved.wordProgress['1']).toBeUndefined();
       expect(saved.wordProgress['7']?.status).toBe('learning');
       expect(saved.storyProgress['10']).toBeUndefined();
-      expect(saved.categories.some((c: any) => c.id === 99)).toBe(false);
+      expect(saved.tags.some((c: any) => c.id === 99)).toBe(false);
       expect(saved.listeningMisses['5']).toBeUndefined();
     });
 

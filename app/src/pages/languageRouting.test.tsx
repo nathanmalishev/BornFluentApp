@@ -123,7 +123,7 @@ describe('onboarding and language routing', () => {
     const saved: any = await kvGet('app-state-v1');
     expect(saved.preferredLanguage).toBe('ru');
     expect(saved.languageChosen).toBe(true);
-    expect(saved.schemaVersion).toBe(3);
+    expect(saved.schemaVersion).toBe(4);
     expect(saved.languages.ru).toBeTruthy();
   });
 
@@ -212,7 +212,7 @@ describe('language-scoped persisted state', () => {
       lapses: 0,
       knownStreak: 1,
       lastReviewedAt: '2026-01-01T00:00:00.000Z',
-      categoryId: 7,
+      tagIds: [7],
       referenceSentenceId: 101001,
       updatedAt: '2026-01-02T00:00:00.000Z',
     };
@@ -234,7 +234,7 @@ describe('language-scoped persisted state', () => {
           updatedAt: '2026-01-01T00:00:00.000Z',
         },
       },
-      categories: [{ id: 7, name: 'Lesson 1', createdAt: '2026-01-01T00:00:00.000Z' }],
+      tags: [{ id: 7, name: 'Lesson 1', createdAt: '2026-01-01T00:00:00.000Z' }],
       listeningMisses: {
         '101001': {
           sentenceId: 101001,
@@ -249,7 +249,7 @@ describe('language-scoped persisted state', () => {
       lastSyncedAt: '2026-01-02T00:00:00.000Z',
     };
     const loaded = loadPersisted(legacy);
-    expect(loaded.schemaVersion).toBe(3);
+    expect(loaded.schemaVersion).toBe(4);
     expect(loaded.preferredLanguage).toBe('zh');
     expect(loaded.languageChosen).toBe(true);
     expect(loaded.languages.zh.wordProgress['1']).toEqual(progress);
@@ -267,7 +267,7 @@ describe('language-scoped persisted state', () => {
     });
     // Top-level active view mirrors the migrated zh bucket.
     expect(loaded.wordProgress['1'].status).toBe('known');
-    expect(loaded.categories[0].name).toBe('Lesson 1');
+    expect(loaded.tags[0].name).toBe('Lesson 1');
     expect(loaded.settings.theme).toBe('dark');
     expect(loaded.retention.dailyGoalReviews).toBe(12);
     expect(loaded.serverRevision).toBe(4);
@@ -285,7 +285,7 @@ describe('language-scoped persisted state', () => {
       lapses: 0,
       knownStreak: 0,
       lastReviewedAt: null,
-      categoryId: null,
+      tagIds: [],
       referenceSentenceId: null,
       updatedAt: new Date().toISOString(),
     };

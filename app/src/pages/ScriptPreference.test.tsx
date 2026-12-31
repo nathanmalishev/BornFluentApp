@@ -24,7 +24,7 @@ function wordProgress(
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: opts.referenceSentenceId ?? null,
     updatedAt: new Date().toISOString(),
   };

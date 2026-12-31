@@ -20,7 +20,7 @@ function progress(dictionaryEntryId: number, status: string, updatedAt: string) 
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: null,
     updatedAt,
   };

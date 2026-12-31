@@ -97,8 +97,8 @@ export interface SyncOutbox {
   nextSeq: number;
   settings: OutboxEntry | null;
   wordProgress: Record<string, OutboxEntry>;
-  categories: Record<string, OutboxEntry>;
-  deletedCategories: Record<string, OutboxEntry<{ id: number; name: string }>>;
+  tags: Record<string, OutboxEntry>;
+  deletedTags: Record<string, OutboxEntry<{ id: number; name: string }>>;
   storyProgress: Record<string, OutboxEntry>;
   listeningMisses: Record<string, OutboxEntry>;
   deletedListeningMisses: Record<string, OutboxEntry<number>>;
@@ -112,8 +112,8 @@ export interface OutboxBatch {
   seqs: {
     settings: number | null;
     wordProgress: Record<string, number>;
-    categories: Record<string, number>;
-    deletedCategories: Record<string, number>;
+    tags: Record<string, number>;
+    deletedTags: Record<string, number>;
     storyProgress: Record<string, number>;
     listeningMisses: Record<string, number>;
     deletedListeningMisses: Record<string, number>;
@@ -126,8 +126,8 @@ export function createEmptyOutbox(userId: number | null = null): SyncOutbox {
     nextSeq: 1,
     settings: null,
     wordProgress: {},
-    categories: {},
-    deletedCategories: {},
+    tags: {},
+    deletedTags: {},
     storyProgress: {},
     listeningMisses: {},
     deletedListeningMisses: {},
@@ -167,10 +167,15 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
   const settings = isEntry(value.settings) ? value.settings : null;
   bump(settings);
   const wordProgress = normalizeEntryMap(value.wordProgress);
-  const categories = normalizeEntryMap(value.categories);
-  const deletedCategories = normalizeEntryMap<{ id: number; name: string }>(
-    value.deletedCategories,
-  );
+  const rawValue = value as any;
+  const tags = {
+    ...normalizeEntryMap(rawValue.categories),
+    ...normalizeEntryMap(value.tags),
+  };
+  const deletedTags = {
+    ...normalizeEntryMap<{ id: number; name: string }>(rawValue.deletedCategories),
+    ...normalizeEntryMap<{ id: number; name: string }>(value.deletedTags),
+  };
   const storyProgress = normalizeEntryMap(value.storyProgress);
   const listeningMisses = normalizeEntryMap(value.listeningMisses);
   const deletedListeningMisses = normalizeEntryMap<number>(value.deletedListeningMisses);
@@ -182,8 +187,8 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
   );
   for (const map of [
     wordProgress,
-    categories,
-    deletedCategories,
+    tags,
+    deletedTags,
     storyProgress,
     listeningMisses,
     deletedListeningMisses,
@@ -197,8 +202,8 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
     nextSeq: maxSeq,
     settings,
     wordProgress,
-    categories,
-    deletedCategories,
+    tags,
+    deletedTags,
     storyProgress,
     listeningMisses,
     deletedListeningMisses,
@@ -265,39 +270,39 @@ export function enqueueStoryProgress(
   };
 }
 
-export function enqueueCategory(
+export function enqueueTag(
   outbox: SyncOutbox,
   userId: number | null,
-  category: { id: number },
+  tag: { id: number; name?: string; createdAt?: string; updatedAt?: string },
 ): SyncOutbox {
   const base = prepareOutbox(outbox, userId);
   const seq = base.nextSeq;
-  const key = String(category.id);
-  const { [key]: _removedDelete, ...deletedCategories } = base.deletedCategories;
+  const key = String(tag.id);
+  const { [key]: _removedDelete, ...deletedTags } = base.deletedTags;
   return {
     ...base,
     nextSeq: seq + 1,
-    categories: { ...base.categories, [key]: entry(seq, category) },
-    deletedCategories,
+    tags: { ...base.tags, [key]: entry(seq, tag) },
+    deletedTags,
   };
 }
 
-export function enqueueDeletedCategory(
+export function enqueueDeletedTag(
   outbox: SyncOutbox,
   userId: number | null,
-  category: { id: number; name: string },
+  tag: { id: number; name: string },
 ): SyncOutbox {
   const base = prepareOutbox(outbox, userId);
   const seq = base.nextSeq;
-  const key = String(category.id);
-  const { [key]: _removedUpdate, ...categories } = base.categories;
+  const key = String(tag.id);
+  const { [key]: _removedUpdate, ...tags } = base.tags;
   return {
     ...base,
     nextSeq: seq + 1,
-    categories,
-    deletedCategories: {
-      ...base.deletedCategories,
-      [key]: entry(seq, { id: category.id, name: category.name }),
+    tags,
+    deletedTags: {
+      ...base.deletedTags,
+      [key]: entry(seq, { id: tag.id, name: tag.name }),
     },
   };
 }
@@ -383,8 +388,8 @@ export function pendingOutboxCount(outbox: SyncOutbox): number {
   return (
     (outbox.settings ? 1 : 0) +
     Object.keys(outbox.wordProgress).length +
-    Object.keys(outbox.categories).length +
-    Object.keys(outbox.deletedCategories).length +
+    Object.keys(outbox.tags).length +
+    Object.keys(outbox.deletedTags).length +
     Object.keys(outbox.storyProgress).length +
     Object.keys(outbox.listeningMisses).length +
     Object.keys(outbox.deletedListeningMisses).length
@@ -395,8 +400,8 @@ export function hasPendingOutbox(outbox: SyncOutbox): boolean {
   return (
     outbox.settings !== null ||
     Object.keys(outbox.wordProgress).length > 0 ||
-    Object.keys(outbox.categories).length > 0 ||
-    Object.keys(outbox.deletedCategories).length > 0 ||
+    Object.keys(outbox.tags).length > 0 ||
+    Object.keys(outbox.deletedTags).length > 0 ||
     Object.keys(outbox.storyProgress).length > 0 ||
     Object.keys(outbox.listeningMisses).length > 0 ||
     Object.keys(outbox.deletedListeningMisses).length > 0
@@ -426,16 +431,16 @@ export function pendingListeningKeys(outbox: SyncOutbox): Set<string> {
   ]);
 }
 
-export function pendingCategoryKeys(outbox: SyncOutbox): Set<string> {
+export function pendingTagKeys(outbox: SyncOutbox): Set<string> {
   return new Set([
-    ...Object.keys(outbox.categories),
-    ...Object.keys(outbox.deletedCategories),
+    ...Object.keys(outbox.tags),
+    ...Object.keys(outbox.deletedTags),
   ]);
 }
 
-export function pendingDeletedCategoryNames(outbox: SyncOutbox): Set<string> {
+export function pendingDeletedTagNames(outbox: SyncOutbox): Set<string> {
   return new Set(
-    Object.values(outbox.deletedCategories).map((entry) =>
+    Object.values(outbox.deletedTags).map((entry) =>
       String(entry.value?.name ?? '').trim().toLowerCase(),
     ),
   );
@@ -449,8 +454,8 @@ export function takeOutboxBatch(outbox: SyncOutbox): OutboxBatch | null {
   const seqs: OutboxBatch['seqs'] = {
     settings: null,
     wordProgress: {},
-    categories: {},
-    deletedCategories: {},
+    tags: {},
+    deletedTags: {},
     storyProgress: {},
     listeningMisses: {},
     deletedListeningMisses: {},
@@ -461,19 +466,36 @@ export function takeOutboxBatch(outbox: SyncOutbox): OutboxBatch | null {
     seqs.settings = outbox.settings.seq;
   }
   if (Object.keys(outbox.wordProgress).length > 0) {
-    payload.wordProgress = Object.values(outbox.wordProgress).map((e) => e.value);
+    payload.wordProgress = Object.values(outbox.wordProgress).map((e) => {
+      const value = e.value ?? {};
+      const tagIds = Array.isArray(value.tagIds)
+        ? Array.from(new Set(value.tagIds.filter((id: any) => Number.isInteger(id) && id > 0))).sort(
+            (a: any, b: any) => a - b,
+          )
+        : [];
+      const { categoryId: _legacyCategoryId, ...rest } = value;
+      return {
+        ...rest,
+        tagIds,
+        // Legacy single-category alias for older backends; ignored when
+        // `tagIds` is present on current backends.
+        categoryId: tagIds.length > 0 ? tagIds[0] : null,
+      };
+    });
     for (const [key, e] of Object.entries(outbox.wordProgress)) seqs.wordProgress[key] = e.seq;
   }
-  if (Object.keys(outbox.categories).length > 0) {
-    payload.categories = Object.values(outbox.categories).map((e) => e.value);
-    for (const [key, e] of Object.entries(outbox.categories)) seqs.categories[key] = e.seq;
+  if (Object.keys(outbox.tags).length > 0) {
+    const tags = Object.values(outbox.tags).map((e) => e.value);
+    payload.tags = tags;
+    payload.categories = tags;
+    for (const [key, e] of Object.entries(outbox.tags)) seqs.tags[key] = e.seq;
   }
-  if (Object.keys(outbox.deletedCategories).length > 0) {
-    payload.deleteCategories = Object.values(outbox.deletedCategories).map(
-      (e) => e.value?.id ?? e.value,
-    );
-    for (const [key, e] of Object.entries(outbox.deletedCategories)) {
-      seqs.deletedCategories[key] = e.seq;
+  if (Object.keys(outbox.deletedTags).length > 0) {
+    const ids = Object.values(outbox.deletedTags).map((e) => e.value?.id ?? e.value);
+    payload.deleteTags = ids;
+    payload.deleteCategories = ids;
+    for (const [key, e] of Object.entries(outbox.deletedTags)) {
+      seqs.deletedTags[key] = e.seq;
     }
   }
   if (Object.keys(outbox.storyProgress).length > 0) {
@@ -524,11 +546,8 @@ export function ackOutboxBatch(outbox: SyncOutbox, batch: OutboxBatch): SyncOutb
     ...outbox,
     settings,
     wordProgress: ackMap(outbox.wordProgress, batch.seqs.wordProgress),
-    categories: ackMap(outbox.categories, batch.seqs.categories),
-    deletedCategories: ackMap(
-      outbox.deletedCategories,
-      batch.seqs.deletedCategories ?? {},
-    ),
+    tags: ackMap(outbox.tags, batch.seqs.tags),
+    deletedTags: ackMap(outbox.deletedTags, batch.seqs.deletedTags ?? {}),
     storyProgress: ackMap(outbox.storyProgress, batch.seqs.storyProgress),
     listeningMisses: ackMap(outbox.listeningMisses, batch.seqs.listeningMisses),
     deletedListeningMisses: ackMap(
@@ -608,7 +627,7 @@ export function mergeByUpdatedAt<T>(
 export type SyncConflictRecordType =
   | 'settings'
   | 'wordProgress'
-  | 'category'
+  | 'tag'
   | 'listeningMiss';
 
 export interface SyncConflict {
@@ -629,8 +648,8 @@ export interface DetectConflictsInput {
   remoteSettings?: Record<string, unknown> | null;
   localWordProgress?: Record<string, any>;
   remoteWordProgress?: Record<string, any>;
-  localCategories?: Array<{ id: number; name: string; createdAt?: string }>;
-  remoteCategories?: Array<{ id: number; name: string; createdAt?: string }>;
+  localTags?: Array<{ id: number; name: string; createdAt?: string; updatedAt?: string }>;
+  remoteTags?: Array<{ id: number; name: string; createdAt?: string; updatedAt?: string }>;
   localListeningMisses?: Record<string, any>;
   remoteListeningMisses?: Record<string, any>;
 }
@@ -722,27 +741,27 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
     }
   }
 
-  // Categories: pending local rename/update + remote record with same id changed.
-  if (input.remoteCategories) {
-    const deletedIds = new Set(Object.keys(outbox.deletedCategories));
-    for (const [key, entry] of Object.entries(outbox.categories)) {
+  // Tags: pending local rename/update + remote record with same id changed.
+  if (input.remoteTags) {
+    const deletedIds = new Set(Object.keys(outbox.deletedTags));
+    for (const [key, entry] of Object.entries(outbox.tags)) {
       if (deletedIds.has(key)) continue;
-      const remote = input.remoteCategories.find((category) => String(category.id) === key);
+      const remote = input.remoteTags.find((tag) => String(tag.id) === key);
       if (!remote) continue;
-      const local = entry.value ?? input.localCategories?.find((c) => String(c.id) === key);
+      const local = entry.value ?? input.localTags?.find((t) => String(t.id) === key);
       if (!local) continue;
       if (
         local.name !== remote.name ||
         (local.createdAt && remote.createdAt && local.createdAt !== remote.createdAt)
       ) {
         conflicts.push(withLanguage({
-          id: conflictId('category', key),
-          recordType: 'category',
+          id: conflictId('tag', key),
+          recordType: 'tag',
           key,
           local,
           remote,
           localUpdatedAt: entry.queuedAt ?? null,
-          remoteUpdatedAt: remote.createdAt ?? null,
+          remoteUpdatedAt: remote.updatedAt ?? remote.createdAt ?? null,
         }));
       }
     }
@@ -793,9 +812,9 @@ export function removeOutboxRecord(
       const { [key]: _removed, ...wordProgress } = outbox.wordProgress;
       return { ...outbox, wordProgress };
     }
-    case 'category': {
-      const { [key]: _removed, ...categories } = outbox.categories;
-      return { ...outbox, categories };
+    case 'tag': {
+      const { [key]: _removed, ...tags } = outbox.tags;
+      return { ...outbox, tags };
     }
     case 'listeningMiss': {
       const { [key]: _removed, ...listeningMisses } = outbox.listeningMisses;
