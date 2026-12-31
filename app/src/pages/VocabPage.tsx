@@ -251,8 +251,10 @@ export function VocabPage() {
   }, [categoryFilter]);
 
   const due = dueCount({ category: categoryScope });
-  const reviewPath =
-    categoryFilter === 'all' ? '/vocab/review' : `/vocab/review?category=${categoryFilter}`;
+  const reviewPath = languagePath(
+    language,
+    categoryFilter === 'all' ? '/vocab/review' : `/vocab/review?category=${categoryFilter}`,
+  );
   const categoryWordCount = useMemo(
     () =>
       allRows.filter((row) => {
@@ -265,7 +267,7 @@ export function VocabPage() {
   const reviewAllPath =
     categoryFilter === 'all'
       ? null
-      : `/vocab/review?category=${categoryFilter}&all=true`;
+      : languagePath(language, `/vocab/review?category=${categoryFilter}&all=true`);
 
   const needle = normalizeSearch(query.trim());
   const filteredRows = useMemo(() => {

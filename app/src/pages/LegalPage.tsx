@@ -251,6 +251,8 @@ function SourceLicense({ date }: { date: string }) {
 }
 
 function Privacy({ date }: { date: string }) {
+  const { language } = useApp();
+  const levelName = language === 'ru' ? 'CEFR level' : 'HSK level';
   return (
     <article id="privacy-page" className="space-y-6 py-2">
       <header className="space-y-1">
@@ -261,8 +263,9 @@ function Privacy({ date }: { date: string }) {
 
       <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm leading-relaxed text-base-content/80">
         <p>
-          BornFluent is a Mandarin Chinese graded-reading app for general and adult learners. It is
-          not directed to children under 13.
+          {language === 'ru'
+            ? 'BornFluent is a Russian graded-reading app for general and adult learners. It is not directed to children under 13.'
+            : 'BornFluent is a Mandarin Chinese graded-reading app for general and adult learners. It is not directed to children under 13.'}
         </p>
       </section>
 
@@ -302,7 +305,7 @@ function Privacy({ date }: { date: string }) {
           </li>
           <li>
             Local-only progress analytics: an activity history (activity type, local date/time,
-            duration, HSK level, and scores — never prompt text, saved sentences, or audio) is
+            duration, {levelName}, and scores — never prompt text, saved sentences, or audio) is
             kept in your device&apos;s app storage to show streaks, daily goals, weekly/30-day
             progress, and weak areas. It is not uploaded to our servers, not shared, and not used
             for tracking. You can turn local analytics off in Settings or clear it by deleting
@@ -441,6 +444,7 @@ function Privacy({ date }: { date: string }) {
 }
 
 function Terms({ date }: { date: string }) {
+  const { language } = useApp();
   return (
     <article id="terms-page" className="space-y-6 py-2">
       <header className="space-y-1">
@@ -452,8 +456,9 @@ function Terms({ date }: { date: string }) {
       <section className="space-y-3 text-sm leading-relaxed text-base-content/80">
         <h2 className="text-base font-semibold text-base-content">Using BornFluent</h2>
         <p>
-          BornFluent is a Mandarin graded reader for personal study. By creating an account or using
-          the app, you agree to these terms and to keep your login credentials private.
+          {language === 'ru'
+            ? 'BornFluent is a Russian graded reader for personal study. By creating an account or using the app, you agree to these terms and to keep your login credentials private.'
+            : 'BornFluent is a Mandarin graded reader for personal study. By creating an account or using the app, you agree to these terms and to keep your login credentials private.'}
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Accounts</h2>
@@ -540,8 +545,9 @@ function Terms({ date }: { date: string }) {
           Third-party and open-data attribution
         </h2>
         <p>
-          Vocabulary data includes CC-CEDICT (CC BY-SA) and HSK word lists (MIT). Any redistribution
-          of derived vocabulary data must preserve the applicable attribution and share-alike terms.
+          {language === 'ru'
+            ? 'Russian vocabulary data includes the bundled starter fixture and derived open dictionary data (CC BY-SA 4.0), with permissive frequency lists; see the Attribution page for details. Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'
+            : 'Vocabulary data includes CC-CEDICT (CC BY-SA) and HSK word lists (MIT). Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'}
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Changes and termination</h2>

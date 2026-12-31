@@ -52,6 +52,8 @@ export function ProgressPage() {
     retention,
     refreshFromServer, language } = useApp();
   const config = languageConfig(language);
+  const showScoreMetrics =
+    config.features.listeningGame || config.features.assessment || config.features.toneGuesser;
 
   useEffect(() => {
     void refreshFromServer();
@@ -394,7 +396,7 @@ export function ProgressPage() {
             </div>
             <Link
               id="progress-recap-next-link"
-              to={recapNext.to}
+              to={languagePath(language, recapNext.to)}
               className="mt-3 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <span className="inline-flex items-center gap-1.5">
@@ -631,37 +633,41 @@ export function ProgressPage() {
               </div>
             </section>
 
-            <section className="space-y-2.5">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-                Skills &amp; accuracy
-              </h2>
-              <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
-                <div className="space-y-2 text-xs text-base-content/70">
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Listening average</span>
-                    <span id="progress-listening-avg" className="font-semibold tabular-nums">
-                      {formatScore(analytics.scoreAverages.listening)}
-                    </span>
+            {showScoreMetrics && (
+              <section className="space-y-2.5">
+                <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
+                  Skills &amp; accuracy
+                </h2>
+                <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                  <div className="space-y-2 text-xs text-base-content/70">
+                    {config.features.listeningGame && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span>Listening average</span>
+                        <span id="progress-listening-avg" className="font-semibold tabular-nums">
+                          {formatScore(analytics.scoreAverages.listening)}
+                        </span>
+                      </div>
+                    )}
+                    {config.features.assessment && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span>Speaking practice average</span>
+                        <span id="progress-practice-avg" className="font-semibold tabular-nums">
+                          {formatScore(analytics.scoreAverages.practice)}
+                        </span>
+                      </div>
+                    )}
+                    {config.features.toneGuesser && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span>Tone guess average</span>
+                        <span id="progress-tone-avg" className="font-semibold tabular-nums">
+                          {formatScore(analytics.scoreAverages.toneGuess, '%')}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  {config.features.assessment && (
-                    <div className="flex items-center justify-between gap-3">
-                      <span>Speaking practice average</span>
-                      <span id="progress-practice-avg" className="font-semibold tabular-nums">
-                        {formatScore(analytics.scoreAverages.practice)}
-                      </span>
-                    </div>
-                  )}
-                  {config.features.toneGuesser && (
-                    <div className="flex items-center justify-between gap-3">
-                      <span>Tone guess average</span>
-                      <span id="progress-tone-avg" className="font-semibold tabular-nums">
-                        {formatScore(analytics.scoreAverages.toneGuess, '%')}
-                      </span>
-                    </div>
-                  )}
                 </div>
-              </div>
-            </section>
+              </section>
+            )}
           </>
         ) : (
           <div

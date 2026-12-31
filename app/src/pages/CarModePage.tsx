@@ -182,7 +182,7 @@ export function CarModePage() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, language]);
 
   const officialCards = useMemo(
     () =>

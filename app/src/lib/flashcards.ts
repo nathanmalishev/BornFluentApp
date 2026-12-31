@@ -93,24 +93,25 @@ const RATING_CLASSES: Record<Rating, string> = {
 
 function modeOptionList(language: LanguageCode = "zh") {
   const target = language === "ru" ? "Russian" : "Mandarin";
+  const scriptNoun = language === "ru" ? "text" : "characters";
   return [
     {
       key: "read" as FlashcardMode,
       label: "Read",
       icon: "hero-book-open",
-      description: `Show the ${target} characters`,
+      description: `Show the ${target} ${scriptNoun}`,
     },
     {
       key: "listen" as FlashcardMode,
       label: "Listen",
       icon: "hero-speaker-wave",
-      description: "Play the audio and hide the characters until reveal",
+      description: `Play the audio and hide the ${scriptNoun} until reveal`,
     },
     {
       key: "both" as FlashcardMode,
       label: "Both",
       icon: "hero-sparkles",
-      description: "Show the characters and play the audio",
+      description: `Show the ${scriptNoun} and play the audio`,
     },
   ];
 }

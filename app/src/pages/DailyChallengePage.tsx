@@ -377,7 +377,9 @@ export function DailyChallengePage() {
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Daily</p>
             <h1 className="text-2xl font-semibold tracking-tight">Daily challenge</h1>
             <p className="text-sm text-base-content/70">
-              One short mixed challenge each day — a little reading, listening, and review.
+              {language === 'ru'
+                ? 'One short mixed challenge each day — a little reading and review.'
+                : 'One short mixed challenge each day — a little reading, listening, and review.'}
             </p>
           </div>
           <Link

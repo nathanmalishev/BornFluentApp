@@ -123,6 +123,23 @@ describe('reminder settings UI', () => {
     });
   });
 
+  it('schedules Russian reminders to the /ru review route', async () => {
+    await __resetReminderMetaForTests();
+    await renderApp({
+      route: '/ru/settings',
+      language: 'ru',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+    });
+    const toggle = document.getElementById('reminder-toggle') as HTMLInputElement;
+    fireEvent.click(toggle);
+    await waitFor(() => expect(plugin.schedule).toHaveBeenCalledTimes(1));
+    expect(plugin.schedule.mock.calls[0][0].notifications[0]).toMatchObject({
+      id: REMINDER_ID,
+      extra: { route: '/ru/vocab/review' },
+    });
+  });
+
   it('shows an inline denied/permission guidance notice when permission is denied', async () => {
     plugin.requestPermissions.mockResolvedValue({ display: 'denied' });
     await renderApp({ route: '/settings', signedIn: true });

@@ -116,6 +116,8 @@ export function AccountPage() {
 
   const initial = initialFor(user?.username);
   const memberSince = formatMemberSince(user?.createdAt);
+  const showScoreMetrics =
+    config.features.listeningGame || config.features.assessment || config.features.toneGuesser;
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -310,38 +312,42 @@ export function AccountPage() {
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
-                <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
-                  Scores &amp; accuracy
-                </p>
-                <div className="mt-2 space-y-1 text-xs text-base-content/70">
-                  <p id="account-analytics-listening-avg">
-                    {`Listening average: ${
-                      analytics.scoreAverages.listening != null
-                        ? `${analytics.scoreAverages.listening} / 100`
-                        : 'No scores yet'
-                    }`}
+              {showScoreMetrics && (
+                <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
+                  <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
+                    Scores &amp; accuracy
                   </p>
-                  {config.features.assessment && (
-                    <p id="account-analytics-practice-avg">
-                      {`Speaking practice average: ${
-                        analytics.scoreAverages.practice != null
-                          ? `${analytics.scoreAverages.practice} / 100`
-                          : 'No scores yet'
-                      }`}
-                    </p>
-                  )}
-                  {config.features.toneGuesser && (
-                    <p id="account-analytics-tone-avg">
-                      {`Tone guess average: ${
-                        analytics.scoreAverages.toneGuess != null
-                          ? `${analytics.scoreAverages.toneGuess}%`
-                          : 'No scores yet'
-                      }`}
-                    </p>
-                  )}
+                  <div className="mt-2 space-y-1 text-xs text-base-content/70">
+                    {config.features.listeningGame && (
+                      <p id="account-analytics-listening-avg">
+                        {`Listening average: ${
+                          analytics.scoreAverages.listening != null
+                            ? `${analytics.scoreAverages.listening} / 100`
+                            : 'No scores yet'
+                        }`}
+                      </p>
+                    )}
+                    {config.features.assessment && (
+                      <p id="account-analytics-practice-avg">
+                        {`Speaking practice average: ${
+                          analytics.scoreAverages.practice != null
+                            ? `${analytics.scoreAverages.practice} / 100`
+                            : 'No scores yet'
+                        }`}
+                      </p>
+                    )}
+                    {config.features.toneGuesser && (
+                      <p id="account-analytics-tone-avg">
+                        {`Tone guess average: ${
+                          analytics.scoreAverages.toneGuess != null
+                            ? `${analytics.scoreAverages.toneGuess}%`
+                            : 'No scores yet'
+                        }`}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
                 <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">

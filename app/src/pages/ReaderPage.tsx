@@ -989,7 +989,7 @@ function ReaderScreen({ story }: { story: Story }) {
     return () => {
       document.title = previous;
     };
-  }, [story]);
+  }, [story, language]);
 
   // Cleanup timers + stop audio when leaving the reader.
   useEffect(() => {
@@ -1609,7 +1609,7 @@ function ReaderScreen({ story }: { story: Story }) {
         className="flex min-h-[60dvh] flex-col gap-2"
         data-pinyin-mode={settings.pinyinMode}
         data-show-english={settings.showEnglish ? 'true' : 'false'}
-        data-tone-colors={settings.toneColors ? 'true' : 'false'}
+        data-tone-colors={language === 'zh' && settings.toneColors ? 'true' : 'false'}
         data-theme={settings.theme}
         data-font-size={settings.fontSize}
         data-playback-speed={floatAttr(settings.playbackSpeed)}
@@ -1909,7 +1909,13 @@ function ReaderScreen({ story }: { story: Story }) {
               {...(signedIn ? {} : { action: '/terms/accept', method: 'post' })}
               className="mt-4 space-y-3 border-t border-base-300/60 pt-4"
             >
-              {!signedIn && <input type="hidden" name="return_to" value={`/stories/${story.id}`} />}
+              {!signedIn && (
+                <input
+                  type="hidden"
+                  name="return_to"
+                  value={languagePath(language, `/stories/${story.id}`)}
+                />
+              )}
 
               <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-relaxed text-base-content/80">
                 <input

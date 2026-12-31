@@ -44,7 +44,7 @@ export function CustomNewPage() {
       if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= (language === 'ru' ? 6 : 9)) count += 1;
     }
     return count;
-  }, [wordProgress, dictionary]);
+  }, [wordProgress, dictionary, language]);
 
   const credits = user?.credits ?? 0;
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { languageConfig, languagePath, levelLabel } from '../lib/languages';
+import { languageConfig, languagePath, levelLabel, maxLevel } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
@@ -113,7 +113,7 @@ export function LibraryPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pushFlash]);
+  }, [pushFlash, language]);
 
   // Published custom requests authored by the signed-in user (best effort).
   useEffect(() => {
@@ -141,7 +141,7 @@ export function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, user?.id]);
+  }, [signedIn, user?.id, language]);
 
   // Warm the search index during idle time so the first search doesn't build
   // it on the input-latency critical path.
@@ -222,19 +222,25 @@ export function LibraryPage() {
 
   const levels = useMemo(() => {
     const levelSet = new Set<number>(catalog.levels);
+    const upper = maxLevel(language);
     for (const communityLevel of communityLevels) {
-      if (Number.isInteger(communityLevel) && communityLevel >= 1 && communityLevel <= 9) {
+      if (Number.isInteger(communityLevel) && communityLevel >= 1 && communityLevel <= upper) {
         levelSet.add(communityLevel);
       }
     }
     for (const entry of communityEntries) {
       const hskLevel = entry.story?.hskLevel;
-      if (typeof hskLevel === 'number' && Number.isInteger(hskLevel)) {
+      if (
+        typeof hskLevel === 'number' &&
+        Number.isInteger(hskLevel) &&
+        hskLevel >= 1 &&
+        hskLevel <= upper
+      ) {
         levelSet.add(hskLevel);
       }
     }
     return Array.from(levelSet).sort((a, b) => a - b);
-  }, [catalog.levels, communityLevels, communityEntries]);
+  }, [catalog.levels, communityLevels, communityEntries, language]);
 
   const allStoryById = useMemo(() => {
     const map = new Map(catalog.storyById);
