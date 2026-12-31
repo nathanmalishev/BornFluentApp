@@ -1078,6 +1078,7 @@ export function FlashcardsPage() {
                       levels={session.levels}
                       selectedLevel={session.selectedLevel}
                       levelCounts={session.levelCounts}
+                      language={language}
                       stacked
                       categoryOpen={mobileCategoryOpen}
                       onToggleCategory={() => setMobileCategoryOpen((open) => !open)}

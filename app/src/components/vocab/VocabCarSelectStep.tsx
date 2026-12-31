@@ -8,6 +8,7 @@ import {
   statusLabel,
   StatusBadge,
 } from './vocabShared';
+import type { LanguageCode } from '../../lib/languages';
 import { VOCAB_CAR_PAGE_SIZE, vocabCarSelectedCountLabel, type VocabCarWord } from './vocabCarQueue';
 
 export type VocabCarStatusFilter = 'all' | 'needs_practice' | 'learning' | 'known';
@@ -39,6 +40,7 @@ export interface VocabCarSelectStepProps {
   onSelectWords: (entryIds: number[]) => void;
   onClearSelection: () => void;
   onContinue: () => void;
+  language?: LanguageCode;
 }
 
 export function VocabCarSelectStep({
@@ -49,6 +51,7 @@ export function VocabCarSelectStep({
   onSelectWords,
   onClearSelection,
   onContinue,
+  language = 'zh',
 }: VocabCarSelectStepProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<VocabCarStatusFilter>('all');
@@ -361,7 +364,7 @@ export function VocabCarSelectStep({
                     {formatDefinitions(row.entry.definitions)}
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] font-medium text-base-content/55">
-                    <HskBadge level={row.hskLevel} />
+                    <HskBadge level={row.hskLevel} language={language} />
                     <StatusBadge status={row.status} />
                     {row.categoryName && (
                       <span className="truncate rounded-full bg-violet-500/10 px-2 py-0.5 text-violet-700 dark:text-violet-300">

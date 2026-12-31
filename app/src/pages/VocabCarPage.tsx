@@ -452,6 +452,7 @@ export function VocabCarPage() {
             rows={rows}
             selectedIds={selectedIds}
             categories={categories}
+            language={language}
             onToggleWord={handleToggleWord}
             onSelectWords={handleSelectWords}
             onClearSelection={handleClearSelection}

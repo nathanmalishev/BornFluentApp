@@ -15,7 +15,7 @@ import {
  * leave the device (not part of `/api/v1/sync` settings).
  */
 export function RetentionSettings() {
-  const { retention, updateRetention } = useApp();
+  const { retention, updateRetention, language } = useApp();
   const [reminderState, setReminderState] = useState<ReminderState | null>(null);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   const [permissionBlocked, setPermissionBlocked] = useState(false);
@@ -92,6 +92,7 @@ export function RetentionSettings() {
           start: retention.quietHoursStart,
           end: retention.quietHoursEnd,
         },
+        language,
       });
       if (result.status === 'scheduled') {
         updateRetention({ reminderEnabled: true });
@@ -117,6 +118,7 @@ export function RetentionSettings() {
       enabled: true,
       time: value,
       quietHours: { start: retention.quietHoursStart, end: retention.quietHoursEnd },
+      language,
     });
     updateRetention({ reminderTime: value, reminderEnabled: result.status === 'scheduled' });
     if (result.status !== 'scheduled') {
@@ -141,6 +143,7 @@ export function RetentionSettings() {
       enabled: true,
       time: retention.reminderTime,
       quietHours: { start: nextStart, end: nextEnd },
+      language,
     });
     updateRetention({
       ...(kind === 'start' ? { quietHoursStart: value } : { quietHoursEnd: value }),

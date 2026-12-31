@@ -46,6 +46,9 @@ describe('Russian UI parity', () => {
     expect(byId('pinyin-mode-off')).toHaveTextContent('No stress marks');
     expect(byId('tone-colors-input')).toBeNull();
     expect(byId('script-simplified')).toBeNull();
+    expect(byId('offline-section')).not.toHaveTextContent('number audio');
+    expect(byId('pack-list')).not.toHaveTextContent('number audio');
+    expect(byId('offline-section')).toHaveTextContent('community stories');
     expect(byId('nav-practice')).toBeNull();
     expect(byId('nav-vocab')).toHaveAttribute('href', '/ru/vocab');
 
@@ -71,6 +74,8 @@ describe('Russian UI parity', () => {
     expect(byId('library-tone-guess-link')).toBeNull();
     expect(byId('library-listening-game-link')).toBeNull();
     expect(byId('library-cloze-link')).toBeNull();
+    expect(byId('story-card-1')?.textContent).toContain('A1');
+    expect(byId('story-card-1')?.textContent).not.toContain('HSK');
     expect(byId('site-footer')).toHaveTextContent('Russian graded reader');
 
     await ruRender('/ru/more');
@@ -145,6 +150,62 @@ describe('Russian UI parity', () => {
     expect(byId('cloze-level-6')).toHaveTextContent('C2');
     expect(byId('cloze-level-7')).toBeNull();
     expect(byId('cloze-setup')).toHaveTextContent('CEFR level');
+  });
+
+  it('keeps Russian review, progress, and car links under /ru using CEFR labels', async () => {
+    const dueAt = new Date(Date.now() - 60_000).toISOString();
+    const ruProgress = {
+      dictionaryEntryId: 2,
+      status: 'learning',
+      dueAt,
+      intervalDays: 0,
+      easeFactor: 2.5,
+      reps: 0,
+      lapses: 0,
+      knownStreak: 0,
+      lastReviewedAt: null,
+      categoryId: null,
+      referenceSentenceId: null,
+      updatedAt: new Date().toISOString(),
+    };
+    const ruState = {
+      languages: {
+        zh: {
+          wordProgress: {},
+          storyProgress: {},
+          listeningMisses: {},
+          customDictionaryEntries: [],
+          activity: [],
+        },
+        ru: {
+          wordProgress: { '2': ruProgress },
+          storyProgress: {},
+          listeningMisses: {},
+          customDictionaryEntries: [],
+          activity: [],
+        },
+      },
+    };
+
+    await ruRender('/ru/vocab', { state: ruState });
+    await waitFor(() => expect(byId('vocab-page')).toBeInTheDocument());
+    expect(byId('start-review-link')).toHaveAttribute('href', '/ru/vocab/review');
+    expect(byId('vocab-word-2')?.textContent).toContain('A1');
+
+    await ruRender('/ru/progress', { state: ruState });
+    await waitFor(() => expect(byId('progress-page')).toBeInTheDocument());
+    expect(byId('progress-recap-next-link')).toHaveAttribute(
+      'href',
+      '/ru/vocab/review',
+    );
+    expect(byId('progress-listening-avg')).toBeNull();
+    expect(byId('progress-tone-avg')).toBeNull();
+    expect(byId('progress-practice-avg')).toBeNull();
+
+    await ruRender('/ru/car-mode/vocab', { state: ruState });
+    await waitFor(() => expect(byId('vocab-car-page')).toBeInTheDocument());
+    expect(byId('vocab-car-word-2')?.textContent).toContain('A1');
+    expect(byId('vocab-car-word-2')?.textContent).not.toContain('HSK');
   });
 
   it('keeps Chinese screens unchanged', async () => {

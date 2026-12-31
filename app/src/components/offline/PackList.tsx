@@ -226,8 +226,9 @@ export function PackList() {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="text-sm font-medium">Optional offline packs</p>
             <p className="text-xs leading-relaxed text-base-content/55">
-              Download number audio or community stories explicitly. Packs are never downloaded
-              automatically, including when Offline mode is on.
+              {language === 'ru'
+                ? 'Download community stories explicitly. Packs are never downloaded automatically, including when Offline mode is on.'
+                : 'Download number audio or community stories explicitly. Packs are never downloaded automatically, including when Offline mode is on.'}
             </p>
             <p id="pack-storage-info" className="text-[0.68rem] leading-relaxed text-base-content/50">
               {storageInfo && storageInfo.quota > 0

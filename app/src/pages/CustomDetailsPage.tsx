@@ -942,7 +942,7 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                     <Icon name="hero-light-bulb" className="mt-0.5 size-4 shrink-0" />
                     <span>
                       Your word list includes words above {levelLabel(language, hskHint.selectedLevel)} (e.g.{' '}
-                      {hskHint.aboveWords.slice(0, 4).join('、')}). Consider choosing{' '}
+                      {hskHint.aboveWords.slice(0, 4).join(language === 'ru' ? ', ' : '、')}). Consider choosing{' '}
                       {levelLabel(language, hskHint.suggestedLevel)} or higher — at{' '}
                       {levelLabel(language, hskHint.selectedLevel)} the story will still generate,
                       but it will use fewer of the words you provided.

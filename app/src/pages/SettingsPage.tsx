@@ -1014,8 +1014,9 @@ export function SettingsPage() {
                     </button>
                   </div>
                   <p className="mt-2.5 text-xs leading-relaxed text-base-content/45">
-                    Vocabulary audio lets flashcards and games play every word offline. Cached stories
-                    keep their narration on device.
+                    {language === 'ru'
+                      ? 'Vocabulary audio lets flashcards and reviews play every word offline. Cached stories keep their narration on device.'
+                      : 'Vocabulary audio lets flashcards and games play every word offline. Cached stories keep their narration on device.'}
                   </p>
                 </div>
               </div>
@@ -1024,7 +1025,11 @@ export function SettingsPage() {
           <div id="offline-packs-section" className="space-y-2.5 pt-2">
             <SectionHeader
               title="Offline packs"
-              description="Extra offline downloads for number audio and community stories."
+              description={
+                language === 'ru'
+                  ? 'Extra offline downloads for community stories.'
+                  : 'Extra offline downloads for number audio and community stories.'
+              }
             />
             <PackList />
           </div>

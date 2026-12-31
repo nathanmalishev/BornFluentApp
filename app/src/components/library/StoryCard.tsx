@@ -3,7 +3,7 @@ import { Icon } from '../Icon';
 import { levelGradient, matchCountLabel } from './styles';
 import { storeExternalStory } from '../community/storyStorage';
 import { useApp } from '../../lib/store';
-import { languagePath } from '../../lib/languages';
+import { languagePath, levelLabel } from '../../lib/languages';
 import type { LibraryCard } from './types';
 
 /** Port of `LanguageAppWeb.LibraryComponents.story_card/1`. */
@@ -75,7 +75,7 @@ export function StoryCard({
           )}
 
           <span className="absolute right-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[0.65rem] font-semibold text-white backdrop-blur-sm">
-            HSK {card.hskLevel}
+            {levelLabel(language, card.hskLevel)}
           </span>
 
           {card.matchCount > 0 && (
