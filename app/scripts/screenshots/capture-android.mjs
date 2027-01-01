@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
 const appDir = path.resolve(here, '../..');
 const outDir = process.env.OUT_DIR || path.join(repoRoot, 'screenshots/android');
-const pkg = 'dev.bornfluent.app';
+const pkg = 'bornfluent.app';
 const apkPath =
   process.env.ANDROID_APK_PATH || path.join(appDir, 'android/app/build/outputs/apk/debug/app-debug.apk');
 const sdkPath = process.env.ANDROID_HOME || '/opt/homebrew/share/android-commandlinetools';

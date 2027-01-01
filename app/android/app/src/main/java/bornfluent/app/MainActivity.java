@@ -1,4 +1,4 @@
-package dev.bornfluent.app;
+package bornfluent.app;
 
 import android.graphics.Color;
 import android.os.Bundle;
@@ -6,7 +6,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
-import dev.bornfluent.app.audio.BornFluentAudioPlugin;
+import bornfluent.app.audio.BornFluentAudioPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override

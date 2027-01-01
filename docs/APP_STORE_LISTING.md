@@ -1,6 +1,6 @@
 # BornFluent — App Store & Google Play listing requirements
 
-Practical checklist for listing the existing mobile app (`dev.bornfluent.app`, BornFluent) on
+Practical checklist for listing the existing mobile app (`bornfluent.app`, BornFluent) on
 the Apple App Store and Google Play. It covers store listing assets/metadata **and** the
 product/privacy/account pieces that store review will block on.
 
@@ -22,7 +22,7 @@ Current app facts assumed by this document:
 
 ### Apple App Store
 - Enroll in the **Apple Developer Program** ($99/year; individual or organization).
-- App Store Connect app record with bundle ID `dev.bornfluent.app`.
+- App Store Connect app record with bundle ID `bornfluent.app`.
 - Distribution certificate (Apple Distribution) + App Store provisioning profile (or Xcode
   automatic signing with the team).
 - Build/upload via Xcode Archive → Validate → **TestFlight** → submit for review.
@@ -31,7 +31,7 @@ Current app facts assumed by this document:
 
 ### Google Play
 - **Google Play Developer account** ($25 one-time).
-- Create app with package `dev.bornfluent.app`, default language English, app name BornFluent.
+- Create app with package `bornfluent.app`, default language English, app name BornFluent.
 - Create a **release upload keystore** and enroll in **Play App Signing**; keep keystore and
   passwords offline/backed up. Build an Android **App Bundle (`.aab`)**, not only a debug APK.
 - If using a **new personal developer account**, expect Google's closed-testing requirement
