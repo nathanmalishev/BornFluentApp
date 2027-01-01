@@ -3,10 +3,10 @@
 - **Plan**: `docs/DRIFT_PLAN.md` (device `master` ↔ backend `main` drift audit)
 - **Repo**: `language_device` (BornFluentApp)
 - **Branch**: `feature/drift-remediation`
-- **Base**: `master` (`d107f50b`)
-- **Phase**: COMMITTING
+- **Base**: `master` (`17e61d60`)
+- **Phase**: COMPLETE
 - **Cycle**: 1/10
-- **Round**: 0/5
-- **PR**: —
-- **Head SHA**: `d107f50b`
-- **Next**: commit device-side drift cleanup, push, open PR, trigger AI review.
+- **Round**: 0/5 (no AI review bot on this repo)
+- **PR**: #21
+- **Head SHA**: `a2ef61e7` (+ ship report commit; rebased on `17e61d60`)
+- **Next**: none — PR #21 checks green; backend remaining items documented in `docs/DRIFT_PLAN.md`.
