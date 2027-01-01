@@ -1,0 +1,6 @@
+First Google Play release (1.0.4)
+- Offline-first Chinese (HSK 1-9) and Russian (CEFR A1-C2) graded reader with synced audio
+- Tap-to-look-up dictionary, pinyin/stress marks, SRS flashcards, and practice games
+- Offline media packs, background playback, and hands-free Car Mode
+- Vocabulary Car Mode now supports English meaning playback
+- Optional accounts for sync, community stories, and custom AI stories
