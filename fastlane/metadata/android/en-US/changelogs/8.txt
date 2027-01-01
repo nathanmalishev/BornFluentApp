@@ -1,0 +1,6 @@
+Release 1.0.7
+- Spanish (CEFR A1-C2) graded reader with 37 stories, Spanish audio, vocabulary and games
+- Spanish Cloze and Daily Challenge with inflected word-surface display
+- Spanish offline mode/library downloads plus number and community story packs
+- Smaller install: removed an unused rare-glyph Chinese font subset
+- Fixes for Spanish vocabulary import, rules content, and language-scoped sync/backups

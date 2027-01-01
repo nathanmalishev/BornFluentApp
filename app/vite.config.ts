@@ -5,8 +5,39 @@ import tailwindcss from '@tailwindcss/vite';
 
 const API_PROXY_TARGET = process.env.VITE_API_PROXY_TARGET || 'http://localhost:8787';
 
+/**
+ * @fontsource-variable/noto-sans-sc ships a 4.5 MB "extra" subset covering rare
+ * CJK extensions and symbols. Every character in the bundled content is covered
+ * by the normal subsets, so dropping that @font-face + asset keeps the APK
+ * ~4.5 MB smaller while leaving system CJK fallback for rare user-entered chars.
+ */
+function stripNotoExtraFontAsset() {
+  return {
+    name: 'strip-noto-extra-font-asset',
+    generateBundle(_options: unknown, bundle: Record<string, any>) {
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (fileName.includes('noto-sans-sc-extra-')) {
+          delete bundle[fileName];
+          continue;
+        }
+        if (fileName.endsWith('.css') && output.type === 'asset') {
+          const css =
+            typeof output.source === 'string'
+              ? output.source
+              : Buffer.from(output.source).toString('utf8');
+          const next = css.replace(
+            /@font-face\{[^}]*noto-sans-sc-extra-[^}]*\}/g,
+            '',
+          );
+          if (next !== css) output.source = next;
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), stripNotoExtraFontAsset()],
   server: {
     port: 5173,
     strictPort: true,
