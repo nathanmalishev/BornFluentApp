@@ -49,6 +49,8 @@ const initialSnapshot: EngineSnapshot = {
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef<AudioEngine | null>(null);
+  /** Guards async engine continuations from updating state after unmount/jsdom teardown. */
+  const mountedRef = useRef(true);
   /** Monotonic token so late playQueue/stop continuations cannot clobber a newer queue. */
   const queueOpRef = useRef(0);
   const [snapshot, setSnapshot] = useState<EngineSnapshot>(initialSnapshot);
@@ -57,11 +59,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     const engine = createAudioEngine();
     engineRef.current = engine;
     setSnapshot(engine.getSnapshot());
     setReady(true);
     const unsub = engine.subscribe((event) => {
+      if (!mountedRef.current) return;
       if (event.type === 'statechange' || event.type === 'progress') {
         setSnapshot(event.snapshot);
       } else if (event.type === 'error') {
@@ -71,6 +75,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     });
     return () => {
+      mountedRef.current = false;
       unsub();
       engine.destroy();
       engineRef.current = null;
@@ -80,7 +85,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playQueue = useCallback(
     async (nextEntries: QueueEntry[], startIndex = 0, opts: { rate?: number; autoplay?: boolean } = {}) => {
       const engine = engineRef.current;
-      if (!engine) return;
+      if (!engine || !mountedRef.current) return;
       const op = ++queueOpRef.current;
       setError(null);
       const safeIndex = Math.max(
@@ -103,15 +108,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         ended: nextEntries.length === 0,
       });
       await engine.load(nextEntries, startIndex);
-      if (op !== queueOpRef.current) return;
+      if (!mountedRef.current || op !== queueOpRef.current) return;
       if (typeof opts.rate === 'number') {
         await engine.setRate(opts.rate);
-        if (op !== queueOpRef.current) return;
+        if (!mountedRef.current || op !== queueOpRef.current) return;
       }
       setSnapshot(engine.getSnapshot());
       if (opts.autoplay !== false) {
         await engine.play();
-        if (op !== queueOpRef.current) return;
+        if (!mountedRef.current || op !== queueOpRef.current) return;
         setSnapshot(engine.getSnapshot());
       }
     },
@@ -152,7 +157,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const stop = useCallback(async () => {
     const engine = engineRef.current;
-    if (!engine) return;
+    if (!engine || !mountedRef.current) return;
     const op = ++queueOpRef.current;
     const currentRate = engine.getSnapshot().rate || 1;
     // Clear the provider queue immediately and cancel any in-flight playQueue;
@@ -165,9 +170,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       ended: true,
     });
     await engine.pause();
-    if (op !== queueOpRef.current) return;
+    if (!mountedRef.current || op !== queueOpRef.current) return;
     await engine.load([], 0);
-    if (op !== queueOpRef.current) return;
+    if (!mountedRef.current || op !== queueOpRef.current) return;
     setSnapshot(engine.getSnapshot());
   }, []);
 
