@@ -301,7 +301,7 @@ describe.runIf(run)('mobile API contract', () => {
       const catalog = await api.catalog();
       expect(catalog.stories.length).toBe(9);
       expect((catalog.stories[0] as any).language).toBe('ru');
-      expect(catalog.stories[0].id).toBe(12);
+      expect(catalog.stories[0].id).toBe(1);
       expect(catalog.stories[0].hskLevel).toBe(3);
 
       const dictionary = await api.dictionary();

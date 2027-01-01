@@ -93,14 +93,14 @@ test('Russian catalog, dictionary, forms and metadata', async () => {
   assert.equal(catalog.status, 200);
   assert.equal(catalog.json.stories.length, 9);
   const story = catalog.json.stories[0];
-  assert.equal(story.id, 12);
+  assert.equal(story.id, 1);
   assert.equal(story.slug, 'ru3-1');
   assert.equal(story.titleZh, 'Ключ от новой жизни');
   assert.equal(story.titleEn, 'The Key to a New Life');
   assert.equal(story.coverKey, 'ru/seed/covers/ru3-1.svg');
   assert.equal(story.coverUrl, '/covers/ru/ru3-1.svg');
-  assert.equal(story.chapters[0].id, 1201);
-  assert.equal(story.chapters[0].sentences[0].id, 1201001);
+  assert.equal(story.chapters[0].id, 101);
+  assert.equal(story.chapters[0].sentences[0].id, 101001);
   assert.equal(
     story.chapters[0].sentences[0].zhText,
     'Вчера вечером я шла домой по тихой улице и думала о своей жизни.',
@@ -239,24 +239,24 @@ test('Russian listening grade/misses and practice gating', async () => {
   const ruWrong = await request('/api/v1/listening/grade?language=ru', {
     method: 'POST',
     token: demoToken,
-    body: { sentence_id: 1201001, answer: 'wrong answer' },
+    body: { sentence_id: 101001, answer: 'wrong answer' },
   });
   assert.equal(ruWrong.status, 200);
   assert.equal(ruWrong.json.passed, false);
 
   const ruMisses = await request('/api/v1/listening/misses?language=ru', { token: demoToken });
   assert.deepEqual(Object.keys(ruMisses.json.missed_counts), ['1', '2', '3', '4', '5', '6']);
-  assert.ok(ruMisses.json.focus_sentence_ids.includes(1201001));
+  assert.ok(ruMisses.json.focus_sentence_ids.includes(101001));
 
   const zhMisses = await request('/api/v1/listening/misses', { token: demoToken });
   assert.equal(Object.keys(zhMisses.json.missed_counts).length, 9);
-  assert.ok(!zhMisses.json.focus_sentence_ids.includes(1201001));
+  assert.ok(!zhMisses.json.focus_sentence_ids.includes(101001));
 
   const ruExact = await request('/api/v1/listening/grade?language=ru', {
     method: 'POST',
     token: demoToken,
     body: {
-      sentence_id: 1201001,
+      sentence_id: 101001,
       answer: 'Вчера вечером я шла домой по тихой улице и думала о своей жизни.',
     },
   });
@@ -309,9 +309,9 @@ test('Russian sync state is language-scoped while revision/settings/tags stay sh
       wordProgress: [row],
       storyProgress: [
         {
-          storyId: 12,
-          chapterId: 1201,
-          sentenceId: 1201001,
+          storyId: 1,
+          chapterId: 101,
+          sentenceId: 101001,
           percentComplete: 50,
           completedAt: null,
           lastReadAt: '2026-01-01T00:00:00.000Z',

@@ -19,9 +19,9 @@ BornFluent now supports two study languages: Chinese (`zh`, unchanged default) a
 
 ## Russian content pipeline
 
-- Source copied to `content/ru/`: `words.json` (317 entries), `stories.json` (23 reference stories), `ATTRIBUTION.md`, and `seed/**` (992 files: 19 covers, 278 word clips, 695 story/English clips). The reference manifest stays at 23 stories, but broken/dialogue-inconsistent ones are excluded from the bundled catalog: the 4 text-only coverless/no-audio fixtures (`ru1-1`, `ru1-2`, `ru1-3`, `ru2-1`) plus 10 generated stories whose speakers share a voice or whose quoted character speech is hidden inside narrator lines. Every bundled story has cover art, playable audio, valid speaker labels, gender-matched voices, and a unique voice per speaker.
+- Source copied to `content/ru/`: `words.json` (317 entries), `stories.json` (19 reference stories: 9 legacy stories first for stable mobile IDs, then 10 appended stories), `ATTRIBUTION.md`, and `seed/**` (992 files: 19 covers, 278 word clips, 695 story/English clips). The 10 appended stories whose speakers share a voice or whose quoted character speech is hidden inside narrator lines are excluded from the bundled catalog, leaving the 9 legacy stories. Every bundled story has cover art, playable audio, valid speaker labels, gender-matched voices, and a unique voice per speaker.
 - Build: `node scripts/build-content.mjs --language ru` (or `--language zh|all`). zh outputs stay byte-identical. Random outputs:
-  - `app/public/content/ru/catalog.json` (~412 KB; 9 playable stories, 27 chapters, 153 sentences, 2,062 tokens, 1,612 mapped / 450 unresolved tokens, CEFR levels B1–C2; story IDs 12, 13, 15–19, 22, 23 preserve reference manifest IDs)
+  - `app/public/content/ru/catalog.json` (~412 KB; 9 playable stories, 27 chapters, 153 sentences, 2,062 tokens, 1,612 mapped / 450 unresolved tokens, CEFR levels B1–C2; story IDs 1–9 match the backend legacy manifest prefix)
   - `app/public/content/ru/dictionary.json` (~68 KB; 317 entries, 274 audio keys, 43 missing clips)
   - `app/public/content/ru/forms.json` (~42 KB; 2,114 normalized form keys from 2,135 forms)
   - `app/public/covers/ru/*.svg` (9 bundled covers; the 19 source-seed covers remain under `content/ru/seed/covers/`) and `app/public/content/ru/ATTRIBUTION.md`

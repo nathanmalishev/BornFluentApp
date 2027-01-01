@@ -40,10 +40,10 @@ const countFiles = (dir) =>
 const covers = countFiles(path.join(root, 'content/ru/seed/covers'));
 const seedFiles = countFiles(path.join(root, 'content/ru/seed'));
 
-assert(ruStories.length === 23, `Expected 23 RU stories, got ${ruStories.length}`);
-assert(chapters === 69, `Expected 69 RU chapters, got ${chapters}`);
-assert(sentences === 367, `Expected 367 RU sentences, got ${sentences}`);
-assert(tokens === 3495, `Expected 3495 RU tokens, got ${tokens}`);
+assert(ruStories.length === 19, `Expected 19 RU stories, got ${ruStories.length}`);
+assert(chapters === 57, `Expected 57 RU chapters, got ${chapters}`);
+assert(sentences === 319, `Expected 319 RU sentences, got ${sentences}`);
+assert(tokens === 3295, `Expected 3295 RU tokens, got ${tokens}`);
 assert(ruWords.length === 317, `Expected 317 RU dictionary entries, got ${ruWords.length}`);
 assert(forms === 2135, `Expected 2135 RU forms, got ${forms}`);
 assert(covers === 19, `Expected 19 RU covers, got ${covers}`);
@@ -57,10 +57,10 @@ assert(
 const catalog = readJson('app/public/content/ru/catalog.json');
 const dictionary = readJson('app/public/content/ru/dictionary.json');
 const formsFile = readJson('app/public/content/ru/forms.json');
-// The source manifest keeps all 23 reference stories. The bundled catalog
-// excludes the 4 text-only/media-less fixtures (ru1-1..3, ru2-1) and the 10
-// stories whose dialogue speakers reuse voices or hide quoted speech in
-// narrator lines, leaving 9 stories with clean speaker continuity.
+// The source manifest keeps 19 reference stories (9 legacy stories first for
+// stable mobile IDs, then 10 appended stories). The bundled catalog excludes
+// the 10 stories whose dialogue speakers reuse voices or hide quoted speech in
+// narrator lines, leaving the 9 legacy stories with clean speaker continuity.
 assert(catalog.stories.length === 9, 'Built RU catalog must contain 9 stories');
 const builtChapters = catalog.stories.reduce((n, s) => n + (s.chapters || []).length, 0);
 const builtSentences = catalog.stories.reduce(
@@ -152,7 +152,7 @@ console.log(
   JSON.stringify(
     {
       ok: true,
-      sourceStories: 23,
+      sourceStories: 19,
       bundledStories: 9,
       bundledChapters: builtChapters,
       bundledSentences: builtSentences,
