@@ -35,6 +35,8 @@ export interface BackupLanguageData {
 export interface BackupData {
   settings: UserSettings;
   tags: Tag[];
+  /** Legacy alias written alongside `tags` for older app builds. */
+  categories?: Tag[];
   retention: RetentionPreferences;
   languages: Partial<Record<LanguageCode, BackupLanguageData>>;
   /** Back-compat flat mirrors (zh) accepted on input / present on results. */
@@ -297,6 +299,22 @@ function normalizeLanguageBucket(raw: unknown): BackupLanguageData {
   };
 }
 
+/** Adds legacy categories/categoryId aliases to exported v2 backup data so older
+ *  builds can still restore tag assignments. */
+function withLegacyBackupAliases(data: BackupData): BackupData {
+  const out = deepClone(data);
+  out.categories = deepClone(data.tags);
+  for (const code of ['zh', 'ru'] as const) {
+    const bucket = out.languages[code];
+    if (!bucket) continue;
+    for (const row of Object.values(bucket.wordProgress)) {
+      const tagIds = Array.isArray(row.tagIds) ? row.tagIds : [];
+      (row as any).categoryId = tagIds.length > 0 ? tagIds[0] : null;
+    }
+  }
+  return out;
+}
+
 interface NormalizedBackup {
   settings: UserSettings;
   tags: Tag[];
@@ -391,12 +409,12 @@ export function validateBackupEnvelope(input: unknown): BackupParseResult {
   }
   const normalized = normalizeBackup(input.data);
   if ('ok' in normalized) return normalized;
-  const data: BackupData = {
+  const data: BackupData = withLegacyBackupAliases({
     settings: normalized.settings,
     tags: normalized.tags,
     retention: normalized.retention,
     languages: normalized.languages,
-  };
+  });
   const envelope: BackupEnvelope = {
     version: BACKUP_VERSION,
     exportedAt: input.exportedAt,
@@ -446,7 +464,7 @@ export function createBackupEnvelope(
     'ok' in normalized
       ? { settings: normalizeSettings(undefined), tags: [], retention: normalizeRetention(undefined), languages: {} }
       : normalized;
-  const data: BackupData = deepClone({
+  const data: BackupData = withLegacyBackupAliases({
     settings: base.settings,
     tags: base.tags,
     retention: base.retention,
@@ -547,8 +565,23 @@ function timeMs(value: string | null | undefined): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+function stripLegacyBackupAliases(data: BackupData): BackupData {
+  const out = deepClone(data) as BackupData & { categories?: Tag[] };
+  delete out.categories;
+  for (const code of ['zh', 'ru'] as const) {
+    const bucket = out.languages[code];
+    if (!bucket) continue;
+    for (const row of Object.values(bucket.wordProgress)) {
+      delete (row as any).categoryId;
+    }
+  }
+  return out;
+}
+
 function cloneSnapshot(snapshot: BackupSnapshot): BackupSnapshot {
-  const data = createBackupEnvelope(snapshot, { now: new Date(0) }).data;
+  const data = stripLegacyBackupAliases(
+    createBackupEnvelope(snapshot, { now: new Date(0) }).data,
+  );
   return {
     ...data,
     ...(data.languages.zh ?? {}),

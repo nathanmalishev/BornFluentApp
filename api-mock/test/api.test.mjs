@@ -958,9 +958,10 @@ test('sync GET/POST last-write-wins and revision', async () => {
     },
   });
   assert.equal(secondPost.status, 200);
-  assert.equal(secondPost.json.applied, 1); // delete applied, stale word progress ignored
+  assert.equal(secondPost.json.applied, 0); // deleteCategories ignored, stale word progress ignored
   assert.equal(secondPost.json.serverState.wordProgress[0].status, 'known');
-  assert.equal(secondPost.json.serverState.tags.length, 0);
+  assert.equal(secondPost.json.serverState.tags.length, 1);
+  assert.equal(secondPost.json.serverState.tags[0].name, 'Food');
   assert.deepEqual(secondPost.json.serverState.categories, secondPost.json.serverState.tags);
 
   const fetched = await request('/api/v1/sync', { token: learnerToken });
@@ -1226,7 +1227,7 @@ test('sync wordProgress tagIds and legacy categoryId semantics', async () => {
   assert.deepEqual(rowAfter(legacy).tagIds, sorted([c, d.id]));
 });
 
-test('sync prefers tags, deleteTags cleans word links, and validates list fields', async () => {
+test('sync prefers tags, ignores delete payloads like the backend, and validates list fields', async () => {
   const token = await registerFreshUser('tagdel');
 
   const both = await request('/api/v1/sync', {
@@ -1262,7 +1263,7 @@ test('sync prefers tags, deleteTags cleans word links, and validates list fields
   assert.equal(emptyPreferred.status, 200);
   assert.deepEqual(emptyPreferred.json.serverState.tags.map((tag) => tag.name), ['Preferred']);
 
-  // deleteTags removes the tag and clears word tag links
+  // deleteTags is accepted but ignored (backend contract); tag + word links stay.
   const revisionBefore = emptyPreferred.json.revision;
   const deleted = await request('/api/v1/sync', {
     method: 'POST',
@@ -1271,27 +1272,27 @@ test('sync prefers tags, deleteTags cleans word links, and validates list fields
   });
   assert.equal(deleted.status, 200);
   assert.equal(deleted.json.revision, revisionBefore + 1);
-  assert.deepEqual(deleted.json.serverState.tags, []);
-  assert.deepEqual(deleted.json.serverState.categories, []);
+  assert.deepEqual(deleted.json.serverState.tags.map((tag) => tag.name), ['Preferred']);
+  assert.deepEqual(deleted.json.serverState.categories, deleted.json.serverState.tags);
   word = deleted.json.serverState.wordProgress.find((row) => row.dictionaryEntryId === 700);
-  assert.deepEqual(word.tagIds, []);
-  assert.equal(word.categoryId, null);
+  assert.deepEqual(word.tagIds, [preferredId]);
+  assert.equal(word.categoryId, preferredId);
 
-  // legacy deleteCategories still works by name
+  // legacy deleteCategories is also accepted but ignored.
   const created = await request('/api/v1/sync', {
     method: 'POST',
     token,
     body: { categories: [{ name: 'Temp' }] },
   });
   assert.equal(created.status, 200);
-  assert.deepEqual(created.json.serverState.tags.map((tag) => tag.name), ['Temp']);
+  assert.deepEqual(created.json.serverState.tags.map((tag) => tag.name), ['Preferred', 'Temp']);
   const legacyDeleted = await request('/api/v1/sync', {
     method: 'POST',
     token,
     body: { deleteCategories: ['Temp'] },
   });
   assert.equal(legacyDeleted.status, 200);
-  assert.deepEqual(legacyDeleted.json.serverState.tags, []);
+  assert.deepEqual(legacyDeleted.json.serverState.tags.map((tag) => tag.name), ['Preferred', 'Temp']);
 
   // list field validation mirrors the backend contract
   const badTags = await request('/api/v1/sync', {

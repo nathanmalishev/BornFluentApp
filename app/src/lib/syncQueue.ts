@@ -13,6 +13,19 @@ import type { LanguageCode } from './languages';
 export const OUTBOX_KEY = 'bf:sync-outbox-v1';
 export const OUTBOX_KEY_V2 = 'bf:sync-outbox-v2';
 
+/** Client-assigned tag ids stay in this reserved range until the server
+ *  returns the canonical id. Server ids are always far below it. */
+export const LOCAL_TAG_ID_BASE = 1_000_000_000;
+export function isTemporaryTagId(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= LOCAL_TAG_ID_BASE;
+}
+export function nextTemporaryTagId(existingIds: Iterable<unknown>): number {
+  let max = LOCAL_TAG_ID_BASE - 1;
+  for (const value of existingIds) {
+    if (typeof value === 'number' && Number.isInteger(value) && value > max) max = value;
+  }
+  return max + 1;
+}
 export interface MultiLanguageOutbox {
   version: 2;
   languages: Record<LanguageCode, SyncOutbox>;
@@ -98,13 +111,13 @@ export interface SyncOutbox {
   settings: OutboxEntry | null;
   wordProgress: Record<string, OutboxEntry>;
   tags: Record<string, OutboxEntry>;
-  deletedTags: Record<string, OutboxEntry<{ id: number; name: string }>>;
   storyProgress: Record<string, OutboxEntry>;
   listeningMisses: Record<string, OutboxEntry>;
   deletedListeningMisses: Record<string, OutboxEntry<number>>;
   /** Local-only suppression tombstones for records with no server delete API. */
   suppressedWordProgress: Record<string, OutboxEntry<number>>;
   suppressedStoryProgress: Record<string, OutboxEntry<number>>;
+  suppressedTags: Record<string, OutboxEntry<{ id: number; name: string }>>;
 }
 
 export interface OutboxBatch {
@@ -113,7 +126,6 @@ export interface OutboxBatch {
     settings: number | null;
     wordProgress: Record<string, number>;
     tags: Record<string, number>;
-    deletedTags: Record<string, number>;
     storyProgress: Record<string, number>;
     listeningMisses: Record<string, number>;
     deletedListeningMisses: Record<string, number>;
@@ -127,12 +139,12 @@ export function createEmptyOutbox(userId: number | null = null): SyncOutbox {
     settings: null,
     wordProgress: {},
     tags: {},
-    deletedTags: {},
     storyProgress: {},
     listeningMisses: {},
     deletedListeningMisses: {},
     suppressedWordProgress: {},
     suppressedStoryProgress: {},
+    suppressedTags: {},
   };
 }
 
@@ -155,6 +167,38 @@ function normalizeEntryMap<T = any>(raw: unknown): Record<string, OutboxEntry<T>
 }
 
 /** Coerces persisted/partial data into a safe SyncOutbox shape. */
+function normalizeOutboxTagIds(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<number>();
+  for (const value of raw) {
+    const parsed =
+      typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+    if (typeof parsed === 'number' && Number.isInteger(parsed) && parsed > 0) {
+      out.add(parsed);
+    }
+  }
+  return Array.from(out).sort((a, b) => a - b);
+}
+/** Migrates a pending word-progress value's legacy categoryId to tagIds. */
+export function normalizeOutboxWordProgressValue(value: unknown): any {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const raw = value as Record<string, any>;
+  const hasTagIds = Array.isArray(raw.tagIds) || Array.isArray(raw.tag_ids);
+  let tagIds: number[];
+  if (hasTagIds) {
+    tagIds = normalizeOutboxTagIds(raw.tagIds ?? raw.tag_ids);
+  } else {
+    const legacy = raw.categoryId ?? raw.category_id ?? null;
+    tagIds = typeof legacy === 'number' && Number.isInteger(legacy) && legacy > 0 ? [legacy] : [];
+  }
+  const {
+    categoryId: _legacyCategoryId,
+    category_id: _legacyCategorySnake,
+    tag_ids: _legacyTagIds,
+    ...rest
+  } = raw;
+  return { ...rest, tagIds };
+}
 export function normalizeOutbox(raw: unknown): SyncOutbox {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return createEmptyOutbox();
@@ -166,15 +210,22 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
   };
   const settings = isEntry(value.settings) ? value.settings : null;
   bump(settings);
-  const wordProgress = normalizeEntryMap(value.wordProgress);
+  const rawWordProgress = normalizeEntryMap(value.wordProgress);
+  const wordProgress: Record<string, OutboxEntry> = {};
+  for (const [key, entryValue] of Object.entries(rawWordProgress)) {
+    const normalized = normalizeOutboxWordProgressValue(entryValue.value);
+    wordProgress[key] =
+      normalized === entryValue.value ? entryValue : { ...entryValue, value: normalized };
+  }
   const rawValue = value as any;
   const tags = {
     ...normalizeEntryMap(rawValue.categories),
     ...normalizeEntryMap(value.tags),
   };
-  const deletedTags = {
+  const suppressedTags = {
     ...normalizeEntryMap<{ id: number; name: string }>(rawValue.deletedCategories),
-    ...normalizeEntryMap<{ id: number; name: string }>(value.deletedTags),
+    ...normalizeEntryMap<{ id: number; name: string }>(rawValue.deletedTags),
+    ...normalizeEntryMap<{ id: number; name: string }>(value.suppressedTags),
   };
   const storyProgress = normalizeEntryMap(value.storyProgress);
   const listeningMisses = normalizeEntryMap(value.listeningMisses);
@@ -188,12 +239,12 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
   for (const map of [
     wordProgress,
     tags,
-    deletedTags,
     storyProgress,
     listeningMisses,
     deletedListeningMisses,
     suppressedWordProgress,
     suppressedStoryProgress,
+    suppressedTags,
   ]) {
     for (const entry of Object.values(map)) bump(entry);
   }
@@ -203,12 +254,12 @@ export function normalizeOutbox(raw: unknown): SyncOutbox {
     settings,
     wordProgress,
     tags,
-    deletedTags,
     storyProgress,
     listeningMisses,
     deletedListeningMisses,
     suppressedWordProgress,
     suppressedStoryProgress,
+    suppressedTags,
   };
 }
 
@@ -270,41 +321,73 @@ export function enqueueStoryProgress(
   };
 }
 
+export function clearSuppressedTags(
+  outbox: SyncOutbox,
+  target: { id?: number; name?: string },
+): SyncOutbox {
+  const current = outbox.suppressedTags ?? {};
+  const nameKey = typeof target.name === 'string' ? target.name.trim().toLowerCase() : '';
+  let changed = false;
+  const next: Record<string, OutboxEntry<{ id: number; name: string }>> = {};
+  for (const [key, entryValue] of Object.entries(current)) {
+    const matchesId =
+      target.id !== undefined && (key === String(target.id) || entryValue.value?.id === target.id);
+    const matchesName =
+      nameKey !== '' &&
+      String(entryValue.value?.name ?? '')
+        .trim()
+        .toLowerCase() === nameKey;
+    if (matchesId || matchesName) {
+      changed = true;
+      continue;
+    }
+    next[key] = entryValue;
+  }
+  return changed ? { ...outbox, suppressedTags: next } : outbox;
+}
 export function enqueueTag(
   outbox: SyncOutbox,
   userId: number | null,
   tag: { id: number; name?: string; createdAt?: string; updatedAt?: string },
 ): SyncOutbox {
-  const base = prepareOutbox(outbox, userId);
+  const base = clearSuppressedTags(prepareOutbox(outbox, userId), tag);
   const seq = base.nextSeq;
   const key = String(tag.id);
-  const { [key]: _removedDelete, ...deletedTags } = base.deletedTags;
   return {
     ...base,
     nextSeq: seq + 1,
     tags: { ...base.tags, [key]: entry(seq, tag) },
-    deletedTags,
   };
 }
 
+/** Records a local-only suppression tombstone without touching pending tag upserts. */
+export function suppressTag(
+  outbox: SyncOutbox,
+  userId: number | null,
+  tag: { id: number; name: string },
+): SyncOutbox {
+  const base = prepareOutbox(outbox, userId);
+  const cleared = clearSuppressedTags(base, { name: tag.name });
+  const seq = cleared.nextSeq;
+  const key = String(tag.id);
+  return {
+    ...cleared,
+    nextSeq: seq + 1,
+    suppressedTags: {
+      ...(cleared.suppressedTags ?? {}),
+      [key]: entry(seq, { id: tag.id, name: tag.name }),
+    },
+  };
+}
 export function enqueueDeletedTag(
   outbox: SyncOutbox,
   userId: number | null,
   tag: { id: number; name: string },
 ): SyncOutbox {
   const base = prepareOutbox(outbox, userId);
-  const seq = base.nextSeq;
   const key = String(tag.id);
   const { [key]: _removedUpdate, ...tags } = base.tags;
-  return {
-    ...base,
-    nextSeq: seq + 1,
-    tags,
-    deletedTags: {
-      ...base.deletedTags,
-      [key]: entry(seq, { id: tag.id, name: tag.name }),
-    },
-  };
+  return suppressTag({ ...base, tags }, userId, tag);
 }
 
 export function enqueueListeningMiss(
@@ -389,7 +472,6 @@ export function pendingOutboxCount(outbox: SyncOutbox): number {
     (outbox.settings ? 1 : 0) +
     Object.keys(outbox.wordProgress).length +
     Object.keys(outbox.tags).length +
-    Object.keys(outbox.deletedTags).length +
     Object.keys(outbox.storyProgress).length +
     Object.keys(outbox.listeningMisses).length +
     Object.keys(outbox.deletedListeningMisses).length
@@ -401,7 +483,6 @@ export function hasPendingOutbox(outbox: SyncOutbox): boolean {
     outbox.settings !== null ||
     Object.keys(outbox.wordProgress).length > 0 ||
     Object.keys(outbox.tags).length > 0 ||
-    Object.keys(outbox.deletedTags).length > 0 ||
     Object.keys(outbox.storyProgress).length > 0 ||
     Object.keys(outbox.listeningMisses).length > 0 ||
     Object.keys(outbox.deletedListeningMisses).length > 0
@@ -432,22 +513,108 @@ export function pendingListeningKeys(outbox: SyncOutbox): Set<string> {
 }
 
 export function pendingTagKeys(outbox: SyncOutbox): Set<string> {
-  return new Set([
-    ...Object.keys(outbox.tags),
-    ...Object.keys(outbox.deletedTags),
-  ]);
+  return new Set(Object.keys(outbox.tags));
 }
 
 export function pendingDeletedTagNames(outbox: SyncOutbox): Set<string> {
   return new Set(
-    Object.values(outbox.deletedTags).map((entry) =>
-      String(entry.value?.name ?? '').trim().toLowerCase(),
-    ),
+    Object.values(outbox.suppressedTags ?? {})
+      .map((entry) =>
+        String(entry.value?.name ?? '')
+          .trim()
+          .toLowerCase(),
+      )
+      .filter((name) => name !== ''),
   );
 }
 
 /** Snapshots the current outbox into a partial sync payload. */
-export function takeOutboxBatch(outbox: SyncOutbox): OutboxBatch | null {
+export function suppressedTagIds(outbox: SyncOutbox): Set<number> {
+  return new Set(
+    Object.values(outbox.suppressedTags ?? {})
+      .map((entry) => entry.value?.id)
+      .filter((id): id is number => typeof id === 'number' && Number.isInteger(id)),
+  );
+}
+function resolveTagIdMap(map: Map<number, number>, id: number): number {
+  let current = id;
+  const seen = new Set<number>();
+  while (map.has(current) && !seen.has(current)) {
+    seen.add(current);
+    const next = map.get(current);
+    if (next === undefined || next === current) break;
+    current = next;
+  }
+  return current;
+}
+/** Rewrites local tag ids in pending outbox records after canonical-id adoption. */
+export function remapOutboxTagIds(outbox: SyncOutbox, idMap: Map<number, number>): SyncOutbox {
+  if (idMap.size === 0) return outbox;
+  let changed = false;
+  const nextWordProgress: Record<string, OutboxEntry> = {};
+  for (const [key, entryValue] of Object.entries(outbox.wordProgress)) {
+    const value = entryValue.value;
+    if (!value || typeof value !== 'object') {
+      nextWordProgress[key] = entryValue;
+      continue;
+    }
+    const rawIds = Array.isArray(value.tagIds)
+      ? value.tagIds
+      : Array.isArray(value.tag_ids)
+        ? value.tag_ids
+        : typeof value.categoryId === 'number'
+          ? [value.categoryId]
+          : [];
+    const mappedIds: number[] = (rawIds as unknown[])
+      .filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0)
+      .map((id) => resolveTagIdMap(idMap, id));
+    const mapped = Array.from(new Set<number>(mappedIds)).sort((a, b) => a - b);
+    const same =
+      Array.isArray(value.tagIds) &&
+      value.tagIds.length === mapped.length &&
+      value.tagIds.every((id: number, index: number) => id === mapped[index]);
+    if (same) {
+      nextWordProgress[key] = entryValue;
+      continue;
+    }
+    changed = true;
+    const { categoryId: _legacyCategoryId, tag_ids: _legacyTagIds, ...rest } = value;
+    nextWordProgress[key] = {
+      ...entryValue,
+      value: { ...rest, tagIds: mapped },
+    };
+  }
+  const nextTags: Record<string, OutboxEntry> = {};
+  const orderedTags = Object.values(outbox.tags).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  for (const entryValue of orderedTags) {
+    const value = entryValue.value;
+    const oldId = value?.id;
+    const newId =
+      typeof oldId === 'number' && Number.isInteger(oldId) ? resolveTagIdMap(idMap, oldId) : oldId;
+    if (oldId !== newId) changed = true;
+    const nextValue = oldId !== newId ? { ...value, id: newId } : value;
+    const key = String(newId);
+    nextTags[key] = { ...entryValue, value: nextValue };
+  }
+  if (!changed) return outbox;
+  return {
+    ...outbox,
+    wordProgress: nextWordProgress,
+    tags: nextTags,
+  };
+}
+export function takeOutboxBatch(
+  outbox: SyncOutbox,
+  opts: {
+    /** Locally-known tags; used to include tag upserts referenced by word rows. */
+    tags?: Array<{
+      id: number;
+      name: string;
+      createdAt?: string;
+      updatedAt?: string;
+    }>;
+  } = {},
+): OutboxBatch | null {
   if (!hasPendingOutbox(outbox)) return null;
 
   const payload: Record<string, unknown> = {};
@@ -455,7 +622,6 @@ export function takeOutboxBatch(outbox: SyncOutbox): OutboxBatch | null {
     settings: null,
     wordProgress: {},
     tags: {},
-    deletedTags: {},
     storyProgress: {},
     listeningMisses: {},
     deletedListeningMisses: {},
@@ -465,15 +631,27 @@ export function takeOutboxBatch(outbox: SyncOutbox): OutboxBatch | null {
     payload.settings = outbox.settings.value;
     seqs.settings = outbox.settings.seq;
   }
+  const referencedTagIds = new Set<number>();
   if (Object.keys(outbox.wordProgress).length > 0) {
     payload.wordProgress = Object.values(outbox.wordProgress).map((e) => {
       const value = e.value ?? {};
-      const tagIds = Array.isArray(value.tagIds)
-        ? Array.from(new Set(value.tagIds.filter((id: any) => Number.isInteger(id) && id > 0))).sort(
-            (a: any, b: any) => a - b,
-          )
-        : [];
-      const { categoryId: _legacyCategoryId, ...rest } = value;
+      const rawIds = Array.isArray(value.tagIds)
+        ? value.tagIds
+        : Array.isArray(value.tag_ids)
+          ? value.tag_ids
+          : typeof value.categoryId === 'number'
+            ? [value.categoryId]
+            : [];
+      const tagIds = Array.from(
+        new Set(rawIds.filter((id: any) => Number.isInteger(id) && id > 0)),
+      ).sort((a: any, b: any) => a - b) as number[];
+      for (const id of tagIds) referencedTagIds.add(id);
+      const {
+        categoryId: _legacyCategoryId,
+        category_id: _legacyCategorySnake,
+        tag_ids: _legacyTagIds,
+        ...rest
+      } = value;
       return {
         ...rest,
         tagIds,
@@ -484,20 +662,45 @@ export function takeOutboxBatch(outbox: SyncOutbox): OutboxBatch | null {
     });
     for (const [key, e] of Object.entries(outbox.wordProgress)) seqs.wordProgress[key] = e.seq;
   }
-  if (Object.keys(outbox.tags).length > 0) {
-    const tags = Object.values(outbox.tags).map((e) => e.value);
-    payload.tags = tags;
-    payload.categories = tags;
-    for (const [key, e] of Object.entries(outbox.tags)) seqs.tags[key] = e.seq;
-  }
-  if (Object.keys(outbox.deletedTags).length > 0) {
-    const ids = Object.values(outbox.deletedTags).map((e) => e.value?.id ?? e.value);
-    payload.deleteTags = ids;
-    payload.deleteCategories = ids;
-    for (const [key, e] of Object.entries(outbox.deletedTags)) {
-      seqs.deletedTags[key] = e.seq;
+  const knownTags = new Map<
+    number,
+    { id: number; name: string; createdAt?: string; updatedAt?: string }
+  >();
+  for (const tag of opts.tags ?? []) {
+    if (tag && typeof tag.id === 'number' && typeof tag.name === 'string') {
+      knownTags.set(tag.id, tag);
     }
   }
+  const batchTags: Array<{
+    id: number;
+    name: string;
+    createdAt?: string;
+    updatedAt?: string;
+  }> = [];
+  const batchTagIds = new Set<number>();
+  for (const [key, e] of Object.entries(outbox.tags)) {
+    const tag = e.value;
+    if (!tag || typeof tag.id !== 'number' || typeof tag.name !== 'string') continue;
+    if (batchTagIds.has(tag.id)) continue;
+    batchTags.push(tag);
+    batchTagIds.add(tag.id);
+    seqs.tags[key] = e.seq;
+  }
+  // Defense in depth: a word row may still reference a local tag whose upsert
+  // entry was already acknowledged (or never queued); include it in the same
+  // batch so the server can map the client id to its canonical id.
+  for (const tagId of Array.from(referencedTagIds).sort((a, b) => a - b)) {
+    if (batchTagIds.has(tagId)) continue;
+    const tag = knownTags.get(tagId);
+    if (!tag) continue;
+    batchTags.push(tag);
+    batchTagIds.add(tagId);
+  }
+  if (batchTags.length > 0) {
+    payload.tags = batchTags;
+    payload.categories = batchTags;
+  }
+  // Deleted tags are local-only tombstones; the backend does not process them.
   if (Object.keys(outbox.storyProgress).length > 0) {
     payload.storyProgress = Object.values(outbox.storyProgress).map((e) => e.value);
     for (const [key, e] of Object.entries(outbox.storyProgress)) {
@@ -547,7 +750,6 @@ export function ackOutboxBatch(outbox: SyncOutbox, batch: OutboxBatch): SyncOutb
     settings,
     wordProgress: ackMap(outbox.wordProgress, batch.seqs.wordProgress),
     tags: ackMap(outbox.tags, batch.seqs.tags),
-    deletedTags: ackMap(outbox.deletedTags, batch.seqs.deletedTags ?? {}),
     storyProgress: ackMap(outbox.storyProgress, batch.seqs.storyProgress),
     listeningMisses: ackMap(outbox.listeningMisses, batch.seqs.listeningMisses),
     deletedListeningMisses: ackMap(
@@ -624,11 +826,7 @@ export function mergeByUpdatedAt<T>(
 // ---------------------------------------------------------------------------
 // Sync conflict detection + resolution helpers
 // ---------------------------------------------------------------------------
-export type SyncConflictRecordType =
-  | 'settings'
-  | 'wordProgress'
-  | 'tag'
-  | 'listeningMiss';
+export type SyncConflictRecordType = 'settings' | 'wordProgress' | 'tag' | 'listeningMiss';
 
 export interface SyncConflict {
   id: string;
@@ -721,29 +919,30 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
       const local = entry.value ?? input.localWordProgress?.[key];
       if (!local) continue;
       const localUpdatedAt =
-        typeof local.updatedAt === 'string' ? local.updatedAt : entry.queuedAt ?? null;
-      const remoteUpdatedAt =
-        typeof remote.updatedAt === 'string' ? remote.updatedAt : null;
+        typeof local.updatedAt === 'string' ? local.updatedAt : (entry.queuedAt ?? null);
+      const remoteUpdatedAt = typeof remote.updatedAt === 'string' ? remote.updatedAt : null;
       if (
         timeMs(remoteUpdatedAt) > timeMs(localUpdatedAt) &&
         stableStringify(local) !== stableStringify(remote)
       ) {
-        conflicts.push(withLanguage({
-          id: conflictId('wordProgress', key),
-          recordType: 'wordProgress',
-          key,
-          local,
-          remote,
-          localUpdatedAt,
-          remoteUpdatedAt,
-        }));
+        conflicts.push(
+          withLanguage({
+            id: conflictId('wordProgress', key),
+            recordType: 'wordProgress',
+            key,
+            local,
+            remote,
+            localUpdatedAt,
+            remoteUpdatedAt,
+          }),
+        );
       }
     }
   }
 
   // Tags: pending local rename/update + remote record with same id changed.
   if (input.remoteTags) {
-    const deletedIds = new Set(Object.keys(outbox.deletedTags));
+    const deletedIds = new Set(Object.keys(outbox.suppressedTags ?? {}));
     for (const [key, entry] of Object.entries(outbox.tags)) {
       if (deletedIds.has(key)) continue;
       const remote = input.remoteTags.find((tag) => String(tag.id) === key);
@@ -754,15 +953,17 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
         local.name !== remote.name ||
         (local.createdAt && remote.createdAt && local.createdAt !== remote.createdAt)
       ) {
-        conflicts.push(withLanguage({
-          id: conflictId('tag', key),
-          recordType: 'tag',
-          key,
-          local,
-          remote,
-          localUpdatedAt: entry.queuedAt ?? null,
-          remoteUpdatedAt: remote.updatedAt ?? remote.createdAt ?? null,
-        }));
+        conflicts.push(
+          withLanguage({
+            id: conflictId('tag', key),
+            recordType: 'tag',
+            key,
+            local,
+            remote,
+            localUpdatedAt: entry.queuedAt ?? null,
+            remoteUpdatedAt: remote.updatedAt ?? remote.createdAt ?? null,
+          }),
+        );
       }
     }
   }
@@ -776,22 +977,23 @@ export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[]
       const local = entry.value ?? input.localListeningMisses?.[key];
       if (!local) continue;
       const localUpdatedAt =
-        typeof local.lastMissedAt === 'string' ? local.lastMissedAt : entry.queuedAt ?? null;
-      const remoteUpdatedAt =
-        typeof remote.lastMissedAt === 'string' ? remote.lastMissedAt : null;
+        typeof local.lastMissedAt === 'string' ? local.lastMissedAt : (entry.queuedAt ?? null);
+      const remoteUpdatedAt = typeof remote.lastMissedAt === 'string' ? remote.lastMissedAt : null;
       if (
         timeMs(remoteUpdatedAt) > timeMs(localUpdatedAt) &&
         stableStringify(local) !== stableStringify(remote)
       ) {
-        conflicts.push(withLanguage({
-          id: conflictId('listeningMiss', key),
-          recordType: 'listeningMiss',
-          key,
-          local,
-          remote,
-          localUpdatedAt,
-          remoteUpdatedAt,
-        }));
+        conflicts.push(
+          withLanguage({
+            id: conflictId('listeningMiss', key),
+            recordType: 'listeningMiss',
+            key,
+            local,
+            remote,
+            localUpdatedAt,
+            remoteUpdatedAt,
+          }),
+        );
       }
     }
   }

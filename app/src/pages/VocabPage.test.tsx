@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent } from '@testing-library/react';
 import { defaultApiMock, renderApp, screen, waitFor } from '../test/utils';
+import { LOCAL_TAG_ID_BASE } from '../lib/syncQueue';
+
+const NEW_TAG_ID = String(LOCAL_TAG_ID_BASE);
 
 // Shared test harness calls `indexedDB.deleteDatabase` while connections opened
 // by earlier tests in this file remain open, which blocks fake-indexeddb.
@@ -368,6 +371,42 @@ describe('VocabPage', () => {
     expect(byId('vocab-tag-editor-13')).toBeNull();
   });
 
+  it('updates the search filter while preserving tag scope and URL state', async () => {
+    await renderApp({
+      route: '/vocab?tags=1',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        tags: [tag(1, 'Food'), tag(2, 'Travel')],
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', { dueAt: PAST, tagIds: [1, 2] }),
+          '13': wordProgress(13, 'learning', { dueAt: PAST, tagIds: [1] }),
+        },
+      },
+    });
+
+    expect(byId('vocab-word-14')).not.toBeNull();
+    expect(byId('vocab-word-13')).not.toBeNull();
+
+    fireEvent.change(byId('vocab-search')!, { target: { value: '书' } });
+    expect(byId('vocab-word-13')).not.toBeNull();
+    expect(byId('vocab-word-14')).toBeNull();
+    expect(byId('vocab-tag-filter-1')?.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.change(byId('vocab-search')!, { target: { value: '' } });
+    expect(byId('vocab-word-14')).not.toBeNull();
+    expect(byId('vocab-word-13')).not.toBeNull();
+
+    // Explicit filter actions still push/update URL state normally.
+    fireEvent.click(byId('vocab-tag-filter-1')!);
+    expect(byId('vocab-word-14')).not.toBeNull();
+    expect(byId('vocab-word-13')).not.toBeNull();
+    fireEvent.click(byId('vocab-tag-filter-2')!);
+    expect(byId('vocab-word-14')).not.toBeNull();
+    expect(byId('vocab-word-13')).toBeNull();
+    expect(byId('vocab-tag-filter-2')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('reads legacy category params and canonicalizes them into tag scope', async () => {
     await renderApp({
       route: '/vocab?category=1',
@@ -479,19 +518,19 @@ describe('VocabPage', () => {
     expect(
       screen.getAllByText('Enter a tag name between 1 and 40 characters.').length,
     ).toBeGreaterThan(0);
-    expect(byId('vocab-tag-14-3')).toBeNull();
+    expect(byId(`vocab-tag-14-${NEW_TAG_ID}`)).toBeNull();
 
     fireEvent.change(newTagInput, { target: { value: 'a'.repeat(41) } });
     fireEvent.click(byId('vocab-new-tag-submit-14')!);
     expect(
       screen.getAllByText('Enter a tag name between 1 and 40 characters.').length,
     ).toBeGreaterThan(0);
-    expect(byId('vocab-tag-14-3')).toBeNull();
+    expect(byId(`vocab-tag-14-${NEW_TAG_ID}`)).toBeNull();
 
     fireEvent.change(newTagInput, { target: { value: '  Class 5  ' } });
     fireEvent.click(byId('vocab-new-tag-submit-14')!);
-    expect(byId('vocab-tag-14-3')?.textContent).toContain('Class 5');
-    expect(byId('vocab-tag-toggle-14-3')?.getAttribute('aria-pressed')).toBe('true');
+    expect(byId(`vocab-tag-14-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-toggle-14-${NEW_TAG_ID}`)?.getAttribute('aria-pressed')).toBe('true');
     expect(
       screen.getAllByText('Added tag "Class 5" to this word.').length,
     ).toBeGreaterThan(0);
@@ -503,10 +542,10 @@ describe('VocabPage', () => {
     expect(
       screen.getAllByText('Tag "Class 5" is already on this word.').length,
     ).toBeGreaterThan(0);
-    expect(byId('vocab-tag-14-3')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-14-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
 
     // Filter by the newly created tag.
-    expect(byId('vocab-tag-filter-3')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-filter-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
 
     fireEvent.click(byId('vocab-edit-tags-14')!);
     expect(byId('vocab-tag-editor-14')).toBeNull();
@@ -531,9 +570,9 @@ describe('VocabPage', () => {
     );
     fireEvent.change(byId('vocab-new-tag-name-14')!, { target: { value: 'Class 5' } });
     fireEvent.click(byId('vocab-new-tag-submit-14')!);
-    expect(byId('vocab-tag-14-1')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-14-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
     expect(byId('vocab-tag-filters')).not.toBeNull();
-    expect(byId('vocab-tag-filter-1')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-filter-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
   });
 
   it('imports words with existing and new tags and reports validation', async () => {
@@ -591,15 +630,15 @@ describe('VocabPage', () => {
     expect(byId('vocab-word-15')?.textContent).toContain('猫');
     expect(byId('vocab-word-16')?.textContent).toContain('狗');
     expect(byId('vocab-tag-15-1')?.textContent).toContain('Food');
-    expect(byId('vocab-tag-15-2')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-15-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
     expect(byId('vocab-tag-16-1')?.textContent).toContain('Food');
-    expect(byId('vocab-tag-16-2')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-16-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
     expect(
       screen.getAllByText('Imported 2 words with tags: Food, Class 5 · skipped 1 invalid').length,
     ).toBeGreaterThan(0);
 
     // Filter controls now include the newly-created tag.
-    expect(byId('vocab-tag-filter-2')?.textContent).toContain('Class 5');
+    expect(byId(`vocab-tag-filter-${NEW_TAG_ID}`)?.textContent).toContain('Class 5');
     expect(byId('vocab-page')?.textContent).not.toMatch(/categor/i);
   });
 

@@ -143,7 +143,20 @@ a snapshot. Conflict rule: last-write-wins per record using client `updatedAt` (
   `wordProgress[].tagIds` plus legacy `categoryId` (first tag id / null). `tags` is preferred
   when both are present. `tagIds: []` clears tags, `tagIds: null` or absent leaves them
   unchanged; malformed values skip the row. The backend never processes `deleteTags`/
-  `deleteCategories`; the app keeps local deletion suppression until a server delete API exists.
+  `deleteCategories`; the device app never sends delete lists and instead keeps durable
+  local-only suppression tombstones until a server delete API exists (re-creating/renaming a
+  tag clears its tombstone).
+- Local tag identity: locally created tags use a reserved temporary id range
+  (`>= 1_000_000_000`) until the server assigns canonical ids. Sync responses adopt canonical
+  ids by name (relocating legacy positive-id collisions), rewriting pending outbox word/tag
+  references without changing `updatedAt`. Any tag referenced by a pending word row is re-sent
+  in the same batch so the server can map client ids; the device never relies on client ids
+  surviving across requests.
+- Legacy outbox migration: pending `wordProgress` rows stored with `categoryId` are converted to
+  `tagIds` (`[categoryId]` or `[]`) during outbox normalization, so pre-upgrade edits preserve
+  assignments and never flush an accidental `tagIds: []` clear.
+- Backup v2 export is additive: it writes `tags` + `tagIds` and legacy aliases `categories` +
+  per-word `categoryId`; import accepts either shape.
 - Recompute/augment word progress fields client-side with the same SRS algorithm
   (`Vocabulary.Srs`); server accepts final `status, due_at, interval_days, ease_factor, reps,
   lapses, known_streak, last_reviewed_at`.

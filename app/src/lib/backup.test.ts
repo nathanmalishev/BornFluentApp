@@ -128,6 +128,31 @@ describe('backup envelope round-trip + privacy', () => {
     expect(parsed.envelope.data.retention.graceDays).toBe(2);
   });
 
+  it('writes legacy categories/categoryId aliases alongside tags/tagIds in v2', () => {
+    const envelope = createBackupEnvelope(snapshot(), {
+      now: new Date('2026-03-14T12:00:00.000Z'),
+    });
+    expect(envelope.data.categories).toEqual(envelope.data.tags);
+    const rows = envelope.data.languages.zh?.wordProgress ?? {};
+    expect((rows['1'] as any).categoryId).toBeNull();
+    expect((rows['2'] as any).categoryId).toBe(1);
+    expect(rows['2'].tagIds).toEqual([1]);
+
+    // Simulate an older reader that only knows categories/categoryId.
+    const legacyShape = JSON.parse(serializeBackup(snapshot()));
+    delete legacyShape.data.tags;
+    for (const bucket of Object.values(legacyShape.data.languages)) {
+      for (const row of Object.values((bucket as any).wordProgress)) {
+        delete (row as any).tagIds;
+      }
+    }
+    const restored = validateBackupEnvelope(legacyShape);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.envelope.data.tags.map((t) => t.name)).toEqual(['Food']);
+    expect(restored.envelope.data.languages.zh?.wordProgress['2'].tagIds).toEqual([1]);
+  });
+
   it('excludes session token, credentials, media blobs, and server revision', () => {
     const dirty = {
       ...snapshot(),

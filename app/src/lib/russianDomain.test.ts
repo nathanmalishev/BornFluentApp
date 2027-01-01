@@ -404,7 +404,7 @@ describe('multi-language backup v2 and outbox v2', () => {
       settings: null,
       wordProgress: { '9': { seq: 1, queuedAt: '2026-01-01T00:00:00Z', value: { dictionaryEntryId: 9 } } },
       tags: {},
-      deletedTags: {},
+      suppressedTags: {},
       storyProgress: {},
       listeningMisses: {},
       deletedListeningMisses: {},

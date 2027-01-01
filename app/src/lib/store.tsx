@@ -73,6 +73,7 @@ import {
   OUTBOX_KEY,
   OUTBOX_KEY_V2,
   ackOutboxBatch,
+  clearSuppressedTags,
   createEmptyMultiOutbox,
   createEmptyOutbox,
   hasAnyPendingOutbox,
@@ -82,6 +83,7 @@ import {
   pendingOutboxCountAll,
   setOutboxForLanguage,
   enqueueTag,
+  suppressTag,
   enqueueDeletedTag,
   enqueueDeletedListeningMiss,
   enqueueDeletedStoryProgress,
@@ -94,8 +96,11 @@ import {
   detectSyncConflicts,
   mergeByUpdatedAt,
   normalizeOutbox,
+  nextTemporaryTagId,
+  remapOutboxTagIds,
   pendingTagKeys,
   pendingDeletedTagNames,
+  suppressedTagIds,
   pendingListeningKeys,
   pendingOutboxCount,
   pendingStoryKeys,
@@ -627,12 +632,13 @@ function applyRatingToProgress(progress: WordProgress, rating: Rating, now: Date
 // ---------------------------------------------------------------------------
 function serverWordProgressToLocal(
   rows: any[],
-  tagIdMap: Map<number, number> = new Map(),
+  excludedTagIds: Set<number> = new Set(),
 ): Record<string, WordProgress> {
   const out: Record<string, WordProgress> = {};
   const resolveTag = (id: unknown): number | null => {
     if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return null;
-    return tagIdMap.get(id) ?? id;
+    if (excludedTagIds.has(id)) return null;
+    return id;
   };
   for (const r of rows || []) {
     const id = r.dictionaryEntryId ?? r.dictionary_entry_id;
@@ -736,11 +742,95 @@ function sameArrayContents<T>(a: T[], b: T[]): boolean {
   return true;
 }
 
+function tagUpdatedMs(tag: Tag): number {
+  const raw = tag.updatedAt ?? tag.createdAt ?? '';
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+function sameTagCreatedAt(a: Tag, b: Tag): boolean {
+  return (
+    typeof a.createdAt === 'string' &&
+    a.createdAt !== '' &&
+    typeof b.createdAt === 'string' &&
+    b.createdAt !== '' &&
+    a.createdAt === b.createdAt
+  );
+}
+function mergeTagRecord(local: Tag, remote: Tag, id: number, pending: boolean): Tag {
+  const localMs = tagUpdatedMs(local);
+  const remoteMs = tagUpdatedMs(remote);
+  const preferRemote = !pending && remoteMs > localMs;
+  const base = preferRemote ? { ...local, ...remote } : { ...remote, ...local };
+  const out: Tag = {
+    id,
+    name: base.name,
+    createdAt: base.createdAt || remote.createdAt || local.createdAt,
+  };
+  const updatedAt = preferRemote
+    ? (remote.updatedAt ?? local.updatedAt)
+    : (local.updatedAt ?? remote.updatedAt);
+  if (updatedAt) out.updatedAt = updatedAt;
+  return out;
+}
+function resolveMappedTagId(map: Map<number, number>, start: number): number {
+  let current = start;
+  const seen = new Set<number>();
+  while (map.has(current) && !seen.has(current)) {
+    seen.add(current);
+    const next = map.get(current);
+    if (next === undefined || next === current) break;
+    current = next;
+  }
+  return current;
+}
+function remapWordProgressTagIds(
+  map: Record<string, WordProgress>,
+  idMap: Map<number, number>,
+): Record<string, WordProgress> {
+  if (idMap.size === 0) return map;
+  let changed = false;
+  const out: Record<string, WordProgress> = {};
+  for (const [key, row] of Object.entries(map)) {
+    const currentIds = Array.isArray(row.tagIds) ? row.tagIds : [];
+    const mapped = normalizeTagIds(currentIds.map((id) => resolveMappedTagId(idMap, id)));
+    const same =
+      currentIds.length === mapped.length && currentIds.every((id, index) => id === mapped[index]);
+    if (same) {
+      out[key] = row;
+    } else {
+      changed = true;
+      out[key] = { ...row, tagIds: mapped };
+    }
+  }
+  return changed ? out : map;
+}
+function remapMultiOutboxTagIds(
+  multi: MultiLanguageOutbox,
+  idMap: Map<number, number>,
+): MultiLanguageOutbox {
+  if (idMap.size === 0) return multi;
+  const zh = remapOutboxTagIds(outboxForLanguage(multi, 'zh'), idMap);
+  const ru = remapOutboxTagIds(outboxForLanguage(multi, 'ru'), idMap);
+  if (zh === multi.languages.zh && ru === multi.languages.ru) return multi;
+  return { ...multi, languages: { ...multi.languages, zh, ru } };
+}
+function withGlobalTagTombstones(outbox: SyncOutbox, multi: MultiLanguageOutbox): SyncOutbox {
+  const suppressedTags = {
+    ...(outboxForLanguage(multi, 'zh').suppressedTags ?? {}),
+    ...(outboxForLanguage(multi, 'ru').suppressedTags ?? {}),
+    ...(outbox.suppressedTags ?? {}),
+  };
+  if (Object.keys(suppressedTags).length === 0) return outbox;
+  return { ...outbox, suppressedTags };
+}
 interface MergeServerOptions {
   adoptSettings?: boolean;
   language?: LanguageCode;
   me?: { user?: ApiUser; settings?: Record<string, unknown> | null } | null;
   onConflicts?: (conflicts: SyncConflict[]) => void;
+  onTagIdMap?: (idMap: Map<number, number>) => void;
+  onTagRelocated?: (tags: Tag[]) => void;
+  onTagSuppressed?: (tags: Array<{ id: number; name: string }>) => void;
 }
 
 export function applyServerSyncToState(
@@ -778,66 +868,138 @@ export function applyServerSyncToState(
       setField('serverRevision', sync.revision);
     }
     const remoteTags = serverTagsToLocal(sync.tags ?? sync.categories ?? []);
-    const tagIdMap = new Map<number, number>();
-    if (remoteTags.length > 0 || (sync.tags !== undefined || sync.categories !== undefined)) {
-      const pendingTags = pendingTagKeys(outbox);
-      const pendingDeletedNames = pendingDeletedTagNames(outbox);
-      const byId = new Map<string, Tag>();
-      const byName = new Map<string, Tag>();
-      for (const tag of current.tags) {
-        byId.set(String(tag.id), tag);
-        const nameKey = tag.name.trim().toLowerCase();
-        if (!byName.has(nameKey)) byName.set(nameKey, tag);
-      }
+    const pendingTags = pendingTagKeys(outbox);
+    const pendingDeletedNames = pendingDeletedTagNames(outbox);
+    const tombstoneIds = suppressedTagIds(outbox);
+    const deletedRemoteIds = new Set<number>();
+    const localToCanonical = new Map<number, number>();
+    const relocatedTags: Tag[] = [];
+    const suppressedByRename: Array<{ id: number; name: string }> = [];
+    const byId = new Map<string, Tag>();
+    const byName = new Map<string, Tag>();
+    for (const tag of current.tags) {
+      byId.set(String(tag.id), tag);
+      const nameKey = tag.name.trim().toLowerCase();
+      if (!byName.has(nameKey)) byName.set(nameKey, tag);
+    }
+    let tempCounter = nextTemporaryTagId(Array.from(byId.values()).map((tag) => tag.id));
+    const allocateTempId = (): number => {
+      while (byId.has(String(tempCounter))) tempCounter += 1;
+      const id = tempCounter;
+      tempCounter += 1;
+      return id;
+    };
+    const relocateLocalTag = (tag: Tag): Tag => {
+      const nextId = allocateTempId();
+      const relocated = { ...tag, id: nextId };
+      byId.delete(String(tag.id));
+      byId.set(String(nextId), relocated);
+      byName.set(tag.name.trim().toLowerCase(), relocated);
+      localToCanonical.set(tag.id, nextId);
+      relocatedTags.push(relocated);
+      return relocated;
+    };
+    const registerCanonical = (localTag: Tag, remote: Tag, pending: boolean) => {
+      byId.delete(String(localTag.id));
+      const merged = mergeTagRecord(localTag, remote, remote.id, pending);
+      if (localTag.id !== remote.id) localToCanonical.set(localTag.id, remote.id);
+      byId.set(String(remote.id), merged);
+      byName.set(remote.name.trim().toLowerCase(), merged);
+      return merged;
+    };
+    if (remoteTags.length > 0 || sync.tags !== undefined || sync.categories !== undefined) {
       for (const remote of remoteTags) {
         const key = String(remote.id);
         const nameKey = remote.name.trim().toLowerCase();
-        if (pendingDeletedNames.has(nameKey)) {
+        if (pendingDeletedNames.has(nameKey) || tombstoneIds.has(remote.id)) {
+          deletedRemoteIds.add(remote.id);
           continue;
         }
-        const existingById = byId.get(key);
-        if (existingById) {
-          tagIdMap.set(remote.id, existingById.id);
-          const localTime = existingById.updatedAt ? Date.parse(existingById.updatedAt) : 0;
-          const remoteTime = remote.updatedAt ? Date.parse(remote.updatedAt) : 0;
-          // A local rename sends the tag by name to backends that upsert tags by
-          // name, while the old server row can still come back under the same
-          // id with an older updatedAt. Do not let that stale row revert the
-          // local rename; accept genuine newer remote updates only.
-          const staleAgainstLocalRename =
-            existingById.name !== remote.name &&
-            localTime > 0 &&
-            (!remoteTime || remoteTime < localTime);
-          if (
-            !pendingTags.has(key) &&
-            !staleAgainstLocalRename &&
-            (existingById.name !== remote.name ||
-              existingById.createdAt !== remote.createdAt ||
-              (remote.updatedAt !== undefined && existingById.updatedAt !== remote.updatedAt))
-          ) {
-            const merged = { ...existingById, ...remote, id: existingById.id };
+        const localByName = byName.get(nameKey);
+        const localById = byId.get(key);
+        if (localByName) {
+          const pending = pendingTags.has(String(localByName.id)) || pendingTags.has(key);
+          if (localByName.id === remote.id) {
+            const merged = mergeTagRecord(localByName, remote, remote.id, pending);
             byId.set(key, merged);
-            byName.set(merged.name.trim().toLowerCase(), merged);
+            byName.set(nameKey, merged);
+            continue;
           }
+          if (localById && localById.id !== localByName.id) {
+            if (sameTagCreatedAt(localById, remote)) {
+              // Same server record (e.g. remote rename); merge into canonical id.
+              const mappedId = localByName.id;
+              byId.delete(String(mappedId));
+              localToCanonical.set(mappedId, remote.id);
+              const merged = mergeTagRecord(localById, remote, remote.id, pendingTags.has(key));
+              byId.set(key, merged);
+              byName.set(nameKey, merged);
+              continue;
+            }
+            relocateLocalTag(localById);
+          }
+          registerCanonical(localByName, remote, pending);
           continue;
         }
-        const existingByName = byName.get(nameKey);
-        if (existingByName) {
-          // Server canonical tag id differs from the local id; keep local.
-          tagIdMap.set(remote.id, existingByName.id);
+        if (localById) {
+          if (sameTagCreatedAt(localById, remote)) {
+            const localMs = tagUpdatedMs(localById);
+            const remoteMs = tagUpdatedMs(remote);
+            if (remoteMs > localMs && !pendingTags.has(key)) {
+              const merged = mergeTagRecord(localById, remote, remote.id, false);
+              byId.set(key, merged);
+              byName.delete(localById.name.trim().toLowerCase());
+              byName.set(nameKey, merged);
+            } else {
+              // This server row is the stale old name of a local rename; keep it
+              // suppressed so later pulls do not resurrect the old tag name.
+              suppressedByRename.push({ id: remote.id, name: remote.name });
+            }
+            continue;
+          }
+          // Different createdAt: legacy positive-id collision. Relocate the
+          // local tag so the server tag can keep its canonical id.
+          relocateLocalTag(localById);
+          byId.set(key, remote);
+          byName.set(nameKey, remote);
           continue;
         }
         if (pendingTags.has(key)) continue;
         byId.set(key, remote);
         byName.set(nameKey, remote);
-        tagIdMap.set(remote.id, remote.id);
-      }
-      const nextTags = Array.from(byId.values());
-      if (!sameArrayContents(current.tags, nextTags)) {
-        setField('tags', nextTags);
       }
     }
-    const remoteWords = serverWordProgressToLocal(sync.wordProgress || [], tagIdMap);
+    const nextTags = Array.from(byId.values());
+    const resolvedMap = new Map<number, number>();
+    for (const from of localToCanonical.keys()) {
+      const resolved = resolveMappedTagId(localToCanonical, from);
+      if (from !== resolved) resolvedMap.set(from, resolved);
+    }
+    if (!sameArrayContents(current.tags, nextTags)) {
+      setField('tags', nextTags);
+    }
+    if (resolvedMap.size > 0) {
+      const nextWordProgress = remapWordProgressTagIds(current.wordProgress, resolvedMap);
+      if (nextWordProgress !== current.wordProgress) {
+        setField('wordProgress', nextWordProgress);
+      }
+      let languagesChanged = false;
+      const nextLanguages = { ...current.languages };
+      for (const code of ['zh', 'ru'] as const) {
+        const bucket = current.languages[code];
+        if (!bucket) continue;
+        const nextBucketWords = remapWordProgressTagIds(bucket.wordProgress, resolvedMap);
+        if (nextBucketWords !== bucket.wordProgress) {
+          nextLanguages[code] = { ...bucket, wordProgress: nextBucketWords };
+          languagesChanged = true;
+        }
+      }
+      if (languagesChanged) setField('languages', nextLanguages);
+      opts.onTagIdMap?.(resolvedMap);
+    }
+    if (relocatedTags.length > 0) opts.onTagRelocated?.(relocatedTags);
+    if (suppressedByRename.length > 0) opts.onTagSuppressed?.(suppressedByRename);
+    const remoteWords = serverWordProgressToLocal(sync.wordProgress || [], deletedRemoteIds);
     const remoteStories = serverStoryProgressToLocal(sync.storyProgress || []);
     const remoteMisses = serverListeningMissesToLocal(sync.listeningMisses || []);
     const conflicts = detectSyncConflicts({
@@ -845,9 +1007,9 @@ export function applyServerSyncToState(
       language: opts.language,
       localSettings: current.settings as unknown as Record<string, unknown>,
       remoteSettings,
-      localWordProgress: current.wordProgress,
+      localWordProgress: next.wordProgress,
       remoteWordProgress: remoteWords,
-      localTags: current.tags,
+      localTags: next.tags,
       remoteTags,
       localListeningMisses: current.listeningMisses,
       remoteListeningMisses: remoteMisses,
@@ -855,20 +1017,14 @@ export function applyServerSyncToState(
     if (conflicts.length > 0) opts.onConflicts?.(conflicts);
     setField(
       'wordProgress',
-      mergeByUpdatedAt(current.wordProgress, remoteWords, {
-        pendingKeys: new Set([
-          ...pendingWordKeys(outbox),
-          ...suppressedWordKeys(outbox),
-        ]),
+      mergeByUpdatedAt(next.wordProgress, remoteWords, {
+        pendingKeys: new Set([...pendingWordKeys(outbox), ...suppressedWordKeys(outbox)]),
       }),
     );
     setField(
       'storyProgress',
       mergeByUpdatedAt(current.storyProgress, remoteStories, {
-        pendingKeys: new Set([
-          ...pendingStoryKeys(outbox),
-          ...suppressedStoryKeys(outbox),
-        ]),
+        pendingKeys: new Set([...pendingStoryKeys(outbox), ...suppressedStoryKeys(outbox)]),
       }),
     );
     setField(
@@ -904,7 +1060,17 @@ function applyServerSyncForLanguage(
     customDictionaryEntries: bucket.customDictionaryEntries,
     activity: bucket.activity,
   };
-  const merged = applyServerSyncToState(view, sync, outbox, mergeOpts);
+  const tagIdMap = new Map<number, number>();
+  const merged = applyServerSyncToState(view, sync, outbox, {
+    ...mergeOpts,
+    onTagIdMap: (map) => {
+      for (const [from, to] of map.entries()) tagIdMap.set(from, to);
+      mergeOpts.onTagIdMap?.(map);
+    },
+    onTagRelocated: (tags) => {
+      mergeOpts.onTagRelocated?.(tags);
+    },
+  });
   const nextBucket: LanguageBucket = {
     ...bucket,
     wordProgress: merged.wordProgress,
@@ -913,16 +1079,20 @@ function applyServerSyncForLanguage(
     customDictionaryEntries: merged.customDictionaryEntries,
     activity: merged.activity,
   };
+  const nextLanguages = {
+    ...(merged.languages ?? current.languages),
+    [language]: nextBucket,
+  };
   return {
     ...merged,
-    // Keep the active-language top-level view untouched while updating the
+    // Keep the active-language top-level view in place while updating the
     // shared server metadata (revision/settings/tags/user).
-    wordProgress: current.wordProgress,
+    wordProgress: remapWordProgressTagIds(current.wordProgress, tagIdMap),
     storyProgress: current.storyProgress,
     listeningMisses: current.listeningMisses,
     customDictionaryEntries: current.customDictionaryEntries,
     activity: current.activity,
-    languages: { ...current.languages, [language]: nextBucket },
+    languages: nextLanguages,
   };
 }
 
@@ -1545,6 +1715,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, delay);
   }, []);
 
+  const clearTagTombstonesEverywhere = useCallback(
+    (target: { id?: number; name?: string }) => {
+      let multi = outboxRef.current;
+      let changed = false;
+      const languages = { ...multi.languages };
+      for (const code of ['zh', 'ru'] as const) {
+        const current = outboxForLanguage(multi, code);
+        const next = clearSuppressedTags(current, target);
+        if (next !== current) {
+          languages[code] = next;
+          changed = true;
+        }
+      }
+      if (changed) persistOutbox({ ...multi, languages });
+    },
+    [persistOutbox],
+  );
+  const applyTagSyncSideEffects = useCallback(
+    (
+      tagMaps: Array<Map<number, number>>,
+      relocatedTags: Tag[],
+      suppressedTags: Array<{ id: number; name: string }> = [],
+    ) => {
+      let multi = outboxRef.current;
+      for (const map of tagMaps) {
+        multi = remapMultiOutboxTagIds(multi, map);
+      }
+      const language = activeLanguageRef.current;
+      const userId = stateRef.current.user?.id ?? null;
+      let activeOutbox = outboxForLanguage(multi, language);
+      let changed = false;
+      for (const tag of relocatedTags) {
+        activeOutbox = enqueueTag(activeOutbox, userId, tag);
+        changed = true;
+      }
+      for (const tag of suppressedTags) {
+        activeOutbox = suppressTag(activeOutbox, userId, tag);
+        changed = true;
+      }
+      if (changed) {
+        multi = setOutboxForLanguage(multi, language, activeOutbox);
+      }
+      if (multi !== outboxRef.current) persistOutbox(multi);
+    },
+    [persistOutbox],
+  );
   const flushOutbox = useCallback(async () => {
     if (flushInFlightRef.current) return;
     if (unmountedRef.current) return;
@@ -1579,7 +1795,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (const language of pendingLanguages) {
         if (unmountedRef.current) return;
         const outbox = outboxForLanguage(outboxRef.current, language);
-        const batch = takeOutboxBatch(outbox);
+        const batch = takeOutboxBatch(outbox, { tags: stateRef.current.tags });
         if (!batch) continue;
         const s = stateRef.current;
         if (!s.sessionToken || !s.user) return;
@@ -1605,6 +1821,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
           const nowIso = new Date().toISOString();
           const conflicts: SyncConflict[] = [];
+          const tagMaps: Array<Map<number, number>> = [];
+          const relocatedTags: Tag[] = [];
+          const suppressedTags: Array<{ id: number; name: string }> = [];
           const revision = typeof res?.revision === 'number' ? res.revision : null;
           const serverState = res?.serverState;
           if (revision != null || serverState) {
@@ -1619,8 +1838,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       ...serverState,
                       revision: revision ?? current.serverRevision ?? 0,
                     } as SyncState,
-                    acked,
-                    { onConflicts: (found) => conflicts.push(...found) },
+                    withGlobalTagTombstones(acked, outboxRef.current),
+                    {
+                      onConflicts: (found) => conflicts.push(...found),
+                      onTagIdMap: (map) => tagMaps.push(map),
+                      onTagRelocated: (tags) => relocatedTags.push(...tags),
+                      onTagSuppressed: (tags) => suppressedTags.push(...tags),
+                    },
                   )
                 : current;
               if (revision != null) {
@@ -1639,6 +1863,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           } else {
             mutate((current) => ({ ...current, lastSyncedAt: nowIso }));
           }
+          applyTagSyncSideEffects(tagMaps, relocatedTags, suppressedTags);
           if (conflicts.length > 0) reportSyncConflicts(conflicts);
         } catch (err) {
           hadError = err;
@@ -1690,6 +1915,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setApiLanguage(activeLanguageRef.current);
     }
   }, [
+    applyTagSyncSideEffects,
     applyTheme,
     mutate,
     patchSyncStatus,
@@ -1724,6 +1950,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
         const conflicts: SyncConflict[] = [];
+        const tagMaps: Array<Map<number, number>> = [];
+        const relocatedTags: Tag[] = [];
+        const suppressedTags: Array<{ id: number; name: string }> = [];
         const prevState = stateRef.current;
         const nextState = mutate((s) => {
           const sameUser = s.user && me?.user && s.user.id === me.user.id;
@@ -1733,12 +1962,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
             language,
             language,
             sync,
-            outboxForLanguage(outboxRef.current, language),
+            withGlobalTagTombstones(
+              outboxForLanguage(outboxRef.current, language),
+              outboxRef.current,
+            ),
             {
               adoptSettings: opts.adoptSettings || !sameUser,
               language,
               me,
               onConflicts: (found) => conflicts.push(...found),
+              onTagIdMap: (map) => tagMaps.push(map),
+              onTagRelocated: (tags) => relocatedTags.push(...tags),
+              onTagSuppressed: (tags) => suppressedTags.push(...tags),
             },
           );
           const lastMs = s.lastSyncedAt ? Date.parse(s.lastSyncedAt) : NaN;
@@ -1746,6 +1981,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (merged === s && !stale) return s;
           return { ...merged, lastSyncedAt: nowIso };
         });
+        applyTagSyncSideEffects(tagMaps, relocatedTags, suppressedTags);
         if (nextState.settings.theme !== prevState.settings.theme) {
           applyTheme(nextState.settings.theme);
         }
@@ -1770,7 +2006,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         /* offline — ignore */
       }
     },
-    [applyTheme, mutate, patchSyncStatus, reportSyncConflicts],
+    [applyTagSyncSideEffects, applyTheme, mutate, patchSyncStatus, reportSyncConflicts],
   );
 
   /** Background pull: fetch the latest server state and merge it locally. */
@@ -1790,6 +2026,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
         const conflicts: SyncConflict[] = [];
+        const tagMaps: Array<Map<number, number>> = [];
+        const relocatedTags: Tag[] = [];
+        const suppressedTags: Array<{ id: number; name: string }> = [];
         const prevState = stateRef.current;
         const nextState = mutate((current) => {
           const language = activeLanguageRef.current;
@@ -1798,11 +2037,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
             language,
             language,
             sync,
-            outboxForLanguage(outboxRef.current, language),
+            withGlobalTagTombstones(
+              outboxForLanguage(outboxRef.current, language),
+              outboxRef.current,
+            ),
             {
               language,
               me,
               onConflicts: (found) => conflicts.push(...found),
+              onTagIdMap: (map) => tagMaps.push(map),
+              onTagRelocated: (tags) => relocatedTags.push(...tags),
+              onTagSuppressed: (tags) => suppressedTags.push(...tags),
             },
           );
           const lastMs = current.lastSyncedAt ? Date.parse(current.lastSyncedAt) : NaN;
@@ -1810,6 +2055,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (merged === current && !stale) return current;
           return { ...merged, lastSyncedAt: nowIso };
         });
+        applyTagSyncSideEffects(tagMaps, relocatedTags, suppressedTags);
         if (nextState.settings.theme !== prevState.settings.theme) {
           applyTheme(nextState.settings.theme);
         }
@@ -1819,11 +2065,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const syncedAt = nextState.lastSyncedAt ?? nowIso;
         if (currentStatus.status !== 'error') {
           patchSyncStatus({
-            status: !onlineRef.current
-              ? 'offline'
-              : pending
-                ? 'syncing'
-                : 'synced',
+            status: !onlineRef.current ? 'offline' : pending ? 'syncing' : 'synced',
             pendingCount: pendingOutboxCountAll(outboxRef.current),
             lastSyncedAt: syncedAt,
             lastError: null,
@@ -1844,7 +2086,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       if (pullInFlightRef.current === run) pullInFlightRef.current = null;
     }
-  }, [applyTheme, mutate, patchSyncStatus, reportSyncConflicts]);
+  }, [applyTagSyncSideEffects, applyTheme, mutate, patchSyncStatus, reportSyncConflicts]);
 
   const syncNow = useCallback(async () => {
     await flushOutbox();
@@ -2449,7 +2691,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ...activeOutbox,
             settings: null,
             tags: {},
-            deletedTags: { ...activeOutbox.deletedTags },
+            suppressedTags: { ...(activeOutbox.suppressedTags ?? {}) },
           };
           activeOutbox = enqueueSettings(
             activeOutbox,
@@ -2500,7 +2742,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
               storyProgress: {},
               listeningMisses: {},
               suppressedWordProgress: { ...langOutbox.suppressedWordProgress },
-              suppressedStoryProgress: { ...langOutbox.suppressedStoryProgress },
+              suppressedStoryProgress: {
+                ...langOutbox.suppressedStoryProgress,
+              },
             };
             const prevBucket = prevState.languages[code];
             for (const key of removedForLang.wordProgress) {
@@ -2709,19 +2953,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           created = existing;
           return s;
         }
-        const nextId = s.tags.reduce((m, tag) => Math.max(m, tag.id), 0) + 1;
+        const nextId = nextTemporaryTagId(s.tags.map((tag) => tag.id));
         const nowIso = new Date().toISOString();
         created = { id: nextId, name: trimmed, createdAt: nowIso, updatedAt: nowIso };
         isNew = true;
         return { ...s, tags: [...s.tags, created] };
       });
+      if (created) {
+        clearTagTombstonesEverywhere(created as Tag);
+      }
       if (isNew && created) {
         const changed = created as Tag;
         enqueueSync((outbox, userId) => enqueueTag(outbox, userId, changed));
       }
       return created as unknown as Tag;
     },
-    [enqueueSync, mutate],
+    [clearTagTombstonesEverywhere, enqueueSync, mutate],
   );
 
   const createTagStrict = useCallback(
@@ -2760,10 +3007,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       if (!updated) throw new Error('not_found');
       const changed = updated as Tag;
+      clearTagTombstonesEverywhere(changed);
       enqueueSync((outbox, userId) => enqueueTag(outbox, userId, changed));
       return changed;
     },
-    [enqueueSync, mutate],
+    [clearTagTombstonesEverywhere, enqueueSync, mutate],
   );
 
   const deleteTag = useCallback(
@@ -3129,7 +3377,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateStoryProgress = useCallback(
     (
       storyId: number,
-      attrs: { chapterId?: number | null; sentenceId?: number | null; percentComplete?: number; completedAt?: string | null; lastReadAt?: string },
+      attrs: {
+        chapterId?: number | null;
+        sentenceId?: number | null;
+        percentComplete?: number;
+        completedAt?: string | null;
+        lastReadAt?: string;
+      },
     ) => {
       const now = new Date().toISOString();
       let result: StoryProgress | null = null;
@@ -3137,15 +3391,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const existing = s.storyProgress[String(storyId)];
         const next: StoryProgress = {
           storyId,
-          chapterId: attrs.chapterId !== undefined ? attrs.chapterId : existing?.chapterId ?? null,
-          sentenceId: attrs.sentenceId !== undefined ? attrs.sentenceId : existing?.sentenceId ?? null,
-          percentComplete: attrs.percentComplete !== undefined ? attrs.percentComplete : existing?.percentComplete ?? 0,
-          completedAt: attrs.completedAt !== undefined ? attrs.completedAt : existing?.completedAt ?? null,
+          chapterId:
+            attrs.chapterId !== undefined ? attrs.chapterId : (existing?.chapterId ?? null),
+          sentenceId:
+            attrs.sentenceId !== undefined ? attrs.sentenceId : (existing?.sentenceId ?? null),
+          percentComplete:
+            attrs.percentComplete !== undefined
+              ? attrs.percentComplete
+              : (existing?.percentComplete ?? 0),
+          completedAt:
+            attrs.completedAt !== undefined ? attrs.completedAt : (existing?.completedAt ?? null),
           lastReadAt: attrs.lastReadAt || now,
           updatedAt: now,
         };
         result = next;
-        return { ...s, storyProgress: { ...s.storyProgress, [String(storyId)]: next } };
+        return {
+          ...s,
+          storyProgress: { ...s.storyProgress, [String(storyId)]: next },
+        };
       });
       if (result) {
         const changed = result as unknown as StoryProgress;
@@ -3162,7 +3425,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!story) return { known: 0, total: 0, percent: 0 };
     const wp = stateRef.current.wordProgress;
     return storyKnownWordStats(story, (entryId) =>
-      entryId != null ? wp[String(entryId)]?.status ?? null : null,
+      entryId != null ? (wp[String(entryId)]?.status ?? null) : null,
     );
   }, []);
 

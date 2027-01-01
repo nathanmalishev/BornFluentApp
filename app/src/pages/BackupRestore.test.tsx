@@ -382,7 +382,7 @@ describe('BackupRestore', () => {
 
     await waitFor(async () => {
       const outbox: any = await kvGet('bf:sync-outbox-v1');
-      expect(outbox.deletedTags['99']?.value).toEqual({
+      expect(outbox.suppressedTags['99']?.value).toEqual({
         id: 99,
         name: 'Local only',
       });

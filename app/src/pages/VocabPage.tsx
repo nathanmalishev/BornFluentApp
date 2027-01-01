@@ -488,14 +488,14 @@ export function VocabPage() {
   }, [currentQuery, canonicalQuery, canonicalParams, setSearchParams]);
 
   const applyLinkState = useCallback(
-    (patch: Partial<VocabLinkState>) => {
+    (patch: Partial<VocabLinkState>, opts: { replace?: boolean } = {}) => {
       const merged: VocabLinkState = { ...linkState, ...patch };
       const selectedTagIds = Array.from(new Set(merged.selectedTagIds)).sort((a, b) => a - b);
       const tagMatch: TagMatch =
         merged.untagged || selectedTagIds.length < 2 ? 'any' : merged.tagMatch;
       setSearchParams(
         buildSearchParams({ ...merged, selectedTagIds, tagMatch }),
-        { replace: false },
+        { replace: opts.replace === true },
       );
     },
     [linkState, setSearchParams],
@@ -1303,7 +1303,7 @@ export function VocabPage() {
                   type="search"
                   value={linkState.query}
                   onChange={(e) =>
-                    applyLinkState({ query: e.target.value.slice(0, 80) })
+                    applyLinkState({ query: e.target.value.slice(0, 80) }, { replace: true })
                   }
                   placeholder={
                     language === 'ru'

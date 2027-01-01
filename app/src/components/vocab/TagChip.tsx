@@ -1,6 +1,7 @@
 import { Icon } from '../Icon';
 
-/** Deterministic tag palette keyed by tag id (port of `VocabComponents.tag_chip_class/1`). */
+/** Deterministic tag palette keyed by tag id (port of `VocabComponents.tag_chip_class/1`;
+ *  verified against backend origin/categories @ 8418da99: 8-tone palette, `rem(id, 8)`). */
 const TAG_TONES = [
   'bg-violet-500/12 text-violet-700 ring-1 ring-violet-500/20 dark:text-violet-300',
   'bg-sky-500/12 text-sky-700 ring-1 ring-sky-500/20 dark:text-sky-300',

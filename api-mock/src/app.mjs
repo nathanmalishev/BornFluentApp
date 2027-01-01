@@ -1093,51 +1093,6 @@ export function createMockApi(options = {}) {
     return applied;
   }
 
-  function deleteTagsFromRecord(record, deleteList) {
-    let applied = 0;
-    const removedIds = new Set();
-    for (const deleteValue of deleteList) {
-      const key = String(deleteValue);
-      let index = record.tags.findIndex(
-        (tag) => String(tag.id) === key || tag.name === key,
-      );
-      if (
-        index === -1 &&
-        record.tagAliases &&
-        Object.prototype.hasOwnProperty.call(record.tagAliases, key)
-      ) {
-        const aliasedId = record.tagAliases[key];
-        index = record.tags.findIndex((tag) => tag.id === aliasedId);
-      }
-      if (index === -1) continue;
-      const [removed] = record.tags.splice(index, 1);
-      removedIds.add(removed.id);
-      applied += 1;
-    }
-    if (removedIds.size === 0) return 0;
-    if (record.tagAliases && typeof record.tagAliases === 'object') {
-      for (const [key, value] of Object.entries(record.tagAliases)) {
-        if (removedIds.has(value)) delete record.tagAliases[key];
-      }
-    }
-    const cleanRows = (rows) => {
-      if (!Array.isArray(rows)) return;
-      for (const row of rows) {
-        if (!row || typeof row !== 'object') continue;
-        const ids = rowTagIds(record.tags, row);
-        row.tagIds = ids;
-        row.categoryId = ids.length > 0 ? ids[0] : null;
-      }
-    };
-    cleanRows(record.wordProgress);
-    if (record.languages && typeof record.languages === 'object') {
-      for (const bucket of Object.values(record.languages)) {
-        if (bucket && typeof bucket === 'object') cleanRows(bucket.wordProgress);
-      }
-    }
-    return applied;
-  }
-
   async function handleMedia(req, res, rawPath) {
     let rawKey;
     try {
@@ -1515,14 +1470,7 @@ export function createMockApi(options = {}) {
       if (Array.isArray(body.wordProgress)) {
         applied += upsertWordProgressRows(record, language, body.wordProgress, clientTagMap);
       }
-      const incomingDeletes = Array.isArray(body.deleteTags)
-        ? body.deleteTags
-        : Array.isArray(body.deleteCategories)
-          ? body.deleteCategories
-          : null;
-      if (incomingDeletes) {
-        applied += deleteTagsFromRecord(record, incomingDeletes);
-      }
+      // Backend contract: deleteTags/deleteCategories are accepted but ignored.
       const arrays = syncLanguageArrays(record, language);
       if (Array.isArray(body.storyProgress)) {
         const result = upsertSyncList(arrays.storyProgress, body.storyProgress, 'storyId');
