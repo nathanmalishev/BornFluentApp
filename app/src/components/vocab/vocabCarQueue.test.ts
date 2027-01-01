@@ -124,6 +124,68 @@ describe('vocabCarQueue', () => {
     expect(drafts[1].meta.repeatIndex).toBe(1);
   });
 
+  it('builds English mode as target word, English meaning, then target replay', () => {
+    const drafts = buildVocabCarQueue([word(1, 'a.mp3')], {
+      pauseSeconds: 4,
+      repeatWord: false,
+      englishMode: true,
+      englishPauseSeconds: 2,
+    });
+    expect(drafts).toHaveLength(3);
+    expect(drafts[0]).toMatchObject({
+      id: '1:0',
+      mediaKey: 'a.mp3',
+      groupKey: 'vocab:1',
+      gapAfterMs: 2000,
+    });
+    expect(drafts[0].meta).toMatchObject({
+      clip: 'word',
+      repeatIndex: 0,
+      repeatTotal: 2,
+    });
+    expect(drafts[1]).toMatchObject({
+      id: '1:en',
+      mediaKey: '',
+      groupKey: 'vocab:1',
+      speakText: 'meaning',
+      speakLang: 'en-US',
+    });
+    expect(drafts[1].meta).toMatchObject({ clip: 'en', definition: 'meaning' });
+    expect(drafts[2]).toMatchObject({
+      id: '1:1',
+      mediaKey: 'a.mp3',
+      groupKey: 'vocab:1',
+      gapAfterMs: 4000,
+    });
+    expect(drafts[2].meta).toMatchObject({ clip: 'word', repeatIndex: 1 });
+  });
+
+  it('repeats the target word after the English replay in English mode', () => {
+    const drafts = buildVocabCarQueue([word(1, 'a.mp3')], {
+      pauseSeconds: 4,
+      repeatWord: true,
+      englishMode: true,
+      englishPauseSeconds: 2,
+    });
+    expect(drafts.map((d) => d.id)).toEqual(['1:0', '1:en', '1:1', '1:2']);
+    expect(drafts.map((d) => d.meta.clip)).toEqual(['word', 'en', 'word', 'word']);
+    expect(drafts.map((d) => d.meta.repeatTotal)).toEqual([3, 3, 3, 3]);
+    expect(drafts[2].gapAfterMs).toBeUndefined();
+    expect(drafts[3].gapAfterMs).toBe(4000);
+  });
+
+  it('skips the English clip when the word has no definition', () => {
+    const w = { ...word(1, 'a.mp3'), definition: '' };
+    const drafts = buildVocabCarQueue([w], {
+      pauseSeconds: 4,
+      repeatWord: false,
+      englishMode: true,
+      englishPauseSeconds: 2,
+    });
+    expect(drafts.map((d) => d.id)).toEqual(['1:0', '1:1']);
+    expect(drafts.some((d) => d.speakText)).toBe(false);
+  });
+
   it('returns an empty queue when no words have audio', () => {
     expect(
       buildVocabCarQueue([word(1, null)], { pauseSeconds: 3, repeatWord: false }),

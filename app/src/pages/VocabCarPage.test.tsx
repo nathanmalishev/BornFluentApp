@@ -287,6 +287,43 @@ describe('VocabCarPage', () => {
     expect(document.getElementById('bottom-nav')).toBeInTheDocument();
   });
 
+  it('configures English mode with its pause and reflects it in playback', async () => {
+    await renderApp({
+      route: '/car-mode/vocab',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+      state: {
+        wordProgress: {
+          '14': wordProgress(14, 'needs_practice', {
+            updatedAt: '2026-03-03T00:00:00Z',
+          }),
+        },
+      },
+    });
+
+    fireEvent.click(byId('vocab-car-word-14'));
+    fireEvent.click(byId('vocab-car-continue-button'));
+    expect(byId('vocab-car-english-mode-toggle')).toHaveAttribute('aria-checked', 'false');
+    expect(document.getElementById('vocab-car-english-pause-controls')).toBeNull();
+
+    fireEvent.click(byId('vocab-car-english-mode-toggle'));
+    expect(byId('vocab-car-english-mode-toggle')).toHaveAttribute('aria-checked', 'true');
+    expect(byId('vocab-car-english-pause-label')).toHaveTextContent('3s');
+    fireEvent.click(byId('vocab-car-english-pause-option-2'));
+    expect(byId('vocab-car-english-pause-label')).toHaveTextContent('2s');
+    fireEvent.click(byId('vocab-car-english-pause-option-custom'));
+    fireEvent.change(byId('vocab-car-english-pause-seconds'), {
+      target: { value: '1.5' },
+    });
+    expect(byId('vocab-car-english-pause-label')).toHaveTextContent('1.5s');
+
+    fireEvent.click(byId('vocab-car-start-button'));
+    await waitFor(() => expect(byId('vocab-car-player')).toBeInTheDocument());
+    expect(byId('vocab-car-player')).toHaveAttribute('data-english-mode', 'true');
+    expect(byId('vocab-car-player')).toHaveAttribute('data-english-pause-seconds', '1.5');
+    expect(byId('vocab-car-player')).toHaveAttribute('data-clip', 'word');
+  });
+
   it('shows an empty state when no words are saved', async () => {
     await renderApp({
       route: '/car-mode/vocab',

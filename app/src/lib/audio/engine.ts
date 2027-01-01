@@ -26,6 +26,13 @@ export interface QueueEntry {
   url: string;
   /** URL usable by the native player (file:// URI when cached, remote otherwise). */
   nativeUrl?: string;
+  /**
+   * Text-to-speech entry: when set, the entry has no audio URL and is spoken
+   * with the platform speech synthesizer (web SpeechSynthesis, native TTS).
+   */
+  speakText?: string;
+  /** BCP-47 language tag for `speakText` (default `en-US`). */
+  speakLang?: string;
   /** Clip start offset in ms within the source file (default 0). */
   startMs?: number;
   /** Clip end offset in ms (default: end of file). */
@@ -165,6 +172,9 @@ export class WebAudioEngine implements AudioEngine {
   private loadToken = 0;
   private playIntent = false;
   private objectCreated = false;
+  private speechSpeaking = false;
+  private speechToken = 0;
+  private speechUtterance: any = null;
 
   constructor() {
     this.audio = new Audio();
@@ -232,7 +242,8 @@ export class WebAudioEngine implements AudioEngine {
             : [],
         });
       }
-      ms.playbackState = this.audio.paused ? 'paused' : 'playing';
+      const isPlaying = this.isSpeechEntry() ? this.speechSpeaking : !this.audio.paused;
+      ms.playbackState = isPlaying ? 'playing' : 'paused';
     } catch {
       /* ignore */
     }
@@ -248,9 +259,26 @@ export class WebAudioEngine implements AudioEngine {
     }
   }
 
+  private isSpeechEntry(entry = this.entries[this.index]): boolean {
+    return !!entry && typeof entry.speakText === 'string' && entry.speakText.trim() !== '';
+  }
+
+  private stopSpeechPlayback(): void {
+    this.speechToken += 1;
+    this.speechSpeaking = false;
+    this.speechUtterance = null;
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis?.cancel) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   private get durationMs(): number {
     const entry = this.entries[this.index];
-    if (!entry) return 0;
+    if (!entry || this.isSpeechEntry(entry)) return 0;
     const start = entry.startMs ?? 0;
     if (typeof entry.endMs === 'number' && entry.endMs > start) return entry.endMs - start;
     const fileDur = Number.isFinite(this.audio.duration) ? this.audio.duration * 1000 : 0;
@@ -259,7 +287,7 @@ export class WebAudioEngine implements AudioEngine {
 
   private currentPositionMs(): number {
     const entry = this.entries[this.index];
-    if (!entry) return 0;
+    if (!entry || this.isSpeechEntry(entry)) return 0;
     if (this.gapActive) return this.durationMs;
     const start = (entry.startMs ?? 0) / 1000;
     const pos = Math.max(0, (this.audio.currentTime || 0) - start) * 1000;
@@ -268,8 +296,14 @@ export class WebAudioEngine implements AudioEngine {
   }
 
   getSnapshot(): EngineSnapshot {
+    const playing =
+      this.playIntent && !this.ended
+        ? this.isSpeechEntry()
+          ? this.speechSpeaking
+          : !this.audio.paused
+        : false;
     return {
-      playing: this.playIntent && !this.ended && !this.audio.paused ? true : this.gapActive,
+      playing: playing || this.gapActive,
       buffering: this.buffering,
       index: this.index,
       positionMs: this.currentPositionMs(),
@@ -301,6 +335,7 @@ export class WebAudioEngine implements AudioEngine {
 
   async load(entries: QueueEntry[], startIndex = 0): Promise<void> {
     this.clearTimers();
+    this.stopSpeechPlayback();
     this.entries = entries.slice();
     this.index = Math.max(0, Math.min(startIndex, Math.max(0, entries.length - 1)));
     this.ended = entries.length === 0;
@@ -320,6 +355,19 @@ export class WebAudioEngine implements AudioEngine {
     this.clearTimers();
     const entry = this.entries[this.index];
     if (!entry) return;
+    if (this.isSpeechEntry(entry)) {
+      this.buffering = false;
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this.stopSpeechPlayback();
+      this.updateMediaSession();
+      this.emit({ type: 'entrychange', index: this.index });
+      this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+      if (autoPlay) await this.startSpeechPlayback(token);
+      return;
+    }
+    this.stopSpeechPlayback();
     this.buffering = true;
     this.audio.pause();
     this.audio.src = entry.url;
@@ -332,6 +380,65 @@ export class WebAudioEngine implements AudioEngine {
     if (autoPlay) {
       await this.startPlayback(token);
     }
+  }
+
+  private async startSpeechPlayback(token: number): Promise<void> {
+    const entry = this.entries[this.index];
+    if (!entry || !this.isSpeechEntry(entry)) return;
+    this.playIntent = true;
+    this.buffering = false;
+    const text = entry.speakText as string;
+    const lang = entry.speakLang || 'en-US';
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+    const Utterance =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechSynthesisUtterance ??
+          (globalThis as any).SpeechSynthesisUtterance
+        : (globalThis as any).SpeechSynthesisUtterance;
+    if (!synth || typeof synth.speak !== 'function' || !Utterance) {
+      // No platform speech synthesis (e.g. jsdom/headless web): skip the
+      // entry so the rest of the queue continues instead of stalling.
+      this.speechSpeaking = false;
+      this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+      setTimeout(() => {
+        if (token === this.loadToken && this.playIntent) this.handleEntryFinished();
+      }, 0);
+      return;
+    }
+    this.stopSpeechPlayback();
+    const speechToken = this.speechToken;
+    const utterance = new Utterance(text);
+    utterance.lang = lang;
+    utterance.rate = Math.max(0.5, Math.min(2, this.rate));
+    utterance.onend = () => {
+      if (speechToken !== this.speechToken || token !== this.loadToken) return;
+      this.speechSpeaking = false;
+      this.handleEntryFinished();
+    };
+    utterance.onerror = () => {
+      if (speechToken !== this.speechToken || token !== this.loadToken) return;
+      this.speechSpeaking = false;
+      this.handleEntryFinished();
+    };
+    this.speechUtterance = utterance;
+    this.speechSpeaking = true;
+    try {
+      synth.speak(utterance);
+    } catch (err: any) {
+      if (speechToken !== this.speechToken || token !== this.loadToken) return;
+      this.speechSpeaking = false;
+      this.playIntent = false;
+      this.emit({
+        type: 'error',
+        message: err?.message || 'Speech playback failed',
+        index: this.index,
+      });
+      this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
+      return;
+    }
+    this.ensureProgressTimer();
+    this.updateMediaSession();
+    this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
   }
 
   private onLoadedMetadata = (): void => {
@@ -375,6 +482,10 @@ export class WebAudioEngine implements AudioEngine {
   private tick(): void {
     const entry = this.entries[this.index];
     if (!entry) return;
+    if (this.isSpeechEntry(entry)) {
+      this.emit({ type: 'progress', snapshot: this.getSnapshot() });
+      return;
+    }
     const end = entry.endMs;
     if (typeof end === 'number' && end > 0) {
       const posMs = this.audio.currentTime * 1000;
@@ -416,6 +527,7 @@ export class WebAudioEngine implements AudioEngine {
     if (this.gapTimer) return;
     this.clearTimers();
     const wasPlaying = this.playIntent;
+    if (this.isSpeechEntry(entry)) this.stopSpeechPlayback();
     this.audio.pause();
     const gap = entry.gapAfterMs ?? 0;
     this.emit({ type: 'progress', snapshot: this.getSnapshot() });
@@ -486,6 +598,10 @@ export class WebAudioEngine implements AudioEngine {
       return;
     }
     const token = this.loadToken;
+    if (this.isSpeechEntry()) {
+      if (!this.speechSpeaking) await this.startSpeechPlayback(token);
+      return;
+    }
     if (!this.audio.src) {
       await this.loadCurrent(true);
       return;
@@ -501,14 +617,20 @@ export class WebAudioEngine implements AudioEngine {
       this.gapActive = false;
       this.gapDeadline = 0;
     }
-    this.audio.pause();
+    if (this.isSpeechEntry()) {
+      // SpeechSynthesis pause/resume is unreliable across browsers; stop the
+      // utterance and restart it from the beginning when playback resumes.
+      this.stopSpeechPlayback();
+    } else {
+      this.audio.pause();
+    }
     this.updateMediaSession();
     this.emit({ type: 'statechange', snapshot: this.getSnapshot() });
   }
 
   async seek(positionMs: number): Promise<void> {
     const entry = this.entries[this.index];
-    if (!entry) return;
+    if (!entry || this.isSpeechEntry(entry)) return;
     const start = entry.startMs ?? 0;
     const dur = this.durationMs;
     const clamped = Math.max(0, Math.min(dur || positionMs, positionMs));
@@ -558,6 +680,7 @@ export class WebAudioEngine implements AudioEngine {
 
   destroy(): void {
     this.clearTimers();
+    this.stopSpeechPlayback();
     this.listeners.clear();
     this.audio.pause();
     this.audio.removeAttribute('src');
@@ -591,6 +714,7 @@ interface NativePlugin {
   next(): Promise<{ snapshot: any }>;
   previous(): Promise<{ snapshot: any }>;
   getState(): Promise<{ snapshot: any }>;
+  synthesizeSpeech(options: { text: string; lang: string }): Promise<{ url?: string }>;
   addListener(eventName: string, cb: (data: any) => void): Promise<{ remove: () => Promise<void> } | any>;
 }
 
@@ -690,8 +814,29 @@ export class NativeAudioEngine implements AudioEngine {
   async load(entries: QueueEntry[], startIndex = 0): Promise<void> {
     const token = ++this.loadGeneration;
     this.loading = true;
-    this.entries = entries.slice();
-    const payload = entries.map((e) => ({
+    let resolvedEntries = entries;
+    if (entries.some((e) => e.speakText && !e.url && !e.nativeUrl)) {
+      resolvedEntries = await Promise.all(
+        entries.map(async (e) => {
+          if (!e.speakText || e.url || e.nativeUrl) return e;
+          try {
+            const res = await NativeAudio.synthesizeSpeech({
+              text: e.speakText,
+              lang: e.speakLang || 'en-US',
+            });
+            const url = res?.url || '';
+            if (!url) throw new Error('Empty speech URL');
+            return { ...e, url, nativeUrl: url };
+          } catch (err) {
+            console.warn('Native speech synthesis failed', err);
+            return e;
+          }
+        }),
+      );
+      if (token !== this.loadGeneration) return;
+    }
+    this.entries = resolvedEntries.slice();
+    const payload = resolvedEntries.map((e) => ({
       id: e.id,
       url: e.nativeUrl || e.url,
       startMs: e.startMs ?? 0,

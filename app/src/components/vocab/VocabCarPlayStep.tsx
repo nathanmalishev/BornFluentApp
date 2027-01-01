@@ -15,6 +15,9 @@ export interface VocabCarPlayStepProps {
   canPrevWord: boolean;
   canNextWord: boolean;
   pauseSeconds: number;
+  englishMode: boolean;
+  englishPauseSeconds: number;
+  clip: 'word' | 'en';
   repeatWord: boolean;
   shuffle: boolean;
   playbackSpeed: number;
@@ -37,6 +40,9 @@ export function VocabCarPlayStep({
   canPrevWord,
   canNextWord,
   pauseSeconds,
+  englishMode,
+  englishPauseSeconds,
+  clip,
   repeatWord,
   shuffle,
   playbackSpeed,
@@ -62,6 +68,9 @@ export function VocabCarPlayStep({
       data-repeat-total={String(repeatTotal)}
       data-playing={String(playing)}
       data-pause-seconds={formatSpeed(pauseSeconds)}
+      data-english-mode={String(englishMode)}
+      data-english-pause-seconds={formatSpeed(englishPauseSeconds)}
+      data-clip={clip}
       data-repeat-word={String(repeatWord)}
       data-shuffle={String(shuffle)}
       data-speed={formatSpeed(playbackSpeed)}

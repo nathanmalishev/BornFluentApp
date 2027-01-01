@@ -11,6 +11,11 @@ import Capacitor
 /// alive in the background with a looping silent AVAudioPlayer while the audio
 /// session is active. Lock-screen metadata and remote controls are wired through
 /// MediaPlayer.
+private final class SpeechWriteState {
+    var file: AVAudioFile?
+    var failed = false
+}
+
 @objc(BornFluentAudioPlugin)
 public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
 
@@ -25,6 +30,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "next", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "previous", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "synthesizeSpeech", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getScreenshotUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "excludeMediaFromBackup", returnType: CAPPluginReturnPromise)
@@ -105,6 +111,7 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     private var artworkTasks: [String: URLSessionDataTask] = [:]
     private var lastNowPlayingUpdate = Date.distantPast
     private var didSetup = false
+    private var speechSynthesizers: [String: AVSpeechSynthesizer] = [:]
 
     // MARK: - Capacitor lifecycle
 
@@ -170,6 +177,90 @@ public class BornFluentAudioPlugin: CAPPlugin, CAPBridgedPlugin {
             self.handleLoadQueue(entriesJson: entriesJson, startIndex: startIndex, rate: requestedRate)
             call.resolve(["snapshot": self.snapshotDict()])
         }
+    }
+
+    @objc public func synthesizeSpeech(_ call: CAPPluginCall) {
+        guard let text = call.getString("text"),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            call.reject("Missing speech text")
+            return
+        }
+        let lang = call.getString("lang") ?? "en-US"
+        let fm = FileManager.default
+        guard let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            call.reject("Text-to-speech cache unavailable")
+            return
+        }
+        let dir = caches.appendingPathComponent("speech", isDirectory: true)
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            call.reject("Unable to create speech cache directory", nil, error)
+            return
+        }
+        let key = Self.speechCacheKey(text: text, lang: lang)
+        let target = dir.appendingPathComponent(key + ".caf")
+        let existingSize = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if fm.fileExists(atPath: target.path), existingSize > 0 {
+            call.resolve(["url": target.absoluteString])
+            return
+        }
+        let utterance = AVSpeechUtterance(string: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        utterance.voice = AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "en-US")
+        let synthesizer = AVSpeechSynthesizer()
+        let id = UUID().uuidString
+        speechSynthesizers[id] = synthesizer
+        let temp = dir.appendingPathComponent(key + "." + id + ".caf")
+        let state = SpeechWriteState()
+        synthesizer.write(utterance) { buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            if pcm.frameLength == 0 {
+                DispatchQueue.main.async {
+                    self.speechSynthesizers.removeValue(forKey: id)
+                    let file = state.file
+                    state.file = nil
+                    if state.failed || file == nil {
+                        try? fm.removeItem(at: temp)
+                        call.reject("Speech synthesis failed")
+                        return
+                    }
+                    if fm.fileExists(atPath: target.path) {
+                        try? fm.removeItem(at: target)
+                    }
+                    do {
+                        if fm.fileExists(atPath: temp.path) {
+                            try fm.moveItem(at: temp, to: target)
+                            call.resolve(["url": target.absoluteString])
+                        } else {
+                            call.reject("Speech synthesis produced no audio")
+                        }
+                    } catch {
+                        call.reject("Speech synthesis failed", nil, error)
+                    }
+                }
+                return
+            }
+            if state.failed { return }
+            do {
+                if state.file == nil {
+                    state.file = try AVAudioFile(forWriting: temp, settings: pcm.format.settings)
+                }
+                try state.file?.write(from: pcm)
+            } catch {
+                state.failed = true
+            }
+        }
+    }
+
+    private static func speechCacheKey(text: String, lang: String) -> String {
+        let raw = lang + "|" + text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var hash: UInt64 = 1469598103934665603
+        for byte in raw.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 1099511628211
+        }
+        return String(format: "%016llx", hash)
     }
 
     @objc public func play(_ call: CAPPluginCall) {

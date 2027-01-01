@@ -33,6 +33,11 @@ export interface VocabCarOptionsState {
   /** Recall pause after each word, in seconds. */
   pauseSeconds: number;
   pauseCustom: boolean;
+  /** English mode: target word, English meaning, target word replay. */
+  englishMode: boolean;
+  /** Pause after the target word before its English meaning, in seconds. */
+  englishPauseSeconds: number;
+  englishPauseCustom: boolean;
   /** Play each word twice before pausing. */
   repeatWord: boolean;
   shuffle: boolean;
@@ -42,6 +47,8 @@ export interface VocabCarOptionsState {
 export interface VocabCarQueueOptions {
   pauseSeconds: number;
   repeatWord: boolean;
+  englishMode?: boolean;
+  englishPauseSeconds?: number;
 }
 
 export interface VocabCarQueueMeta extends QueueEntryMeta {
@@ -51,6 +58,8 @@ export interface VocabCarQueueMeta extends QueueEntryMeta {
   wordCount: number;
   repeatIndex: number;
   repeatTotal: number;
+  /** Whether this queue entry is the target word clip or its English meaning. */
+  clip: 'word' | 'en';
   displayWord: string;
   pinyin: string;
   definition: string;
@@ -64,6 +73,9 @@ export interface VocabCarQueueMeta extends QueueEntryMeta {
 export interface VocabCarQueueDraft {
   id: string;
   mediaKey: string;
+  /** Text spoken via speech synthesis (English meaning entries). */
+  speakText?: string;
+  speakLang?: string;
   gapAfterMs?: number;
   /** Navigation group shared by all repeats of one word. */
   groupKey?: string;
@@ -108,7 +120,8 @@ export function buildVocabCarQueue(
   if (playable.length === 0) return [];
 
   const pauseMs = secondsToGapMs(options.pauseSeconds);
-  const repeatTotal = options.repeatWord ? 2 : 1;
+  const englishMode = !!options.englishMode;
+  const englishPauseMs = secondsToGapMs(options.englishPauseSeconds ?? 0);
   const wordCount = playable.length;
   const drafts: VocabCarQueueDraft[] = [];
 
@@ -118,34 +131,73 @@ export function buildVocabCarQueue(
     const tagIds = Array.isArray(word.tagIds) ? word.tagIds : [];
     const tagNames = Array.isArray(word.tagNames) ? word.tagNames : [];
     const artistBase = tagNames.find((name) => name.trim() !== '') || 'Vocabulary';
-    for (let repeatIndex = 0; repeatIndex < repeatTotal; repeatIndex += 1) {
-      const isLast = repeatIndex === repeatTotal - 1;
-      const gap = isLast ? pauseMs : 0;
+    const baseMeta = {
+      title: word.displayWord,
+      artist: `${index + 1}/${wordCount} · ${artistBase}`,
+      album: 'BornFluent',
+      kind: 'vocab' as const,
+      dictionaryEntryId: word.dictionaryEntryId,
+      wordIndex: index,
+      wordCount,
+      displayWord: word.displayWord,
+      pinyin: word.pinyin,
+      definition: word.definition,
+      status: word.status,
+      tagIds,
+      tagNames,
+      hskLevel: word.hskLevel,
+    };
+    const pushWord = (repeatIndex: number, repeatTotal: number, gapMs: number) => {
       drafts.push({
         id: `${word.dictionaryEntryId}:${repeatIndex}`,
         mediaKey,
         groupKey,
-        gapAfterMs: gap > 0 ? gap : undefined,
+        gapAfterMs: gapMs > 0 ? gapMs : undefined,
         meta: {
-          title: word.displayWord,
-          artist: `${index + 1}/${wordCount} · ${artistBase}`,
-          album: 'BornFluent',
-          kind: 'vocab',
-          dictionaryEntryId: word.dictionaryEntryId,
-          wordIndex: index,
-          wordCount,
+          ...baseMeta,
+          clip: 'word',
           repeatIndex,
           repeatTotal,
-          displayWord: word.displayWord,
-          pinyin: word.pinyin,
-          definition: word.definition,
-          status: word.status,
-          tagIds,
-          tagNames,
-          hskLevel: word.hskLevel,
           mediaKey,
         },
       });
+    };
+
+    if (!englishMode) {
+      const repeatTotal = options.repeatWord ? 2 : 1;
+      for (let repeatIndex = 0; repeatIndex < repeatTotal; repeatIndex += 1) {
+        const isLast = repeatIndex === repeatTotal - 1;
+        pushWord(repeatIndex, repeatTotal, isLast ? pauseMs : 0);
+      }
+      return;
+    }
+
+    // English mode mirrors sentence car mode: target word -> (English
+    // pause) -> English meaning -> target word replay. Repeat word appends
+    // one extra target replay before the recall pause.
+    const repeatTotal = options.repeatWord ? 3 : 2;
+    pushWord(0, repeatTotal, englishPauseMs);
+    if (word.definition.trim() !== '') {
+      drafts.push({
+        id: `${word.dictionaryEntryId}:en`,
+        mediaKey: '',
+        speakText: word.definition,
+        speakLang: 'en-US',
+        groupKey,
+        meta: {
+          ...baseMeta,
+          clip: 'en',
+          repeatIndex: 0,
+          repeatTotal,
+          mediaKey: '',
+        },
+      });
+    }
+    if (options.repeatWord) {
+      pushWord(1, repeatTotal, 0);
+      pushWord(2, repeatTotal, pauseMs);
+    } else {
+      pushWord(1, repeatTotal, pauseMs);
     }
   });
 
@@ -164,14 +216,25 @@ export async function resolveVocabCarQueue(
   const { resolveMedia } = await import('../../lib/mediaStore');
   return Promise.all(
     drafts.map(async (draft) => {
-      const media = await resolveMedia(draft.mediaKey);
-      const entry: QueueEntry = {
-        id: draft.id,
-        url: media.webUrl,
-        nativeUrl: media.nativeUrl,
-        groupKey: draft.groupKey,
-        meta: draft.meta,
-      };
+      const entry: QueueEntry = draft.speakText
+        ? {
+            id: draft.id,
+            url: '',
+            groupKey: draft.groupKey,
+            speakText: draft.speakText,
+            speakLang: draft.speakLang || 'en-US',
+            meta: draft.meta,
+          }
+        : await (async () => {
+            const media = await resolveMedia(draft.mediaKey);
+            return {
+              id: draft.id,
+              url: media.webUrl,
+              nativeUrl: media.nativeUrl,
+              groupKey: draft.groupKey,
+              meta: draft.meta,
+            } satisfies QueueEntry;
+          })();
       if (typeof draft.gapAfterMs === 'number' && draft.gapAfterMs > 0) {
         entry.gapAfterMs = draft.gapAfterMs;
       }
