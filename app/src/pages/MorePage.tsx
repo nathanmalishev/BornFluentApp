@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath, type LanguageCode } from '../lib/languages';
 import { useApp } from '../lib/store';
 
 interface MoreEntry {
@@ -24,7 +24,7 @@ function MoreGroupSection({
   language,
 }: {
   group: MoreGroup;
-  language: 'zh' | 'ru';
+  language: LanguageCode;
 }) {
   if (group.entries.length === 0) return null;
   return (
@@ -211,7 +211,7 @@ export function MorePage() {
           icon: 'hero-users',
           accent: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
         },
-        ...(signedIn
+        ...(signedIn && features.customStories
           ? [
               {
                 id: 'custom',
@@ -239,7 +239,7 @@ export function MorePage() {
       entries: [
         {
           id: 'rules',
-          title: language === 'ru' ? 'Russian rules' : 'Chinese rules',
+          title: `${languageConfig(language).name} rules`,
           description: 'Quick grammar, pronunciation and writing cheat sheet.',
           to: '/rules',
           icon: 'hero-academic-cap',

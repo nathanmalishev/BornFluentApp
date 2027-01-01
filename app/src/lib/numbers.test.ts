@@ -11,10 +11,15 @@ import {
   numberMatches,
   numberVariants,
   parseNumberAnswer,
+  parseSpanishNumberAnswer,
+  pinyinVariants,
+  spanishNumberMatches,
   spotRound,
   spotRoundSeed,
   toChinese,
   toPinyin,
+  toSpanishWords,
+  toWords,
 } from './numbers';
 
 describe('number conversion', () => {
@@ -75,6 +80,146 @@ describe('number answer parsing and matching', () => {
     expect(numberMatches(200, '两百')).toBe(true);
     expect(numberMatches(105, '一百零六')).toBe(false);
     expect(numberMatches(105, null)).toBe(false);
+  });
+});
+
+describe('Spanish numbers', () => {
+  it('converts 0..99,999 to standard Spanish words', () => {
+    const cases: Array<[number, string]> = [
+      [0, 'cero'],
+      [1, 'uno'],
+      [7, 'siete'],
+      [10, 'diez'],
+      [15, 'quince'],
+      [16, 'dieciséis'],
+      [21, 'veintiuno'],
+      [22, 'veintidós'],
+      [26, 'veintiséis'],
+      [29, 'veintinueve'],
+      [30, 'treinta'],
+      [31, 'treinta y uno'],
+      [99, 'noventa y nueve'],
+      [100, 'cien'],
+      [101, 'ciento uno'],
+      [105, 'ciento cinco'],
+      [110, 'ciento diez'],
+      [121, 'ciento veintiuno'],
+      [200, 'doscientos'],
+      [500, 'quinientos'],
+      [700, 'setecientos'],
+      [999, 'novecientos noventa y nueve'],
+      [1000, 'mil'],
+      [1001, 'mil uno'],
+      [1100, 'mil cien'],
+      [1200, 'mil doscientos'],
+      [2000, 'dos mil'],
+      [21_000, 'veintiún mil'],
+      [31_000, 'treinta y un mil'],
+      [34_445, 'treinta y cuatro mil cuatrocientos cuarenta y cinco'],
+      [99_999, 'noventa y nueve mil novecientos noventa y nueve'],
+    ];
+    for (const [number, words] of cases) {
+      expect(toSpanishWords(number)).toBe(words);
+      expect(toWords(number, 'es')).toBe(words);
+    }
+    expect(toWords(105)).toBe('一百零五');
+    expect(numberVariants(21, 'es')).toEqual(['veintiuno']);
+    expect(numberVariants(21, 'es')).not.toEqual(numberVariants(21, 'zh'));
+    expect(numberVariants(105)).toEqual(numberVariants(105, 'zh'));
+    expect(pinyinVariants(105, 'es')).toEqual([]);
+  });
+
+  it('parses digits and Spanish words and matches accent-insensitively', () => {
+    expect(parseNumberAnswer('1,200', 'es')).toBe(1200);
+    expect(parseNumberAnswer('1.000', 'es')).toBe(1000);
+    expect(parseNumberAnswer('34.445', 'es')).toBe(34_445);
+    expect(parseNumberAnswer('1.5', 'es')).toBeNull();
+    expect(parseNumberAnswer('1,5', 'es')).toBeNull();
+    expect(parseNumberAnswer('veintidós', 'es')).toBe(22);
+    expect(parseNumberAnswer('veintidos', 'es')).toBe(22);
+    expect(parseNumberAnswer('treinta y un mil', 'es')).toBe(31_000);
+    expect(parseNumberAnswer('veintiún mil', 'es')).toBe(21_000);
+    expect(parseNumberAnswer('veintiun mil', 'es')).toBe(21_000);
+    expect(parseNumberAnswer('noventa y nueve mil novecientos noventa y nueve', 'es')).toBe(
+      99_999,
+    );
+    expect(parseNumberAnswer('cero', 'es')).toBe(0);
+    expect(parseNumberAnswer('hola', 'es')).toBeNull();
+    expect(parseNumberAnswer('105', 'es')).toBe(105);
+    expect(parseNumberAnswer('105')).toBe(105);
+
+    expect(spanishNumberMatches(22, 'veintidos')).toBe(true);
+    expect(spanishNumberMatches(105, '¡Ciento cinco!')).toBe(true);
+    expect(spanishNumberMatches(105, 'CIENTO CINCO')).toBe(true);
+    expect(spanishNumberMatches(1200, '1200')).toBe(true);
+    expect(spanishNumberMatches(31_000, 'treinta y un mil')).toBe(true);
+    expect(numberMatches(105, '¡Ciento cinco!', 'es')).toBe(true);
+    expect(numberMatches(105, '一百零五', 'es')).toBe(false);
+    expect(numberMatches(105, 'ciento seis', 'es')).toBe(false);
+    expect(numberMatches(105, null, 'es')).toBe(false);
+    expect(spanishNumberMatches(22, 'veintidós')).toBe(true);
+    expect(parseSpanishNumberAnswer('dieciséis')).toBe(16);
+  });
+
+  it('builds deterministic Spanish listening rounds', () => {
+    const rounds = listNumberRounds('easy', 42, 10, 'es');
+    const same = listNumberRounds('easy', 42, 10, 'es');
+    expect(rounds).toHaveLength(10);
+    expect(rounds.map((r) => r.value)).toEqual(same.map((r) => r.value));
+    expect(new Set(rounds.map((r) => r.value)).size).toBe(10);
+    expect(rounds.map((r) => r.value)).toEqual([46, 70, 9, 23, 30, 96, 29, 48, 57, 87]);
+    for (const round of rounds) {
+      const expected = toSpanishWords(round.value);
+      expect(round.chinese).toBe(expected);
+      expect(round.zhText).toBe(expected);
+      expect(round.pinyin).toBe('');
+      expect(round.variants).toEqual([expected]);
+      expect(round.pinyinVariants).toEqual([]);
+    }
+
+    const built = buildNumberRound(21, 42, 0, 'es');
+    expect(built.id).toBe('0-21');
+    expect(built.zhText).toBe('veintiuno');
+    expect(built.chinese).toBe('veintiuno');
+    expect(built.pinyin).toBe('');
+    expect(built.variants).toEqual(['veintiuno']);
+    expect(built.pinyinVariants).toEqual([]);
+    expect(buildNumberRound(21, 42, 0, 'es')).toEqual(built);
+  });
+
+  it('builds deterministic Spanish Spot Your Number sequences', () => {
+    const sequence = spotRound('medium', 77, { total: 8, targetCount: 1, language: 'es' });
+    const same = spotRound('medium', 77, { total: 8, targetCount: 1, language: 'es' });
+    expect(sequence.items).toEqual(same.items);
+    expect(sequence.target).toBe(735);
+    expect(sequence.targetChinese).toBe('setecientos treinta y cinco');
+    expect(sequence.targetPinyin).toBe('');
+    expect(sequence.items).toHaveLength(8);
+    expect(sequence.items.filter((item) => item.target)).toHaveLength(1);
+    expect(sequence.items.map((item) => item.number)).toEqual([
+      594, 284, 123, 504, 467, 735, 428, 169,
+    ]);
+
+    for (const item of sequence.items) {
+      const expected = toSpanishWords(item.number);
+      expect(item.zhText).toBe(expected);
+      expect(item.pinyin).toBe('');
+      expect(item.variants).toEqual([expected]);
+      expect(item.durationMs).toBe(Math.max(700, 62 * Array.from(expected).length + 350));
+    }
+
+    const targetItem = sequence.items.find((item) => item.target)!;
+    const wrongItem = sequence.items.find((item) => !item.target)!;
+    expect(judgeSpot(sequence, { clip_index: targetItem.index, offset_ms: 100 })).toBe('correct');
+    expect(
+      judgeSpot(sequence, {
+        clip_index: targetItem.index,
+        offset_ms: Math.max(targetItem.durationMs, 3000) + 100,
+      }),
+    ).toBe('too_slow');
+    expect(judgeSpot(sequence, { clip_index: wrongItem.index, offset_ms: 100 })).toBe(
+      'wrong_number',
+    );
   });
 });
 

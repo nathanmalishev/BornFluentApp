@@ -41,7 +41,7 @@ export function hskLabel(
   level: number | null | undefined,
   language: LanguageCode = 'zh',
 ): string {
-  if (level === null || level === undefined) return language === 'ru' ? '–' : 'HSK –';
+  if (level === null || level === undefined) return language === 'zh' ? 'HSK –' : '–';
   return levelLabel(language, level);
 }
 

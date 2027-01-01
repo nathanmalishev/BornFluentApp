@@ -1,6 +1,6 @@
 # Russian language support (zh + ru)
 
-BornFluent now supports two study languages: Chinese (`zh`, unchanged default) and Russian (`ru`). The UI chrome stays English, matching the reference app.
+BornFluent supports three study languages: Chinese (`zh`, unchanged default), Russian (`ru`), and Spanish (`es` — see [SPANISH_LANGUAGE_SUPPORT.md](SPANISH_LANGUAGE_SUPPORT.md)). This document covers Russian; the UI chrome stays English, matching the reference app.
 
 ## Routes & onboarding
 

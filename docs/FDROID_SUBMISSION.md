@@ -37,6 +37,8 @@ release commits/tags, and opening the `fdroiddata` MR).
     changes stated), frequency ranks (`drkameleon/complete-hsk-vocabulary`, MIT).
   - Russian data: original curated starter fixture (distributed with the app);
     `content/ru/ATTRIBUTION.md` and `app/public/content/ru/ATTRIBUTION.md`
+  - Spanish data: original curated starter fixture (distributed with the app);
+    `content/es/ATTRIBUTION.md` and `app/public/content/es/ATTRIBUTION.md`
     document future production-source options.
   - Fonts: Inter and Noto Sans SC under SIL OFL 1.1; full texts in
     `licenses/Inter-OFL-1.1.txt` and `licenses/Noto-Sans-SC-OFL-1.1.txt`.
@@ -45,7 +47,7 @@ release commits/tags, and opening the `fdroiddata` MR).
     neural voices); no third-party non-free assets are bundled.
   - Screenshots/store assets: generated from the app by the project operator.
 - The in-app Attribution page (`app/src/pages/LegalPage.tsx`) lists the Chinese
-  and Russian sources, generated audio/artwork provenance, fonts, and license
+  Russian, and Spanish sources, generated audio/artwork provenance, fonts, and license
   links. There are no NC/ND/non-redistributable assets in the repository.
 
 ## Build requirements and commands
@@ -167,7 +169,7 @@ must point to JDK 21 and the Android SDK.
 - **`NonFreeNet`**: optional accounts/sync, community stories, custom AI story
   generation, pronunciation assessment, and remote media streaming use the
   operator-hosted backend at `https://bornfluent.app` (proprietary service).
-  The app is offline-first: bundled Chinese/Russian catalogs, dictionaries,
+  The app is offline-first: bundled Chinese/Russian/Spanish catalogs, dictionaries,
   covers, reading, SRS flashcards, offline audio packs, background playback, and
   Car Mode work without the backend. `TetheredNet` is not applicable.
 - **Android Auto metadata**: `AndroidManifest.xml` contains
@@ -189,7 +191,7 @@ Measured tracked working-tree sizes at plan time:
 | Path | Tracked size | Needed for F-Droid source build? |
 | --- | --- | --- |
 | `app/` (incl. `app/public/` ~7.8 MiB) | ~13.6 MiB | **Yes** |
-| `content/` | ~258.2 MiB | No (dev seed: `content/seed` 215.8 MiB + `content/ru/seed` 29.1 MiB) |
+| `content/` | ~311 MiB | No (dev seed: `content/seed` 215.8 MiB + `content/ru/seed` 29.1 MiB + `content/es/seed` ~50 MiB) |
 | `screenshots/` | ~47.0 MiB | No (documentation/parity artifacts) |
 | `store-assets/` | ~14.1 MiB | No (listing assets; `fastlane/` has what F-Droid needs) |
 | `.claude/` | ~7.3 MiB | No (planning artifacts) |
@@ -205,7 +207,7 @@ in history, and the owner handles git history/publication separately. The
 F-Droid build recipe does **not** reference `content/`, `screenshots/`,
 `store-assets/`, or `.claude/`; it only needs `app/`, `scripts/`, and root
 files. If the owner rewrites/prunes history before first publishing the public
-repository, `content/seed/`, `content/ru/seed/`, and `screenshots/` are the
+repository, `content/seed/`, `content/ru/seed/`, `content/es/seed/`, and `screenshots/` are the
 large optional paths to drop; do not remove `app/public/`.
 
 ## Signing

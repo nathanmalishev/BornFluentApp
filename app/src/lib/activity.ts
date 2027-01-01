@@ -33,7 +33,7 @@ export const ACTIVITY_TYPES: readonly ActivityType[] = [
   'custom_story_generated',
 ];
 
-import type { LanguageCode } from './languages';
+import { normalizeLanguage, type LanguageCode } from './languages';
 
 export interface ActivityEvent {
   id?: number;
@@ -504,15 +504,17 @@ function average(values: number[]): number | null {
  * Pure and deterministic; events outside the window are ignored.
  */
 export function eventLanguage(event: ActivityEvent): LanguageCode {
-  return event.language === 'ru' ? 'ru' : 'zh';
+  const language = normalizeLanguage(event.language);
+  return language ?? 'zh';
 }
 
 export function filterActivityByLanguage(
   events: ActivityEvent[],
   language: LanguageCode | null | undefined,
 ): ActivityEvent[] {
-  if (language !== 'zh' && language !== 'ru') return events;
-  return events.filter((event) => eventLanguage(event) === language);
+  const normalized = normalizeLanguage(language);
+  if (!normalized) return events;
+  return events.filter((event) => eventLanguage(event) === normalized);
 }
 
 export function computeActivityAnalytics(

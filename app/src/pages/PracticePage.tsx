@@ -63,7 +63,7 @@ function attemptMatchesItem(
 }
 
 export function PracticePage() {
-  const { catalog, dictionary, settings, online, recordActivity } = useApp();
+  const { catalog, dictionary, settings, online, recordActivity, language } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
   const offlineSpeakingUnavailable = !online;
 
@@ -260,7 +260,9 @@ export function PracticePage() {
         : undefined
     : undefined;
   const wordPinyinToneClass =
-    wordEntry && settings.toneColors === true ? toneClass(toneOf(wordEntry.pinyin)) : null;
+    wordEntry && settings.toneColors === true
+      ? toneClass(toneOf(wordEntry.pinyin, language), language)
+      : null;
   const sentencePinyinVisible = Boolean(
     sentenceItem &&
       ['smart', 'full'].includes(settings.pinyinMode) &&
@@ -614,6 +616,7 @@ export function PracticePage() {
                   result={result}
                   hasNext={hasNext}
                   settings={settings}
+                  language={language}
                   detailsOpen={detailsOpen}
                   onToggleDetails={handleToggleDetails}
                   onRetry={handleRetry}

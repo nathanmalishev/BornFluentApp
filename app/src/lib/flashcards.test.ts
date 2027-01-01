@@ -1039,3 +1039,28 @@ describe("flashcard session", () => {
     ).not.toHaveProperty("tag_match");
   });
 });
+
+describe("Spanish flashcards (CEFR 1..6)", () => {
+  it("parses CEFR levels, labels empty states and uses Spanish mode copy", () => {
+    expect(normalizeLevel("B2", "es")).toBe(4);
+    expect(normalizeLevel("C2", "es")).toBe(6);
+    expect(normalizeLevel("7", "es")).toBeNull();
+    expect(normalizeLevel("A1", "zh")).toBeNull();
+    expect(emptyStateTitle(null, false, 1, false, "es")).toBe("No A1 words due");
+    expect(emptyStateTitle("Food", false, 6, false, "es")).toBe(
+      "No C2 words due in Food",
+    );
+    expect(emptyStateTitle("Food", false, 4, true, "es")).toBe("No B2 words in Food");
+    expect(levelOptions({ all: 2, levels: { 1: 1, 2: 1, 9: 1 } }, null, "es")).toEqual([
+      1, 2,
+    ]);
+    const modes = modeOptions("es");
+    expect(modes.map((option) => option.description)).toEqual([
+      "Show the Spanish text",
+      "Play the audio and hide the text until reveal",
+      "Show the text and play the audio",
+    ]);
+    expect(modeOptions("ru")[0].description).toBe("Show the Russian text");
+    expect(modeOptions("zh")[0].description).toBe("Show the Mandarin characters");
+  });
+});

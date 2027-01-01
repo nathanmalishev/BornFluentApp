@@ -13,10 +13,13 @@ import {
   parseSpeed,
   pausePreset,
   percentComplete,
+  readingAidLabel,
+  readingAidModes,
   sentencePausePoints,
   sentencePauseSegments,
   shadowPausePresets,
   showPinyin,
+  showReading,
   speakerBadgeClass,
   tokenPinyin,
   toneClass,
@@ -320,5 +323,48 @@ describe("sentence_pause_points/4", () => {
       { start_ms: 5, end_ms: 10 },
     ]);
     expect(sentencePauseSegments(null, [], 10, 10)).toEqual([]);
+  });
+});
+
+describe("Spanish reader helpers", () => {
+  it("segments Spanish accents, opening marks and closing punctuation", () => {
+    const text = "Hola, estudiantes. ¿Cómo están?";
+    const tokens = [
+      { id: 1, position: 0, surface: "Hola", charStart: 0, charEnd: 4 },
+      { id: 2, position: 1, surface: "estudiantes", charStart: 6, charEnd: 17 },
+      { id: 3, position: 2, surface: "Cómo", charStart: 20, charEnd: 24 },
+      { id: 4, position: 3, surface: "están", charStart: 25, charEnd: 30 },
+    ];
+    const segments = buildSegments(text, tokens);
+    expect(segments.map((s) => (s.type === "token" ? s.surface : s.text)).join("")).toBe(
+      text,
+    );
+    expect(segments.filter((s) => s.type === "token").map((s) => s.surface)).toEqual([
+      "Hola",
+      "estudiantes",
+      "Cómo",
+      "están",
+    ]);
+    expect(segments[segments.length - 1]).toEqual({ type: "text", text: "?" });
+
+    const token = { type: "token" as const, token: { id: 3 }, surface: "están" };
+    const question = { type: "text" as const, text: "?" };
+    const guillemet = { type: "text" as const, text: "»" };
+    expect(groupSegments([token, question])).toEqual([[token, question]]);
+    expect(groupSegments([token, guillemet])).toEqual([[token, guillemet]]);
+    const opening = { type: "text" as const, text: "¿" };
+    expect(groupSegments([opening, token])).toEqual([[opening], [token]]);
+  });
+
+  it("disables tone detection/coloring for Spanish and uses stress-mark reading aids", () => {
+    expect(toneOf("Cómo", "es")).toBeNull();
+    expect(toneOf("mújer", "es")).toBeNull();
+    expect(toneClass(2, "es")).toBeNull();
+    expect(toneClass(2, "ru")).toBeNull();
+    expect(toneOf("nǐ", "zh")).toBe(3);
+    expect(showReading("full", "new", "úna", "es")).toBe(true);
+    expect(showReading("smart", "known", "úna", "es")).toBe(false);
+    expect(readingAidLabel("es")).toBe("Stress marks");
+    expect(readingAidModes("es")).toEqual(["off", "smart", "full"]);
   });
 });

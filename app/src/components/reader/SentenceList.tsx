@@ -11,7 +11,7 @@ import type { WordStatus } from '../../lib/store';
 import type { ReaderSegment } from '../../lib/readerHelpers';
 import type { DictionaryIndex } from '../../lib/catalog';
 import { sentenceDisplay, tokenDisplay } from '../../lib/script';
-import type { LanguageCode } from '../../lib/languages';
+import { languageConfig, type LanguageCode } from '../../lib/languages';
 import type { SentenceView, TokenView } from './readerModel';
 
 export interface SentenceListProps {
@@ -26,6 +26,11 @@ export interface SentenceListProps {
   onSentenceClick: (sentence: SentenceView) => void;
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
   language?: LanguageCode;
+}
+
+/** Non-Chinese languages never have a Simplified/Traditional distinction. */
+function scriptFor(settings: UserSettings, language: LanguageCode) {
+  return language === 'zh' ? settings.script : 'simplified';
 }
 
 /** Port of `ReaderComponents.sentence_list/1` + `sentence_block/1`. */
@@ -147,7 +152,7 @@ const SentenceBlock = memo(function SentenceBlock({
           {sentenceDisplay(
             { zhText: sentence.zhText, tokens: sentence.tokens },
             dictionary,
-            settings.script,
+            scriptFor(settings, language),
           )}
         </p>
       )}
@@ -191,7 +196,7 @@ function SentenceSegment({
   const displaySurface = tokenDisplay(
     { surface: segment.surface, entryId: token.entryId },
     entry,
-    settings.script,
+    scriptFor(settings, language),
   );
   return (
     <TokenSpan
@@ -228,7 +233,9 @@ function TokenSpan({
 }) {
   const showPinyin = showPinyinFor(settings.pinyinMode, status, token.pinyin);
   const toneClassValue =
-    settings.toneColors && language !== 'ru' ? toneClass(token.tone) : null;
+    settings.toneColors && languageConfig(language).features.toneColors
+      ? toneClass(token.tone, language)
+      : null;
 
   return (
     <button

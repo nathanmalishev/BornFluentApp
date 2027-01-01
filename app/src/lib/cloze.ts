@@ -27,6 +27,10 @@ export interface ClozeBlank {
   charEnd: number | null;
   entry: DictionaryEntry;
   options: DictionaryEntry[];
+  /** Inflected surface actually shown in the sentence (Spanish tokens). */
+  surface?: string;
+  /** Stress-marked reading for the inflected surface (Spanish tokens). */
+  reading?: string;
 }
 
 export interface ClozeRound {
@@ -290,6 +294,7 @@ interface TokenCandidate {
 function sentenceCandidates(
   sentence: Sentence,
   entriesById: Map<number, DictionaryEntry>,
+  entriesByForm: Map<string, DictionaryEntry>,
   savedIds: Set<number> | null,
   language: LanguageCode = 'zh',
 ): TokenCandidate[] {
@@ -303,17 +308,34 @@ function sentenceCandidates(
     if (!entry && typeof token.dictionaryEntryId === 'number') {
       entry = entriesById.get(token.dictionaryEntryId);
     }
+    // Spanish fallback for un-inflated tokens without a dictionaryEntryId:
+    // resolve the normalized surface directly against entry headwords.
+    if (!entry && language === 'es') {
+      const surface = tokenSurface(token);
+      if (surface !== '') entry = entriesByForm.get(normalizeSpanishForm(surface));
+    }
     if (!entry) continue;
     if (typeof entry.simplified !== 'string' || entry.simplified === '') continue;
     // Keep blanks aligned with dictionary surfaces (skip fused tokenizations
     // such as 你好 -> 你 where the display word would not match the token).
     // Russian tokens may be inflected: compare normalized surface/headword.
+    // Spanish tokens carry an inflected surface ("Soy", "casas") plus a
+    // `dictionaryEntryId` pointing at the lemma entry ("ser", "casa"); the
+    // tokenizer only assigns that id when the surface resolves to the entry,
+    // so the id match is authoritative. Normalized surface comparison (trim,
+    // lowercase, NFC, accents preserved) is a fallback for un-inflated tokens.
     const surface = tokenSurface(token);
     const matches =
       language === 'ru'
         ? surface.trim().toLowerCase() === entry.simplified.trim().toLowerCase() ||
           normalizeRussianForm(surface) === normalizeRussianForm(entry.simplified)
-        : surface === entry.simplified;
+        : language === 'es'
+          ? (typeof token.dictionaryEntryId === 'number' &&
+              token.dictionaryEntryId === entry.id) ||
+            (token.dictionaryEntry != null && token.dictionaryEntry.id === entry.id) ||
+            (surface !== '' &&
+              normalizeSpanishForm(surface) === normalizeSpanishForm(entry.simplified))
+          : surface === entry.simplified;
     if (!matches) continue;
     if (savedIds && !savedIds.has(entry.id)) continue;
     if (seen.has(entry.id)) continue;
@@ -325,6 +347,11 @@ function sentenceCandidates(
 
 function normalizeRussianForm(value: string): string {
   return value.trim().toLowerCase().replace(/ё/g, 'е');
+}
+
+/** Mirrors the Spanish tokenizer `normalize_form/1`: trim, lowercase, NFC; accents stay distinct. */
+function normalizeSpanishForm(value: string): string {
+  return value.trim().toLowerCase().normalize('NFC');
 }
 
 function numericField(token: Token, camel: 'charStart' | 'charEnd'): number | null {
@@ -349,9 +376,18 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
   const language = opts.language ?? 'zh';
   const entries = Array.isArray(opts.entries) ? opts.entries : [];
   const entriesById = new Map<number, DictionaryEntry>();
+  const entriesByForm = new Map<string, DictionaryEntry>();
   for (const entry of entries) {
     if (entry && typeof entry.id === 'number' && !entriesById.has(entry.id)) {
       entriesById.set(entry.id, entry);
+    }
+    if (
+      entry &&
+      typeof entry.simplified === 'string' &&
+      entry.simplified !== '' &&
+      !entriesByForm.has(normalizeSpanishForm(entry.simplified))
+    ) {
+      entriesByForm.set(normalizeSpanishForm(entry.simplified), entry);
     }
   }
   const source = opts.source ?? 'stories';
@@ -375,7 +411,13 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
   const usedQuestions = new Set<string>();
   for (const context of shuffledContexts) {
     if (rounds.length >= limit) break;
-    const candidates = sentenceCandidates(context.sentence, entriesById, savedIds, language);
+    const candidates = sentenceCandidates(
+      context.sentence,
+      entriesById,
+      entriesByForm,
+      savedIds,
+      language,
+    );
     if (candidates.length === 0) continue;
     let shuffledCandidates: TokenCandidate[];
     [shuffledCandidates, rng] = seededShuffle(candidates, rng);
@@ -393,6 +435,11 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
     const questionKey = `${context.sentence.id}-${position}:${candidate.entry.id}`;
     if (usedQuestions.has(questionKey)) continue;
     usedQuestions.add(questionKey);
+    const surfaceText = tokenSurface(candidate.token);
+    const tokenReading =
+      typeof candidate.token.pinyin === 'string' && candidate.token.pinyin !== ''
+        ? candidate.token.pinyin
+        : undefined;
     rounds.push({
       questionKey,
       story: context.story,
@@ -405,6 +452,8 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
         charEnd: numericField(candidate.token, 'charEnd'),
         entry: candidate.entry,
         options,
+        ...(language === 'es' && surfaceText !== '' ? { surface: surfaceText } : {}),
+        ...(language === 'es' && tokenReading ? { reading: tokenReading } : {}),
       },
     });
   }

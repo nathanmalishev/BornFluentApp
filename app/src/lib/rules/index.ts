@@ -2,10 +2,12 @@ import type { LanguageCode } from '../languages';
 import type { LanguageRulesDoc } from './types';
 import { zhRules } from './zh';
 import { ruRules } from './ru';
+import { esRules } from './spanish';
 
 const RULES: Record<LanguageCode, LanguageRulesDoc> = {
   zh: zhRules,
   ru: ruRules,
+  es: esRules,
 };
 
 /** Rules & cheatsheet document for a study language. */

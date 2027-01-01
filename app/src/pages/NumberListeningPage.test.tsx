@@ -75,6 +75,23 @@ describe('NumberListeningPage', () => {
     await waitFor(() => expect(byId('numbers-score')).toHaveTextContent('100 / 100'));
   });
 
+  it('keeps the variants row for single-digit Chinese rounds', async () => {
+    await renderApp({
+      route: '/vocab/listen/numbers?level=easy&seed=42&q=0&o=5,46,70,9,23,30,96,29,48,57',
+      signedIn: true,
+      api: defaultApiMock({ signedIn: true }),
+    });
+    await waitFor(() => expect(byId('numbers-question')).toBeInTheDocument());
+    expect(byId('numbers-question')).toHaveAttribute('data-audio-text', '五');
+
+    fireEvent.change(byId('numbers-answer-input')!, { target: { value: '5' } });
+    fireEvent.submit(byId('numbers-answer-form')!);
+    await waitFor(() => expect(byId('numbers-result')).toBeInTheDocument());
+    expect(byId('numbers-result')).toHaveAttribute('data-correct', 'true');
+    expect(byId('numbers-correct-variants')).toBeInTheDocument();
+    expect(byId('numbers-correct-variants')).toHaveTextContent('五');
+  });
+
   it('marks wrong answers incorrect and shows all accepted readings', async () => {
     await renderApp({
       route: `/vocab/listen/numbers?level=medium&seed=42&q=0&o=${listNumberRounds('medium', 42, 10).map((r) => r.value).join(',')}`,

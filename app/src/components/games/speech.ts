@@ -1,7 +1,7 @@
 /**
  * Browser speech-synthesis fallback used by game hooks when a dictionary word
- * or sentence has no stored audio clip. Language-aware: Russian uses `ru-RU`
- * voices, Chinese keeps `zh-CN` behavior.
+ * or sentence has no stored audio clip. Language-aware: each language uses its
+ * configured locale voices (`zh-CN`, `ru-RU`, `es-ES`).
  */
 import { languageConfig, type LanguageCode } from '../../lib/languages';
 
@@ -23,7 +23,9 @@ export function speakText(
     utterance.lang = config.speech.locale;
     utterance.rate = rate;
     const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
-    const prefix = config.code === 'ru' ? 'ru' : 'zh';
+    // Match voices by the locale's language subtag (`es-ES` -> `es`,
+    // `ru-RU` -> `ru`, `zh-CN` -> `zh`).
+    const prefix = config.speech.locale.split('-')[0].toLowerCase();
     const preferredIds = new Set(config.speech.voices.map((voice) => voice.id));
     const match =
       voices.find((voice: any) => preferredIds.has(String(voice?.name || voice?.voiceURI || ''))) ??

@@ -83,7 +83,7 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 id="word-sheet-surface" className="font-cjk text-3xl font-semibold leading-tight">
-                {config.features.tones ? (
+                {language === 'zh' && config.features.tones ? (
                   <PlecoLink
                     id="word-sheet-pleco"
                     word={wordSheet.surface}

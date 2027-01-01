@@ -111,6 +111,7 @@ function paramsMatch(
 
 export function NumberListeningPage() {
   const { recordActivity, language } = useApp();
+  const isZh = language === 'zh';
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -131,10 +132,10 @@ export function NumberListeningPage() {
   const roundValues = useMemo(() => {
     if (!hasSession || level === null || parsedSeed === null) return [];
     if (parsedO && parsedO.length > 0) return parsedO;
-    return listNumberRounds(level, parsedSeed, NUMBER_LISTEN_ROUND_LIMIT)
+    return listNumberRounds(level, parsedSeed, NUMBER_LISTEN_ROUND_LIMIT, language)
       .map((round) => round.value)
       .slice(0, NUMBER_LISTEN_ROUND_LIMIT);
-  }, [hasSession, level, parsedSeed, rawO]);
+  }, [hasSession, level, parsedSeed, rawO, language]);
   const expectedO = useMemo(
     () => (rawO !== null && rawO !== '' && parsedO && parsedO.length > 0 ? roundValues : []),
     [rawO, parsedO, roundValues],
@@ -142,8 +143,8 @@ export function NumberListeningPage() {
 
   const rounds = useMemo<NumberRound[]>(() => {
     if (!hasSession || parsedSeed === null) return [];
-    return roundValues.map((value, index) => buildNumberRound(value, parsedSeed, index));
-  }, [hasSession, parsedSeed, roundValues]);
+    return roundValues.map((value, index) => buildNumberRound(value, parsedSeed, index, language));
+  }, [hasSession, parsedSeed, roundValues, language]);
 
   const unavailable = hasSession && rounds.length < NUMBER_LISTEN_ROUND_LIMIT;
   const summary = hasSession && !unavailable && qIndex >= NUMBER_LISTEN_ROUND_LIMIT;
@@ -161,14 +162,14 @@ export function NumberListeningPage() {
       : parsedScore !== null
         ? parsedScore
         : current
-          ? numberMatches(current.value, answer)
+          ? numberMatches(current.value, answer, language)
             ? 100
             : 0
           : 0;
   const graded = answer !== null && score !== null;
   const playbackFailed =
     params.get('e') === '1' && hasSession && !unavailable && !summary;
-  const audioUrl = current ? numberAudioUrl(current.zhText) : '';
+  const audioUrl = current ? numberAudioUrl(current.zhText, language) : '';
   const audioBlocked =
     hasSession && !unavailable && !summary && current !== null && (!audioUrl || playbackFailed);
   const passedCount = history.filter((value) => value >= 80).length;
@@ -288,7 +289,7 @@ export function NumberListeningPage() {
 
   const chooseLevel = (targetLevel: NumberLevel) => {
     const seed = randomSeed();
-    const values = listNumberRounds(targetLevel, seed, NUMBER_LISTEN_ROUND_LIMIT)
+    const values = listNumberRounds(targetLevel, seed, NUMBER_LISTEN_ROUND_LIMIT, language)
       .map((round) => round.value)
       .slice(0, NUMBER_LISTEN_ROUND_LIMIT);
     applyParams(
@@ -321,7 +322,7 @@ export function NumberListeningPage() {
       return;
     }
     setAnswerError(null);
-    const nextScore = numberMatches(current.value, trimmed) ? 100 : 0;
+    const nextScore = numberMatches(current.value, trimmed, language) ? 100 : 0;
     applyParams(
       buildSessionParams(
         level,
@@ -405,8 +406,9 @@ export function NumberListeningPage() {
             <section className="rounded-3xl border border-primary/25 bg-gradient-to-br from-primary/15 via-base-200/70 to-base-200/40 p-5 shadow-sm">
               <h2 className="text-base font-semibold tracking-tight">Choose a number range</h2>
               <p className="mt-1 text-sm text-base-content/65">
-                10 rounds. Numbers may be read in several valid ways; digits, Chinese characters, or
-                pinyin are accepted.
+                {isZh
+                  ? '10 rounds. Numbers may be read in several valid ways; digits, Chinese characters, or pinyin are accepted.'
+                  : '10 rounds. Type the number you heard in digits or Spanish words (accents optional).'}
               </p>
             </section>
             <Link
@@ -554,7 +556,9 @@ export function NumberListeningPage() {
                       type="text"
                       maxLength={60}
                       autoComplete="off"
-                      placeholder="e.g. 105, 一百零五, or yi bai ling wu"
+                      placeholder={
+                        isZh ? 'e.g. 105, 一百零五, or yi bai ling wu' : 'e.g. 105 or ciento cinco'
+                      }
                       required
                       value={inputValue}
                       onChange={(event) => setInputValue(event.target.value)}
@@ -615,18 +619,28 @@ export function NumberListeningPage() {
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-base-content/50">
                     Correct number
                   </p>
-                  <p id="numbers-correct-value" className="font-cjk text-base font-semibold">
+                  <p
+                    id="numbers-correct-value"
+                    className={isZh ? 'font-cjk text-base font-semibold' : 'text-base font-semibold'}
+                  >
                     {current.value}
                   </p>
                   <p id="numbers-correct-zh" className="text-sm font-medium text-primary">
                     {current.zhText}
                   </p>
-                  <p id="numbers-correct-pinyin" className="text-sm text-base-content/70">
-                    {current.pinyin}
-                  </p>
-                  <p id="numbers-correct-variants" className="text-xs text-base-content/55">
-                    {current.variants.join(' · ')}
-                  </p>
+                  {current.pinyin ? (
+                    <p id="numbers-correct-pinyin" className="text-sm text-base-content/70">
+                      {current.pinyin}
+                    </p>
+                  ) : null}
+                  {(language !== 'es' ||
+                    current.variants.length > 1 ||
+                    (current.variants.length === 1 &&
+                      current.variants[0] !== current.zhText)) && (
+                    <p id="numbers-correct-variants" className="text-xs text-base-content/55">
+                      {current.variants.join(' · ')}
+                    </p>
+                  )}
                 </div>
                 <button
                   id="numbers-next"

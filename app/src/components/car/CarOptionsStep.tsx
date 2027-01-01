@@ -7,7 +7,7 @@ import {
   shadowPausePresets,
 } from '../../lib/readerHelpers';
 import type { CarOptionsState } from './carUrl';
-import type { LanguageCode } from '../../lib/languages';
+import { languageConfig, type LanguageCode } from '../../lib/languages';
 import { carPauseId, carPillClass, selectedCountLabel, speedClose } from './carStories';
 import {
   MAX_REPEAT_STORY_COUNT,
@@ -245,7 +245,7 @@ export function CarOptionsStep({
   onStart,
   language = 'zh',
 }: CarOptionsStepProps) {
-  const targetLabel = language === 'ru' ? 'Russian' : 'Chinese';
+  const targetLabel = languageConfig(language).ui.carModeTargetLabel;
   return (
     <section id="car-mode-options" className="space-y-4">
       <button

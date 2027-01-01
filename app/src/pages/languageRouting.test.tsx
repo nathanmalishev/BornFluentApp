@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent } from '@testing-library/react';
-import { defaultApiMock, renderApp, screen, waitFor } from '../test/utils';
+import {
+  defaultApiMock,
+  renderApp,
+  screen,
+  testEsCatalog,
+  testEsDictionaryFile,
+  testEsForms,
+  waitFor,
+} from '../test/utils';
 import { kvGet } from '../lib/db';
 import { loadPersisted } from '../lib/store';
 import { languageFromPath, languagePath } from '../lib/languages';
@@ -93,6 +101,18 @@ async function renderWithRu(route: string, opts: Record<string, any> = {}) {
   });
 }
 
+async function renderWithEs(route: string, opts: Record<string, any> = {}) {
+  return renderApp({
+    route,
+    signedIn: true,
+    esCatalog: testEsCatalog,
+    esDictionary: testEsDictionaryFile,
+    esForms: testEsForms,
+    api: defaultApiMock({ signedIn: true }),
+    ...opts,
+  });
+}
+
 describe('onboarding and language routing', () => {
   it('shows /welcome on a fresh install with no nav or footer', async () => {
     await renderApp({ route: '/', freshInstall: true });
@@ -125,6 +145,35 @@ describe('onboarding and language routing', () => {
     expect(saved.languageChosen).toBe(true);
     expect(saved.schemaVersion).toBe(4);
     expect(saved.languages.ru).toBeTruthy();
+  });
+
+  it('shows the Spanish onboarding card with CEFR copy', async () => {
+    await renderApp({ route: '/', freshInstall: true });
+    expect(byId('welcome-language-es')).toBeInTheDocument();
+    expect(byId('welcome-language-es')).toHaveTextContent('Español');
+    expect(byId('welcome-language-es')).toHaveTextContent('SPANISH');
+    expect(byId('welcome-language-es')).toHaveTextContent(
+      'CEFR A1–C2 · Listening games, Spanish audio',
+    );
+  });
+
+  it('persists the chosen Spanish language and navigates to /es', async () => {
+    await renderApp({
+      route: '/',
+      freshInstall: true,
+      esCatalog: testEsCatalog,
+      esDictionary: testEsDictionaryFile,
+      esForms: testEsForms,
+    });
+    fireEvent.click(byId('welcome-language-es')!);
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/es/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Spanish graded reader');
+    const saved: any = await kvGet('app-state-v1');
+    expect(saved.preferredLanguage).toBe('es');
+    expect(saved.languageChosen).toBe(true);
+    expect(saved.schemaVersion).toBe(4);
+    expect(saved.languages.es).toBeTruthy();
   });
 
   it('remembers the language across reloads', async () => {
@@ -163,6 +212,58 @@ describe('onboarding and language routing', () => {
     expect(byId('site-footer')).toHaveTextContent('Russian graded reader');
   });
 
+  it('keeps unprefixed / Chinese for the default and preferred zh language', async () => {
+    await renderApp({ route: '/', signedIn: true });
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Mandarin graded reader');
+
+    await renderApp({ route: '/', signedIn: true, language: 'zh' });
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Mandarin graded reader');
+  });
+
+  it('renders /es deep links in Spanish regardless of stored preference', async () => {
+    await renderWithEs('/es', { language: 'zh' });
+    await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
+    expect(byId('library-greeting')?.textContent).toBe('Hola, demo');
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/es/vocab');
+    expect(byId('site-footer')).toHaveTextContent('Spanish graded reader');
+    expect(byId('library-more-link')).toHaveAttribute('href', '/es/more');
+    expect(byId('library-car-mode-link')).toHaveAttribute('href', '/es/car-mode');
+    expect(byId('library-tone-guess-link')).toBeNull();
+    expect(byId('filter-hsk-1')).toHaveTextContent('A1');
+    expect(byId('filter-hsk-6')).toHaveTextContent('C2');
+    expect(byId('story-card-1')).toBeInTheDocument();
+    expect(byId('story-card-1')?.textContent).toContain('A1');
+    expect(byId('story-card-1')?.textContent).not.toContain('HSK');
+  });
+
+  it('preserves /es on settings cross-links and language switching', async () => {
+    await renderWithEs('/es/settings', { language: 'es' });
+    await waitFor(() => expect(byId('settings-page')).toBeInTheDocument());
+    expect(byId('settings-language-section')).toBeInTheDocument();
+    expect(byId('settings-language-es')).toHaveAttribute('aria-pressed', 'true');
+    expect(byId('settings-language-es')).toHaveTextContent('Español');
+    expect(byId('settings-language-es')).toHaveTextContent(
+      'CEFR A1–C2 · Listening games, Spanish audio',
+    );
+    expect(byId('settings-language-zh')).toHaveAttribute('aria-pressed', 'false');
+    expect(byId('settings-language-ru')).toHaveAttribute('aria-pressed', 'false');
+    expect(byId('nav-vocab')).toHaveAttribute('href', '/es/vocab');
+    expect(byId('settings-rules-link')).toHaveAttribute('href', '/es/rules');
+    expect(byId('settings-feedback-link')).toHaveAttribute('href', '/es/feedback');
+    expect(byId('pinyin-mode-label')).toHaveTextContent('Stress marks mode');
+
+    // Switching away and back through the language cards keeps the route in sync.
+    fireEvent.click(byId('settings-language-zh')!);
+    await waitFor(() => expect(byId('nav-vocab')).toHaveAttribute('href', '/vocab'));
+    fireEvent.click(byId('settings-language-es')!);
+    await waitFor(() => expect(byId('nav-vocab')).toHaveAttribute('href', '/es/vocab'));
+    expect(byId('settings-rules-link')).toHaveAttribute('href', '/es/rules');
+  });
+
   it('redirects /welcome home when a language has already been chosen', async () => {
     await renderWithRu('/welcome', { language: 'ru' });
     await waitFor(() => expect(byId('library-page')).toBeInTheDocument());
@@ -188,6 +289,13 @@ describe('onboarding and language routing', () => {
   it('shows a clear unsupported-language page for unknown language segments', async () => {
     await renderApp({ route: '/de/vocab' });
     expect(screen.getByText('Unsupported language')).toBeInTheDocument();
+    expect(byId('nav-vocab')).toBeNull();
+  });
+
+  it('mentions Spanish in the unsupported-language page copy', async () => {
+    await renderApp({ route: '/de/vocab' });
+    expect(screen.getByText('Unsupported language')).toBeInTheDocument();
+    expect(screen.getByText(/Chinese, Russian or Spanish/)).toBeInTheDocument();
     expect(byId('nav-vocab')).toBeNull();
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath } from '../lib/languages';
 import { ruleAnchorId, rulesForLanguage } from '../lib/rules';
 import type {
   LanguageRulesDoc,
@@ -76,13 +76,14 @@ function ExampleItem({
   example: RuleExample;
   language: LanguageRulesDoc['code'];
 }) {
+  const isChinese = language === 'zh';
   return (
     <div className="rounded-2xl border border-base-300/55 bg-base-100/55 px-3.5 py-3">
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
         <span
-          lang={language === 'zh' ? 'zh-CN' : 'ru'}
+          lang={languageConfig(language).locale}
           className={
-            language === 'zh'
+            isChinese
               ? 'font-cjk text-[1.3rem] font-semibold leading-snug tracking-tight'
               : 'text-base font-semibold leading-snug'
           }
@@ -396,7 +397,14 @@ export function RulesPage() {
               Library
             </Link>
           </div>
-          <p className="font-cjk text-sm font-medium tracking-wide text-base-content/45">
+          <p
+            lang={languageConfig(language).locale}
+            className={
+              language === 'zh'
+                ? 'font-cjk text-sm font-medium tracking-wide text-base-content/45'
+                : 'text-sm font-medium tracking-wide text-base-content/45'
+            }
+          >
             {doc.nativeTagline}
           </p>
         </header>

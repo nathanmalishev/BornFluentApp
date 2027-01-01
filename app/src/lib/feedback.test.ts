@@ -61,4 +61,13 @@ describe('feedback helpers', () => {
     });
     expect(body).toBe('Type: Bug report\nStudy language: Chinese\n\nThe audio stopped.');
   });
+
+  it('reports Spanish as the study language', () => {
+    const body = feedbackBody({
+      kind: 'feedback',
+      message: 'Me gusta mucho.',
+      language: 'es',
+    });
+    expect(body).toBe('Type: Feedback\nStudy language: Spanish\n\nMe gusta mucho.');
+  });
 });

@@ -7,10 +7,17 @@ import {
   type FormEvent,
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { languagePath } from '../lib/languages';
+import {
+  languageConfig,
+  languageLevels,
+  languagePath,
+  levelLabel,
+  parseLevel as parseLanguageLevel,
+  type LanguageCode,
+} from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
-import { speakZh, stopSpeech } from '../components/games/speech';
+import { speakText, stopSpeech } from '../components/games/speech';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/store';
 import { hapticForScore } from '../lib/haptics';
@@ -28,7 +35,6 @@ import {
 import { playSentenceClip, stopClip } from '../lib/audio/clipPlayer';
 
 const MAX_ANSWER_GRAPHEMES = 300;
-const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 const LISTENING_URL_KEYS = ['level', 'seed', 'q', 'a', 's', 'r', 'm'] as const;
 
 interface ServerMisses {
@@ -40,15 +46,18 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 999_999_999) + 1;
 }
 
-function parseLevel(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9) {
-    return value;
+function parseLevelForLanguage(value: unknown, language: LanguageCode): number | null {
+  if (language === 'zh') {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9) {
+      return value;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (/^[1-9]$/.test(trimmed)) return Number(trimmed);
+    }
+    return null;
   }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (/^[1-9]$/.test(trimmed)) return Number(trimmed);
-  }
-  return null;
+  return parseLanguageLevel(language, value);
 }
 
 function parseSeed(value: unknown): number | null {
@@ -186,13 +195,16 @@ function resultClass(passed: boolean): string {
 }
 
 export function ListeningGamePage() {
-  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, online, language } = useApp();
+  const { catalog, user, listeningMisses, recordListeningResult, recordActivity, online, language, features } = useApp();
   const offlineGrading = !online;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
+  const config = languageConfig(language);
+  const isChinese = language === 'zh';
+  const levels = useMemo(() => languageLevels(language), [language]);
 
-  const level = parseLevel(params.get('level'));
+  const level = parseLevelForLanguage(params.get('level'), language);
   const parsedSeed = parseSeed(params.get('seed'));
   const hasValidSession = level !== null && parsedSeed !== null;
   const setup = !hasValidSession;
@@ -200,8 +212,8 @@ export function ListeningGamePage() {
   const userId = user?.id ?? 1;
 
   const availableCounts = useMemo(
-    () => availableListeningCounts(catalog.stories),
-    [catalog.stories],
+    () => availableListeningCounts(catalog.stories, language),
+    [catalog.stories, language],
   );
 
   const [serverMisses, setServerMisses] = useState<ServerMisses | null>(null);
@@ -218,7 +230,7 @@ export function ListeningGamePage() {
       .then((res) => {
         if (cancelled) return;
         const counts: Record<number, number> = {};
-        for (const l of LEVELS) {
+        for (const l of languageLevels(language)) {
           const raw =
             res?.missed_counts?.[String(l)] ??
             (res?.missed_counts as Record<number, number> | undefined)?.[l];
@@ -237,7 +249,7 @@ export function ListeningGamePage() {
     return () => {
       cancelled = true;
     };
-  }, [setup, offlineGrading]);
+  }, [setup, offlineGrading, language]);
 
   const localMissRows = useMemo<ListeningMiss[]>(
     () =>
@@ -252,8 +264,8 @@ export function ListeningGamePage() {
   );
 
   const localMissedCounts = useMemo(
-    () => missedCounts(localMissRows, catalog.stories, userId),
-    [localMissRows, catalog.stories, userId],
+    () => missedCounts(localMissRows, catalog.stories, userId, language),
+    [localMissRows, catalog.stories, userId, language],
   );
 
   const displayMissedCount = useCallback(
@@ -270,6 +282,7 @@ export function ListeningGamePage() {
         userId,
         targetLevel,
         DEFAULT_LIMIT,
+        language,
       );
       if (!serverMisses) return local;
       const allowed = new Set<number>();
@@ -300,7 +313,7 @@ export function ListeningGamePage() {
       }
       return combined.slice(0, DEFAULT_LIMIT);
     },
-    [localMissRows, catalog.stories, userId, serverMisses],
+    [localMissRows, catalog.stories, userId, serverMisses, language],
   );
 
   const history = useMemo(() => parseHistory(params.get('r')), [query]);
@@ -334,8 +347,9 @@ export function ListeningGamePage() {
       seed: parsedSeed,
       limit: DEFAULT_LIMIT,
       focusSentenceIds: focusIds,
+      language,
     });
-  }, [hasValidSession, level, parsedSeed, catalog.stories, focusIds]);
+  }, [hasValidSession, level, parsedSeed, catalog.stories, focusIds, language]);
 
   const unavailable = hasValidSession && rounds.length < DEFAULT_LIMIT;
   const summary = hasValidSession && !unavailable && qIndex >= DEFAULT_LIMIT;
@@ -398,7 +412,7 @@ export function ListeningGamePage() {
   }, [setSearchParams]);
 
   const chooseLevel = (targetLevel: number) => {
-    const parsed = parseLevel(targetLevel);
+    const parsed = parseLevelForLanguage(targetLevel, language);
     if (parsed === null) return;
     if ((availableCounts[parsed] ?? 0) < DEFAULT_LIMIT) return;
     const focus = loadFocusIds(parsed);
@@ -435,13 +449,13 @@ export function ListeningGamePage() {
     stopSpeech();
     if (hasStandaloneSentenceAudio || hasChapterAudio) {
       void playSentenceClip(sentence, sentenceChapter, {
-        onError: () => speakZh(sentence.zhText),
+        onError: () => speakText(sentence.zhText, language),
       });
     } else {
       stopClip();
-      speakZh(sentence.zhText);
+      speakText(sentence.zhText, language);
     }
-  }, [sentence, sentenceChapter, hasStandaloneSentenceAudio, hasChapterAudio]);
+  }, [sentence, sentenceChapter, hasStandaloneSentenceAudio, hasChapterAudio, language]);
 
   const lastAudioRef = useRef<{ questionId: string; answered: boolean }>({
     questionId: '',
@@ -518,7 +532,7 @@ export function ListeningGamePage() {
     startedKeyRef.current = gradingKey;
     let cancelled = false;
     const gradingRequest = offlineGrading
-      ? Promise.resolve(gradeListeningLocal(current.sentence, answer))
+      ? Promise.resolve(gradeListeningLocal(current.sentence, answer, language))
       : api.gradeListening(current.sentence.id, answer);
     gradingRequest
       .then((res) => {
@@ -570,7 +584,7 @@ export function ListeningGamePage() {
       cancelled = true;
       if (startedKeyRef.current === gradingKey) startedKeyRef.current = null;
     };
-  }, [pending, gradingKey, retryTick, offlineGrading]);
+  }, [pending, gradingKey, retryTick, offlineGrading, language]);
 
   const retryGrade = () => {
     setGradeError(null);
@@ -593,8 +607,14 @@ export function ListeningGamePage() {
     }
     const normalized = normalizeAnswer(inputValue);
     if (normalized === null) {
+      if (!isChinese && inputValue.replace(/[\p{Cc}]+/gu, ' ').trim() === '') {
+        setAnswerError('Type what you heard before checking your answer.');
+        return;
+      }
       setAnswerError(
-        `Your answer must be 1 to ${MAX_ANSWER_GRAPHEMES} characters. Enter what you heard in English, Chinese, or pinyin.`,
+        isChinese
+          ? `Your answer must be 1 to ${MAX_ANSWER_GRAPHEMES} characters. Enter what you heard in English, Chinese, or pinyin.`
+          : `Your answer must be 1 to ${MAX_ANSWER_GRAPHEMES} characters. Enter what you heard in ${config.name} or English.`,
       );
       return;
     }
@@ -651,11 +671,24 @@ export function ListeningGamePage() {
   };
 
   const subtitle = setup
-    ? 'Choose an HSK level, hear ten sentences, and write what you understood.'
+    ? isChinese
+      ? 'Choose an HSK level, hear ten sentences, and write what you understood.'
+      : 'Choose a level, hear ten sentences, and write what you understood.'
     : 'Hear the sentence and type what you understood.';
-  const anyPlayable = LEVELS.some(
+  const anyPlayable = levels.some(
     (l) => (availableCounts[l] ?? 0) >= DEFAULT_LIMIT,
   );
+  const setupHeading = isChinese ? 'Choose your HSK level' : 'Choose your CEFR level';
+  const setupIntro = isChinese
+    ? 'Each game has 10 listening questions. Answer in English, Chinese characters, or pinyin (tones optional). You pass a question with a score of 80 or higher. Only Chinese-character answers can score 100; pinyin and English answers are capped at 90.'
+    : `Each game has 10 listening questions. Answer in ${config.name} or English. You pass a question with a score of 80 or higher. Only a correct ${config.name} sentence can score 100; English answers are capped at 90.`;
+  const levelsHeading = isChinese ? 'HSK categories' : 'CEFR levels';
+  const emptyLevelCopy = isChinese
+    ? 'A listening game needs at least 10 published sentences at one HSK level.'
+    : 'A listening game needs at least 10 published sentences at one CEFR level.';
+  const answerHint = isChinese
+    ? 'Write the sentence in English, Chinese characters, or pinyin. Tone marks are optional. Score 100 requires Chinese characters.'
+    : `Write the sentence in ${config.name} or English. A score of 100 requires a correct ${config.name} sentence; English answers are capped at 90.`;
   const summaryAverage =
     history.length > 0
       ? Math.trunc(history.reduce((sum, value) => sum + value, 0) / history.length)
@@ -690,22 +723,28 @@ export function ListeningGamePage() {
                   <Icon name="hero-language" className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <h2 className="text-base font-semibold tracking-tight">
-                    Choose your HSK level
+                  <h2 id="listening-setup-heading" className="text-base font-semibold tracking-tight">
+                    {setupHeading}
                   </h2>
-                  <p className="mt-0.5 text-sm leading-relaxed text-base-content/65">
-                    Each game has 10 listening questions. Answer in English, Chinese characters, or pinyin (tones optional). You pass a question with a score of 80 or higher. Only Chinese-character answers can score 100; pinyin and English answers are capped at 90.
+                  <p
+                    id="listening-setup-intro"
+                    className="mt-0.5 text-sm leading-relaxed text-base-content/65"
+                  >
+                    {setupIntro}
                   </p>
                 </div>
               </div>
             </section>
 
             <section id="listening-levels" className="space-y-2">
-              <h2 className="px-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/55">
-                HSK categories
+              <h2
+                id="listening-levels-heading"
+                className="px-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/55"
+              >
+                {levelsHeading}
               </h2>
               <div className="grid grid-cols-3 gap-2">
-                {LEVELS.map((l) => {
+                {levels.map((l) => {
                   const count = availableCounts[l] ?? 0;
                   const playable = count >= DEFAULT_LIMIT;
                   const missed = displayMissedCount(l);
@@ -723,7 +762,7 @@ export function ListeningGamePage() {
                           : 'cursor-not-allowed border-base-300/50 bg-base-200/30 opacity-55',
                       ].join(' ')}
                     >
-                      <span className="text-lg font-semibold tracking-tight">{`HSK ${l}`}</span>
+                      <span className="text-lg font-semibold tracking-tight">{levelLabel(language, l)}</span>
                       <span
                         id={`listening-level-${l}-count`}
                         className="text-[0.65rem] font-medium uppercase tracking-wider text-base-content/50"
@@ -746,6 +785,7 @@ export function ListeningGamePage() {
               </div>
             </section>
 
+            {features.numberGames && (
             <section id="listening-numbers-hub" className="space-y-2">
               <h2 className="px-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/55">
                 Numbers only
@@ -787,6 +827,7 @@ export function ListeningGamePage() {
                 </Link>
               </div>
             </section>
+            )}
 
             {!anyPlayable ? (
               <div
@@ -797,8 +838,8 @@ export function ListeningGamePage() {
                   <Icon name="hero-language" className="size-7" />
                 </div>
                 <h2 className="mt-4 text-lg font-semibold">Not enough sentences yet</h2>
-                <p className="mt-1 text-sm text-base-content/65">
-                  A listening game needs at least 10 published sentences at one HSK level.
+                <p id="listening-empty-copy" className="mt-1 text-sm text-base-content/65">
+                  {emptyLevelCopy}
                 </p>
               </div>
             ) : null}
@@ -811,8 +852,8 @@ export function ListeningGamePage() {
             <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <Icon name="hero-language" className="size-7" />
             </div>
-            <h2 className="mt-4 text-lg font-semibold">
-              {`Not enough sentences at HSK ${level}`}
+            <h2 id="listening-unavailable-title" className="mt-4 text-lg font-semibold">
+              {`Not enough sentences at ${level !== null ? levelLabel(language, level) : ''}`}
             </h2>
             <p className="mt-1 text-sm text-base-content/65">
               This category needs at least 10 published sentences for a full game.
@@ -841,7 +882,7 @@ export function ListeningGamePage() {
               Listening session complete
             </h2>
             <p id="listening-summary-score" className="mt-1 text-sm text-base-content/65">
-              {`You passed ${history.filter((value) => value >= PASSING_SCORE).length} of ${DEFAULT_LIMIT} questions at HSK ${level}.`}
+              {`You passed ${history.filter((value) => value >= PASSING_SCORE).length} of ${DEFAULT_LIMIT} questions at ${level !== null ? levelLabel(language, level) : ''}.`}
             </p>
             <p
               id="listening-summary-average"
@@ -926,7 +967,7 @@ export function ListeningGamePage() {
               <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-base-content/70">
                 <Icon name="hero-language" className="size-3.5 shrink-0 text-primary" />
                 <span id="listening-selection-label" className="truncate">
-                  {`HSK ${level} · ${DEFAULT_LIMIT} questions`}
+                  {`${level !== null ? levelLabel(language, level) : ''} · ${DEFAULT_LIMIT} questions`}
                 </span>
               </span>
               <button
@@ -1002,8 +1043,8 @@ export function ListeningGamePage() {
                     />
                   </label>
                 </div>
-                <p className="text-xs leading-relaxed text-base-content/55">
-                  Write the sentence in English, Chinese characters, or pinyin. Tone marks are optional. Score 100 requires Chinese characters.
+                <p id="listen-answer-hint" className="text-xs leading-relaxed text-base-content/55">
+                  {answerHint}
                 </p>
                 {answerError ? (
                   <p

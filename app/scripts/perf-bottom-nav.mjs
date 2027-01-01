@@ -36,6 +36,10 @@ const ruDictionary = JSON.parse(
   fs.readFileSync(path.join(appRoot, 'public/content/ru/dictionary.json'), 'utf8'),
 );
 const ruDictionaryIds = ruDictionary.entries.map((entry) => entry.id);
+const esDictionary = JSON.parse(
+  fs.readFileSync(path.join(appRoot, 'public/content/es/dictionary.json'), 'utf8'),
+);
+const esDictionaryIds = esDictionary.entries.map((entry) => entry.id);
 
 function navCasesFor(language) {
   if (language === 'ru') {
@@ -44,6 +48,14 @@ function navCasesFor(language) {
       { name: 'Vocab', selector: '#nav-vocab', path: '/ru/vocab', ready: '#vocab-page' },
       { name: 'Settings', selector: '#nav-settings', path: '/ru/settings', ready: '#settings-page' },
       { name: 'Account', selector: '#nav-account', path: '/ru/account', ready: '#account-page' },
+    ];
+  }
+  if (language === 'es') {
+    return [
+      { name: 'Library', selector: '#nav-library', path: '/es', ready: '#library-greeting' },
+      { name: 'Vocab', selector: '#nav-vocab', path: '/es/vocab', ready: '#vocab-page' },
+      { name: 'Settings', selector: '#nav-settings', path: '/es/settings', ready: '#settings-page' },
+      { name: 'Account', selector: '#nav-account', path: '/es/account', ready: '#account-page' },
     ];
   }
   return [
@@ -116,7 +128,27 @@ function median(values) {
 
 async function measureScenario(browser, { words, throttle, rounds, language = 'zh' }) {
   const navCases = navCasesFor(language);
-  const ids = language === 'ru' ? ruDictionaryIds : dictionaryIds;
+  const ids =
+    language === 'ru'
+      ? ruDictionaryIds
+      : language === 'es'
+        ? esDictionaryIds
+        : dictionaryIds;
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new Error(`No dictionary ids available for ${language}`);
+  }
+  if (!ids.every((id) => typeof id === 'number' && Number.isFinite(id))) {
+    throw new Error(`Dictionary ids for ${language} must all be numeric`);
+  }
+  // Never emit undefined dictionaryEntryId values for vocabulary larger than
+  // the bundled dictionary (es has 549 entries, ru 317, zh >= 3000).
+  const effectiveWords = Math.min(words, ids.length);
+  if (effectiveWords !== words) {
+    console.log(
+      `perf: capping ${language} scenario from ${words} to ${effectiveWords} words (dictionary size)`,
+    );
+  }
+  const prefix = language === 'zh' ? '' : `/${language}`;
   const context = await browser.newContext({
     viewport: { width: 393, height: 852 },
     deviceScaleFactor: 3,
@@ -143,7 +175,7 @@ async function measureScenario(browser, { words, throttle, rounds, language = 'z
     }
     const now = new Date().toISOString();
     const rows = [];
-    for (let i = 0; i < words; i += 1) {
+    for (let i = 0; i < effectiveWords; i += 1) {
       rows.push({
         dictionaryEntryId: ids[i],
         status: i % 3 === 0 ? 'learning' : i % 3 === 1 ? 'known' : 'saved',
@@ -180,15 +212,15 @@ async function measureScenario(browser, { words, throttle, rounds, language = 'z
     await langButton.click();
     await page.waitForTimeout(700);
   }
-  await page.goto(`${WEB_BASE}${language === 'ru' ? '/ru' : ''}/users/log-in`);
+  await page.goto(`${WEB_BASE}${prefix}/users/log-in`);
   await boot();
   await page.fill('#user_username', 'demo');
   await page.fill('#user_password', 'password1234');
   await page.click('#login-submit');
-  await page.waitForURL(language === 'ru' ? /\/ru$/ : /\/$/);
+  await page.waitForURL(language === 'zh' ? /\/$/ : new RegExp(`/${language}$`));
   await page.waitForTimeout(900);
 
-  await page.goto(`${WEB_BASE}${language === 'ru' ? '/ru' : '/'}`);
+  await page.goto(`${WEB_BASE}${prefix || '/'}`);
   await boot();
   await page.waitForTimeout(1200);
 
@@ -236,8 +268,8 @@ async function measureScenario(browser, { words, throttle, rounds, language = 'z
   // Verify pagination: with a large vocabulary only the first batch is mounted.
   let vocabCards = null;
   let vocabCardsAfterMore = null;
-  if (words > 12) {
-    await page.goto(`${WEB_BASE}/vocab`);
+  if (effectiveWords > 12) {
+    await page.goto(`${WEB_BASE}${prefix}/vocab`);
     await boot();
     await page.waitForTimeout(400);
     vocabCards = await page.locator('#vocab-list article').count();
@@ -251,6 +283,8 @@ async function measureScenario(browser, { words, throttle, rounds, language = 'z
   await context.close();
 
   return {
+    words: effectiveWords,
+    requestedWords: words,
     nav: Object.fromEntries(
       navCases.map((nav) => {
         const list = samples.get(nav.name);
@@ -281,6 +315,8 @@ async function main() {
     { words: 3000, throttle: 4, language: 'zh' },
     { words: 6, throttle: 1, language: 'ru' },
     { words: 1000, throttle: 4, language: 'ru' },
+    { words: 6, throttle: 1, language: 'es' },
+    { words: 1000, throttle: 4, language: 'es' },
   ];
   const results = [];
   let failures = 0;

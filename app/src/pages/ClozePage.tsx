@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { languageConfig, languagePath, levelLabel } from '../lib/languages';
+import { languageConfig, languagePath, levelLabel, type LanguageCode } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -103,7 +103,7 @@ function sentenceParts(
   dictionary: DictionaryIndex,
   script: 'simplified' | 'traditional',
   blankDisplay: string,
-  language: 'zh' | 'ru' = 'zh',
+  language: LanguageCode = 'zh',
 ): SegmentParts {
   const display = sentenceDisplay(round.sentence, dictionary, script, language);
   const chars = Array.from(display);
@@ -118,7 +118,10 @@ function sentenceParts(
   ) {
     range = { start: blank.charStart, end: blank.charEnd };
   } else {
-    range = graphemeIndexRange(round.sentence.zhText, blank.entry.simplified);
+    range = graphemeIndexRange(
+      round.sentence.zhText,
+      blank.surface ?? blank.entry.simplified,
+    );
   }
   if (!range) {
     return { before: display, blank: blankDisplay, after: '' };
@@ -350,17 +353,22 @@ export function ClozePage() {
     </>
   );
 
-  const script = language === 'ru' ? 'simplified' : settings.script;
+  const script = language === 'zh' ? settings.script : 'simplified';
   const selectedEntry =
     current && evaluation.currentAnswer !== null
       ? current.blank.options.find((option) => option.id === evaluation.currentAnswer) ?? null
       : null;
+  const selectedDisplay = selectedEntry
+    ? selectedEntry.id === current?.blank.entry.id && current.blank.surface
+      ? current.blank.surface
+      : entryDisplay(selectedEntry, script, language)
+    : null;
   const parts = current
     ? sentenceParts(
         current,
         dictionary,
         script,
-        selectedEntry ? entryDisplay(selectedEntry, script, language) : '＿＿',
+        selectedDisplay ?? '＿＿',
         language,
       )
     : null;
@@ -395,8 +403,8 @@ export function ClozePage() {
                   <h2 className="text-base font-semibold tracking-tight">Fill in the missing word</h2>
                   <p className="mt-0.5 text-sm leading-relaxed text-base-content/65">
                     Practice reading comprehension with sentences from{' '}
-                    {language === 'ru' ? 'Russian' : 'HSK'} stories or your own saved words. Works
-                    offline.
+                    {language === 'zh' ? 'HSK' : languageConfig(language).name} stories or your
+                    own saved words. Works offline.
                   </p>
                 </div>
               </div>
@@ -404,7 +412,7 @@ export function ClozePage() {
 
             <section id="cloze-levels" className="space-y-2">
               <h2 className="px-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-base-content/55">
-                {language === 'ru' ? 'CEFR level' : 'HSK level'}
+                {languageConfig(language).levelScheme === 'cefr' ? 'CEFR level' : 'HSK level'}
               </h2>
               <div className="grid grid-cols-3 gap-2">
                 {clozeLevels(language).map((level) => (
@@ -449,7 +457,7 @@ export function ClozePage() {
                 >
                   <span className="text-sm font-semibold tracking-tight">Stories</span>
                   <span className="text-xs text-base-content/60">
-                    Sentences from {language === 'ru' ? 'Russian' : 'HSK'} stories
+                    Sentences from {language === 'zh' ? 'HSK' : languageConfig(language).name} stories
                   </span>
                 </button>
                 <button
@@ -541,7 +549,7 @@ export function ClozePage() {
                   {summaryMissed.map((entry) => (
                     <li key={entry.id} className="flex flex-wrap items-baseline gap-x-2">
                       <span className="font-cjk font-semibold">
-                        {entryDisplay(entry, script)}
+                        {entryDisplay(entry, script, language)}
                       </span>
                       <span className="font-medium text-primary">{entry.pinyin}</span>
                       <span className="text-xs text-base-content/60">
@@ -606,9 +614,7 @@ export function ClozePage() {
                     className={blankClass(evaluation.answered, evaluation.correct)}
                   >
                     {evaluation.answered
-                      ? selectedEntry
-                        ? entryDisplay(selectedEntry, script, language)
-                        : parts.blank
+                      ? selectedDisplay ?? parts.blank
                       : '＿＿'}
                   </span>
                   <span>{parts.after}</span>
@@ -634,7 +640,15 @@ export function ClozePage() {
 
               <div id="cloze-options" className="grid grid-cols-2 gap-3">
                 {current.blank.options.map((option) => {
-                  const display = entryDisplay(option, script, language);
+                  const isCorrect = option.id === current.blank.entry.id;
+                  const display =
+                    isCorrect && current.blank.surface
+                      ? current.blank.surface
+                      : entryDisplay(option, script, language);
+                  const reading =
+                    isCorrect && current.blank.reading
+                      ? current.blank.reading
+                      : option.pinyin;
                   return (
                     <button
                       key={option.id}
@@ -654,7 +668,7 @@ export function ClozePage() {
                       <span className="font-cjk break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
                         {display}
                       </span>
-                      <span className="text-base font-medium text-primary">{option.pinyin}</span>
+                      <span className="text-base font-medium text-primary">{reading}</span>
                       {evaluation.answered && (
                         <span className="line-clamp-2 text-xs leading-relaxed text-base-content/65">
                           {formatDefinitions(option.definitions, 1)}

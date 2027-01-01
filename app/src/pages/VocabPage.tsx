@@ -20,7 +20,7 @@ import {
   formatDefinitions,
   normalizeSearch,
 } from '../components/vocab/vocabShared';
-import { languageConfig, languagePath } from '../lib/languages';
+import { languageConfig, languagePath, type LanguageCode } from '../lib/languages';
 import {
   tagScopeMatches,
   useApp,
@@ -155,6 +155,48 @@ function importSuccessMessage(report: ImportResult): string {
   return message;
 }
 
+interface ImportCopy {
+  instruction: string;
+  label: string;
+  placeholder: string;
+  empty: string;
+  invalid: string;
+}
+
+function importCopy(language: LanguageCode): ImportCopy {
+  if (language === 'ru') {
+    return {
+      instruction: 'Paste Russian words separated by commas and choose zero or more tags.',
+      label: 'Russian words',
+      placeholder: 'мама, папа, книга',
+      empty: 'Enter at least one Russian word separated by commas.',
+      invalid: 'No words were imported. Make sure each entry contains Cyrillic letters.',
+    };
+  }
+  if (language === 'es') {
+    return {
+      instruction: 'Paste Spanish words separated by commas and choose zero or more tags.',
+      label: 'Spanish words',
+      placeholder: 'hola, madre, casa',
+      empty: 'Enter at least one Spanish word separated by commas.',
+      invalid: 'No words were imported. Make sure each entry contains Spanish letters.',
+    };
+  }
+  return {
+    instruction: 'Paste Chinese words separated by commas and choose zero or more tags.',
+    label: 'Chinese words',
+    placeholder: '苹果, 香蕉, 书',
+    empty: 'Enter at least one Chinese word separated by commas.',
+    invalid: 'No words were imported. Make sure each entry contains Chinese characters.',
+  };
+}
+
+function vocabSearchPlaceholder(language: LanguageCode): string {
+  if (language === 'ru') return 'Cyrillic, stress marks, or English';
+  if (language === 'es') return 'Spanish, stress marks, or English';
+  return 'Hanzi, pinyin, or English';
+}
+
 const VocabCard = memo(function VocabCard({
   progress,
   entry,
@@ -172,7 +214,7 @@ const VocabCard = memo(function VocabCard({
   allTags: Tag[];
   tagEditorOpen: boolean;
   script: 'simplified' | 'traditional';
-  language?: 'zh' | 'ru';
+  language?: LanguageCode;
   onMarkWord: (entryId: number, status: WordStatus) => void;
   onToggleTagEditor: (entryId: number) => void;
   onToggleWordTag: (entryId: number, tagId: number) => void;
@@ -201,7 +243,7 @@ const VocabCard = memo(function VocabCard({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <h3 className="font-cjk text-2xl font-semibold leading-tight tracking-tight">
-              {config.features.tones ? (
+              {language === 'zh' && config.features.tones ? (
                 <PlecoLink
                   id={`vocab-pleco-${entry.id}`}
                   word={entry.simplified}
@@ -755,10 +797,7 @@ export function VocabPage() {
     } catch (err: any) {
       let message = 'Could not import those words. Please try again.';
       if (err?.message === 'empty') {
-        message =
-          language === 'ru'
-            ? 'Enter at least one Russian word separated by commas.'
-            : 'Enter at least one Chinese word separated by commas.';
+        message = importCopy(language).empty;
       } else if (err?.message === 'too_many') {
         message = 'Import at most 500 words at a time.';
       } else if (err?.message === 'invalid_tag') {
@@ -781,10 +820,7 @@ export function VocabPage() {
       message = 'Those words are already in your vocabulary.';
       kind = 'info';
     } else if (report.invalid.length > 0) {
-      message =
-        language === 'ru'
-          ? 'No words were imported. Make sure each entry contains Cyrillic letters.'
-          : 'No words were imported. Make sure each entry contains Chinese characters.';
+      message = importCopy(language).invalid;
       kind = 'error';
     } else {
       message = 'No words were imported.';
@@ -816,10 +852,7 @@ export function VocabPage() {
     });
   }
 
-  const importInstruction =
-    language === 'ru'
-      ? 'Paste Russian words separated by commas and choose zero or more tags.'
-      : 'Paste Chinese words separated by commas and choose zero or more tags.';
+  const importInstruction = importCopy(language).instruction;
 
   return (
     <AppShell activeNav="vocab">
@@ -883,7 +916,7 @@ export function VocabPage() {
               <div className="fieldset mb-2">
                 <label htmlFor="vocab-import-words">
                   <span className="label mb-1">
-                    {language === 'ru' ? 'Russian words' : 'Chinese words'}
+                    {importCopy(language).label}
                   </span>
                   <textarea
                     id="vocab-import-words"
@@ -891,7 +924,7 @@ export function VocabPage() {
                     rows={3}
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
-                    placeholder={language === 'ru' ? 'мама, папа, книга' : '苹果, 香蕉, 书'}
+                    placeholder={importCopy(language).placeholder}
                     autoComplete="off"
                     className="w-full textarea bg-base-100/60"
                   />
@@ -1305,11 +1338,7 @@ export function VocabPage() {
                   onChange={(e) =>
                     applyLinkState({ query: e.target.value.slice(0, 80) }, { replace: true })
                   }
-                  placeholder={
-                    language === 'ru'
-                      ? 'Cyrillic, stress marks, or English'
-                      : 'Hanzi, pinyin, or English'
-                  }
+                  placeholder={vocabSearchPlaceholder(language)}
                   autoComplete="off"
                   className="w-full input bg-base-100/60"
                 />
@@ -1326,7 +1355,7 @@ export function VocabPage() {
               entry={entry}
               allTags={sortedTags}
               tagEditorOpen={linkState.editTagsEntryId === entry.id}
-              script={language === 'ru' ? 'simplified' : settings.script}
+              script={language === 'zh' ? settings.script : 'simplified'}
               language={language}
               onMarkWord={markWord}
               onToggleTagEditor={toggleTagEditor}

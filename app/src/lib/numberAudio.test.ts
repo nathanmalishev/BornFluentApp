@@ -28,4 +28,30 @@ describe('number audio keys', () => {
   it('rejects empty text', () => {
     expect(() => numberAudioKey('   ')).toThrow();
   });
+
+  it('matches the reference Spanish NumberAudio vectors with the es seed prefix', () => {
+    expect(numberAudioKey('uno', 'es')).toBe(
+      'es/seed/audio/numbers/e237a9019e44983486ff210fcc126175.mp3',
+    );
+    expect(numberAudioKey('uno', 'es')).toMatch(/^es\/seed\/audio\/numbers\//);
+    expect(numberAudioKey('uno', 'es')).not.toBe(numberAudioKey('uno'));
+
+    const esKey = numberAudioKey('ciento cinco', 'es');
+    expect(esKey).toMatch(/^es\/seed\/audio\/numbers\/[0-9a-f]{32}\.mp3$/);
+    expect(numberAudioKey('ciento cinco', 'es')).toBe(
+      numberAudioKey('ciento cinco', 'spanish'),
+    );
+    expect(esKey).not.toBe(numberAudioKey('ciento cinco'));
+  });
+
+  it('supports legacy explicit voice arguments and Spanish URLs', () => {
+    expect(numberAudioKey('一百零五', 'zh-CN-XiaoxiaoNeural')).toBe(numberAudioKey('一百零五'));
+    expect(numberAudioKey('uno', 'es-ES-ElviraNeural')).toBe(
+      'es/seed/audio/numbers/e237a9019e44983486ff210fcc126175.mp3',
+    );
+    setApiBaseUrl('http://api.test');
+    expect(numberAudioUrl('uno', 'es')).toBe(
+      'http://api.test/api/v1/media/es/seed/audio/numbers/e237a9019e44983486ff210fcc126175.mp3',
+    );
+  });
 });

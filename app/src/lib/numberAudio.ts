@@ -1,13 +1,33 @@
 /**
- * Deterministic pre-generated Mandarin number audio keys.
+ * Deterministic pre-generated number audio keys for each study language.
  *
  * Exact port of `LanguageApp.Content.NumberAudio.key/2`: clips live under
- * `seed/audio/numbers/<sha256(voice <> NUL <> zh_text)[0..32]>.mp3` and are
- * generated ahead of time (no runtime synthesis / browser speech fallback).
+ * `<seedPrefix>/audio/numbers/<sha256(voice <> NUL <> text)[0..32]>.mp3`
+ * (`seed/...` for Chinese, `es/seed/...` for Spanish) and are generated ahead
+ * of time with the language's pinned default voice (no runtime synthesis /
+ * browser speech fallback).
  */
 import { mediaUrl } from './api';
+import { isSupportedLanguage, languageConfig, type LanguageCode } from './languages';
 
 export const DEFAULT_NUMBER_VOICE = 'zh-CN-XiaoxiaoNeural';
+
+type NumberAudioTarget = LanguageCode | string;
+
+function resolveAudioTarget(languageOrVoice: NumberAudioTarget): {
+  voice: string;
+  prefix: string;
+} {
+  if (isSupportedLanguage(languageOrVoice)) {
+    const config = languageConfig(languageOrVoice);
+    return { voice: config.speech.defaultWordVoice, prefix: config.paths.seedPrefix };
+  }
+  // Legacy `(text, voice)` call shape: keep the explicit voice and infer the
+  // language namespace from it like `NumberAudio.language_for_voice/1`.
+  const language: LanguageCode = languageOrVoice.startsWith('es-') ? 'es' : 'zh';
+  const config = languageConfig(language);
+  return { voice: languageOrVoice, prefix: config.paths.seedPrefix };
+}
 
 // Pure TS SHA-256 so keys can be computed synchronously in the render path.
 const K = new Uint32Array([
@@ -97,18 +117,19 @@ function sha256Hex(input: Uint8Array): string {
 
 export function numberAudioKey(
   zhText: string,
-  voice: string = DEFAULT_NUMBER_VOICE,
+  languageOrVoice: NumberAudioTarget = 'zh',
 ): string {
   const trimmed = zhText.trim();
   if (trimmed === '') throw new Error('number audio text must not be empty');
+  const { voice, prefix } = resolveAudioTarget(languageOrVoice);
   const bytes = new TextEncoder().encode(`${voice}\0${trimmed}`);
   const digest = sha256Hex(bytes).slice(0, 32);
-  return `seed/audio/numbers/${digest}.mp3`;
+  return `${prefix}/audio/numbers/${digest}.mp3`;
 }
 
 export function numberAudioUrl(
   zhText: string,
-  voice: string = DEFAULT_NUMBER_VOICE,
+  languageOrVoice: NumberAudioTarget = 'zh',
 ): string {
-  return mediaUrl(numberAudioKey(zhText, voice));
+  return mediaUrl(numberAudioKey(zhText, languageOrVoice));
 }

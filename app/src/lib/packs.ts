@@ -7,7 +7,7 @@
  * resolution works unchanged.
  */
 import { api, getApiLanguage } from './api';
-import { languageConfig, levelLabel } from './languages';
+import { languageConfig, levelLabel, supportedLanguageCodes, type LanguageCode } from './languages';
 import {
   deletePackRecord,
   getAllPackRecords,
@@ -93,7 +93,8 @@ const PACK_ID_RE = /^[a-z0-9][a-z0-9-_]*$/i;
 const SHA256_RE = /^[a-f0-9]{32,64}$/i;
 
 function manifestCacheKey(language: string): string {
-  return language === 'ru' ? `${MANIFEST_CACHE_KEY}:ru` : MANIFEST_CACHE_KEY;
+  const code = languageConfig(language).code;
+  return code === 'zh' ? MANIFEST_CACHE_KEY : `${MANIFEST_CACHE_KEY}:${code}`;
 }
 
 interface ManifestCacheEntry {
@@ -102,12 +103,15 @@ interface ManifestCacheEntry {
   etag: string | null;
 }
 
-const manifestCaches: Record<string, ManifestCacheEntry | null> = { zh: null, ru: null };
+const manifestCaches: Record<string, ManifestCacheEntry | null> = Object.fromEntries(
+  supportedLanguageCodes().map((code) => [code, null]),
+);
 
 /** Test helper: clears in-memory manifest cache. */
 export function __resetPacksForTests(): void {
-  manifestCaches.zh = null;
-  manifestCaches.ru = null;
+  for (const code of supportedLanguageCodes()) {
+    manifestCaches[code] = null;
+  }
 }
 
 export function validateMediaManifest(raw: unknown): MediaManifest {
@@ -189,7 +193,12 @@ export async function getMediaManifest(
   try {
     const fetcher =
       opts.fetcher ??
-      (() => api.mediaManifest({ etag: manifestCache?.etag ?? null, timeoutMs: 8000 }));
+      (() =>
+        api.mediaManifest({
+          etag: manifestCache?.etag ?? null,
+          timeoutMs: 8000,
+          language,
+        }));
     const result = await fetcher();
     if (result.notModified && manifestCache) {
       manifestCache = { ...manifestCache, fetchedAt: now };
@@ -248,14 +257,14 @@ export function packVersion(packId: string, files: PackFile[]): number {
   return version === 0 ? 1 : version;
 }
 
-/** All number audio keys referenced by Easy/Medium/Hard rounds. */
-export function deriveNumberPackKeys(): string[] {
+/** All number audio keys referenced by Easy/Medium/Hard rounds for a language. */
+export function deriveNumberPackKeys(language: LanguageCode = getApiLanguage()): string[] {
   const keys = new Set<string>();
   for (const level of NUMBER_LEVELS) {
     for (const value of numberCatalog(level)) {
-      for (const variant of numberVariants(value)) {
+      for (const variant of numberVariants(value, language)) {
         try {
-          keys.add(numberAudioKey(variant));
+          keys.add(numberAudioKey(variant, language));
         } catch {
           /* empty variant — skip */
         }
@@ -273,20 +282,26 @@ export function communityStoryPackKeys(story: Story): string[] {
   return Array.from(keys).sort();
 }
 
-export function numberPackDescriptor(manifest?: MediaManifest | null): PackDescriptor {
-  const keys = deriveNumberPackKeys();
+export function numberPackDescriptor(
+  manifest?: MediaManifest | null,
+  language: LanguageCode = getApiLanguage(),
+): PackDescriptor {
+  const code = languageConfig(language).code;
+  const packId = code === 'zh' ? 'numbers' : `numbers-${code}`;
+  const keys = deriveNumberPackKeys(code);
   const files = resolvePackFiles(keys, manifest);
   const totalBytes = files.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
   return {
-    packId: 'numbers',
+    packId,
     type: 'numbers',
     title: 'Number listening audio',
     subtitle: 'Easy, Medium, and Hard number clips',
-    version: packVersion('numbers', files),
+    version: packVersion(packId, files),
     totalBytes,
     fileCount: files.length,
     files,
     meta: {
+      language: code,
       levels: [...NUMBER_LEVELS],
       requestedFiles: keys.length,
       manifestVersion: manifest?.version ?? null,
@@ -305,18 +320,16 @@ export function communityStoryPackDescriptor(
   const files = resolvePackFiles(keys, manifest);
   const totalBytes = files.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
   const language = getApiLanguage();
+  const code = languageConfig(language).code;
   const packId =
-    language === 'ru' ? `community-story-ru-${story.id}` : `community-story-${story.id}`;
+    code === 'zh' ? `community-story-${story.id}` : `community-story-${code}-${story.id}`;
   const title = story.titleEn || story.titleZh || `Story ${story.id}`;
   const label = levelLabel(language, story.hskLevel);
   return {
     packId,
     type: 'community-story',
     title,
-    subtitle:
-      language === 'ru'
-        ? `Community story · ${label}`
-        : `Community story · ${label}`,
+    subtitle: `Community story · ${label}`,
     version: packVersion(packId, files),
     totalBytes,
     fileCount: files.length,
@@ -341,9 +354,10 @@ export interface AvailablePacksOptions {
 
 export function listAvailablePacks(opts: AvailablePacksOptions = {}): PackDescriptor[] {
   const manifest = opts.manifest ?? null;
-  // Number games/audio are Chinese-only; Russian has no number pack.
-  const packs: PackDescriptor[] =
-    getApiLanguage() === 'ru' ? [] : [numberPackDescriptor(manifest)];
+  // Number audio packs only exist for languages with number games enabled.
+  const packs: PackDescriptor[] = languageConfig(getApiLanguage()).features.numberGames
+    ? [numberPackDescriptor(manifest)]
+    : [];
   for (const entry of opts.stories || []) {
     if (!entry?.story) continue;
     if (!Number.isFinite(entry.story.id)) continue;

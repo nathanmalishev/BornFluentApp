@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { languagePath } from '../lib/languages';
+import { languagePath, type LanguageCode } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -112,19 +112,29 @@ function resultTitle(result: SpotResult | null): string {
   }
 }
 
-function resultDetail(result: SpotResult | null, sequence: SpotSequence | null): string {
+function spotTargetText(sequence: SpotSequence | null, language: LanguageCode): string {
   if (!sequence) return '';
+  return language === 'zh' ? String(sequence.target) : sequence.targetChinese;
+}
+
+function resultDetail(
+  result: SpotResult | null,
+  sequence: SpotSequence | null,
+  language: LanguageCode,
+): string {
+  if (!sequence) return '';
+  const target = spotTargetText(sequence, language);
   switch (result) {
     case 'correct':
-      return `You heard ${sequence.target}.`;
+      return `You heard ${target}.`;
     case 'wrong':
-      return `You tapped at the wrong time. Your number was ${sequence.target}.`;
+      return `You tapped at the wrong time. Your number was ${target}.`;
     case 'slow':
-      return `You tapped after the window closed. Your number was ${sequence.target}.`;
+      return `You tapped after the window closed. Your number was ${target}.`;
     case 'timeout':
-      return `Your number was ${sequence.target}.`;
+      return `Your number was ${target}.`;
     default:
-      return `Your number was ${sequence.target}.`;
+      return `Your number was ${target}.`;
   }
 }
 
@@ -163,8 +173,9 @@ export function NumberSpotPage() {
     return spotRound(level, roundSeed, {
       total: NUMBER_SPOT_TOTAL_ITEMS,
       targetCount: 1,
+      language,
     });
-  }, [hasSession, level, roundSeed]);
+  }, [hasSession, level, roundSeed, language]);
 
   const phase: SpotPhase = !hasSession
     ? 'ready'
@@ -216,10 +227,10 @@ export function NumberSpotPage() {
     return sequence.items.map((item) => ({
       index: item.index,
       text: item.zhText,
-      url: numberAudioUrl(item.zhText),
+      url: numberAudioUrl(item.zhText, language),
       gapMs: item.gapMs,
     }));
-  }, [sequence]);
+  }, [sequence, language]);
   const clipsRef = useRef<SpotClip[]>(clips);
   clipsRef.current = clips;
   const phaseRef = useRef<SpotPhase>(phase);
@@ -531,6 +542,8 @@ export function NumberSpotPage() {
   }, [startSequence]);
 
   const hearts = '❤ '.repeat(lives).trim();
+  const isZh = language === 'zh';
+  const targetText = spotTargetText(sequence, language);
 
   return (
     <AppShell activeNav="vocab">
@@ -685,7 +698,12 @@ export function NumberSpotPage() {
               </p>
               <p
                 id="spot-target"
-                className="mt-2 font-cjk text-5xl font-bold tracking-tight text-primary"
+                className={[
+                  'mt-2 text-5xl font-bold tracking-tight text-primary',
+                  isZh && 'font-cjk',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               >
                 {sequence?.target}
               </p>
@@ -716,7 +734,7 @@ export function NumberSpotPage() {
                   That's my number!
                 </button>
                 <p id="spot-listening-hint" className="text-center text-xs text-base-content/55">
-                  {`Listen… tap only when you hear ${sequence?.target ?? ''}.`}
+                  {`Listen… tap only when you hear ${targetText}.`}
                 </p>
                 <button
                   id="spot-replay"
@@ -760,7 +778,7 @@ export function NumberSpotPage() {
                   {resultTitle(result)}
                 </p>
                 <p id="spot-result-detail" className="mt-1 text-sm text-base-content/65">
-                  {resultDetail(result, sequence)}
+                  {resultDetail(result, sequence, language)}
                 </p>
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-center">
                   <button

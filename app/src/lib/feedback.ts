@@ -1,4 +1,4 @@
-import type { LanguageCode } from './languages';
+import { languageConfig, type LanguageCode } from './languages';
 import { SUPPORT_EMAIL } from './support';
 
 export type FeedbackKind = 'feedback' | 'feature' | 'bug';
@@ -74,7 +74,7 @@ export function feedbackSubject(input: Pick<FeedbackInput, 'kind'>): string {
 export function feedbackBody(input: FeedbackInput): string {
   const meta = [
     `Type: ${feedbackKind(input.kind).label}`,
-    `Study language: ${input.language === 'ru' ? 'Russian' : 'Chinese'}`,
+    `Study language: ${languageConfig(input.language).name}`,
     input.platform ? `Platform: ${input.platform}` : null,
     input.username ? `Username: ${input.username}` : null,
     input.email?.trim() ? `Reply-to: ${input.email.trim()}` : null,

@@ -416,7 +416,7 @@ export function LibraryPage() {
               <Brand id="library-brand" size="sm" />
               <span className="h-3.5 w-px shrink-0 bg-base-content/20"></span>
               <p className="truncate text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-primary">
-                {language === 'ru' ? 'Stories' : '读故事'}
+                {config.levelScheme === 'cefr' ? 'Stories' : '读故事'}
               </p>
             </div>
 
@@ -613,7 +613,7 @@ export function LibraryPage() {
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">Library</span>
                 <span className="mt-0.5 block text-xs text-base-content/55">
-                  {language === 'ru' ? 'CEFR A1–C2' : 'HSK 1–9'} graded stories
+                  {config.levelScheme === 'cefr' ? 'CEFR A1–C2' : 'HSK 1–9'} graded stories
                 </span>
               </span>
               <span className="mt-auto block text-xs font-semibold tabular-nums text-base-content/65">
@@ -898,7 +898,7 @@ export function LibraryPage() {
 
           <nav
             id="hsk-filters"
-            aria-label={language === 'ru' ? 'Filter by level' : 'Filter by HSK level'}
+            aria-label={config.levelScheme === 'cefr' ? 'Filter by level' : 'Filter by HSK level'}
             className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <button
@@ -965,10 +965,10 @@ export function LibraryPage() {
               </p>
               <p className="mt-1 text-xs leading-relaxed text-base-content/50">
                 {filtering
-                  ? language === 'ru'
+                  ? config.levelScheme === 'cefr'
                     ? 'Try another level, category, or search term.'
                     : 'Try another HSK level, category, or search term.'
-                  : language === 'ru'
+                  : config.levelScheme === 'cefr'
                     ? 'Published stories graded by level will appear here.'
                     : 'Published stories graded by HSK level will appear here.'}
               </p>

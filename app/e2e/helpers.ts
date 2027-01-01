@@ -2,6 +2,13 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 export const API_BASE = process.env.E2E_API_BASE || 'http://127.0.0.1:8787';
 
+export type E2eLanguage = 'zh' | 'ru' | 'es';
+
+/** Chinese stays unprefixed; Russian/Spanish routes live under `/ru` and `/es`. */
+export function languagePrefix(language: E2eLanguage): string {
+  return language === 'zh' ? '' : `/${language}`;
+}
+
 export async function resetApi(request: APIRequestContext): Promise<void> {
   const res = await request.post(`${API_BASE}/__test__/reset`);
   expect(res.ok(), 'mock API test reset endpoint (run api-mock with ENABLE_TEST_RESET=1)').toBeTruthy();
@@ -19,7 +26,7 @@ export async function waitForBoot(page: Page): Promise<void> {
   );
 }
 
-export async function ensureLanguage(page: Page, language: 'zh' | 'ru' = 'zh'): Promise<void> {
+export async function ensureLanguage(page: Page, language: E2eLanguage = 'zh'): Promise<void> {
   await page.goto('/');
   await waitForBoot(page);
   const welcome = page.locator('#welcome-page');
@@ -33,10 +40,10 @@ export async function login(
   page: Page,
   username = 'demo',
   password = 'password1234',
-  language: 'zh' | 'ru' = 'zh',
+  language: E2eLanguage = 'zh',
 ): Promise<void> {
   await ensureLanguage(page, language);
-  await page.goto(language === 'ru' ? '/ru/users/log-in' : '/users/log-in');
+  await page.goto(`${languagePrefix(language)}/users/log-in`);
   await waitForBoot(page);
   await page.fill('#user_username', username);
   await page.fill('#user_password', password);

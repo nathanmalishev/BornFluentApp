@@ -6,6 +6,7 @@
  * (srs.ts, settings.ts, readerHelpers.ts, toneGuess.ts, listening.ts,
  * flashcards.ts) also import from this file.
  */
+import type { LanguageCode } from './languages';
 
 export type ProgressStatus = 'new' | 'saved' | 'learning' | 'known' | 'needs_practice';
 
@@ -73,8 +74,8 @@ export interface StoryCast {
 
 export interface Story {
   id: number;
-  /** Optional content-language metadata (Russian bundled content). */
-  language?: 'zh' | 'ru';
+  /** Optional content-language metadata (Russian/Spanish bundled content). */
+  language?: LanguageCode;
   slug: string;
   titleZh: string;
   titleEn: string;
@@ -91,14 +92,14 @@ export interface Story {
 
 export interface Catalog {
   schemaVersion: number;
-  language?: 'zh' | 'ru';
+  language?: LanguageCode;
   generatedAt: string | null;
   stories: Story[];
 }
 
 export interface DictionaryFile {
   schemaVersion?: number;
-  language?: 'zh' | 'ru';
+  language?: LanguageCode;
   entries: DictionaryEntry[];
 }
 

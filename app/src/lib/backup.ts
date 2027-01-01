@@ -20,7 +20,7 @@ import {
 } from './settings';
 import type { Tag, ListeningMiss, StoryProgress, WordProgress } from './store';
 import type { DictionaryEntry, ProgressStatus } from './types';
-import type { LanguageCode } from './languages';
+import { supportedLanguageCodes, type LanguageCode } from './languages';
 
 export const BACKUP_VERSION = 2;
 export const BACKUP_APP = 'bornfluent';
@@ -304,7 +304,7 @@ function normalizeLanguageBucket(raw: unknown): BackupLanguageData {
 function withLegacyBackupAliases(data: BackupData): BackupData {
   const out = deepClone(data);
   out.categories = deepClone(data.tags);
-  for (const code of ['zh', 'ru'] as const) {
+  for (const code of supportedLanguageCodes()) {
     const bucket = out.languages[code];
     if (!bucket) continue;
     for (const row of Object.values(bucket.wordProgress)) {
@@ -352,7 +352,7 @@ function normalizeBackup(raw: unknown): NormalizedBackup | BackupParseError {
   const retention = normalizeRetention(raw.retention);
   const languages: Partial<Record<LanguageCode, BackupLanguageData>> = {};
   if (isObject(raw.languages)) {
-    for (const code of ['zh', 'ru'] as const) {
+    for (const code of supportedLanguageCodes()) {
       if (isObject(raw.languages[code])) {
         languages[code] = normalizeLanguageBucket(raw.languages[code]);
       }
@@ -422,7 +422,7 @@ export function validateBackupEnvelope(input: unknown): BackupParseResult {
     data,
   };
   const languagePreview: Partial<Record<LanguageCode, BackupLanguagePreview>> = {};
-  for (const code of ['zh', 'ru'] as const) {
+  for (const code of supportedLanguageCodes()) {
     const bucket = normalized.languages[code];
     if (!bucket) continue;
     languagePreview[code] = {
@@ -530,10 +530,7 @@ export interface BackupChangedKeys {
   tags: number[];
 }
 
-export interface BackupChangedByLanguage {
-  zh?: BackupChangedKeys;
-  ru?: BackupChangedKeys;
-}
+export type BackupChangedByLanguage = Partial<Record<LanguageCode, BackupChangedKeys>>;
 
 export interface ApplyBackupResult {
   snapshot: BackupSnapshot;
@@ -568,7 +565,7 @@ function timeMs(value: string | null | undefined): number {
 function stripLegacyBackupAliases(data: BackupData): BackupData {
   const out = deepClone(data) as BackupData & { categories?: Tag[] };
   delete out.categories;
-  for (const code of ['zh', 'ru'] as const) {
+  for (const code of supportedLanguageCodes()) {
     const bucket = out.languages[code];
     if (!bucket) continue;
     for (const row of Object.values(bucket.wordProgress)) {
@@ -778,14 +775,14 @@ export function applyBackup(
   const languageRemoved: Partial<Record<LanguageCode, BackupChangedKeys>> = {};
 
   // Preserve local languages that are not part of the incoming backup.
-  for (const code of ['zh', 'ru'] as const) {
+  for (const code of supportedLanguageCodes()) {
     if (baseLanguages[code] && !(mode === 'replace' && nextLanguages[code])) {
       if (!nextLanguages[code]) resultLanguages[code] = deepClone(baseLanguages[code]);
     }
   }
 
   if (mode === 'replace') {
-    for (const code of ['zh', 'ru'] as const) {
+    for (const code of supportedLanguageCodes()) {
       const incomingBucket = nextLanguages[code];
       if (!incomingBucket) continue;
       const baseBucket = baseLanguages[code] ?? emptyLanguageData();
@@ -796,7 +793,7 @@ export function applyBackup(
       languageRemoved[code] = applied.removed;
     }
   } else {
-    for (const code of ['zh', 'ru'] as const) {
+    for (const code of supportedLanguageCodes()) {
       const incomingBucket = nextLanguages[code];
       const baseBucket = baseLanguages[code] ?? emptyLanguageData();
       if (!incomingBucket) {

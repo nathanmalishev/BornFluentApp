@@ -157,6 +157,19 @@ function firstDefined(body, keys) {
   return undefined;
 }
 
+function firstPresent(body, keys) {
+  for (const key of keys) {
+    if (
+      Object.prototype.hasOwnProperty.call(body, key) &&
+      body[key] !== undefined &&
+      body[key] !== null
+    ) {
+      return body[key];
+    }
+  }
+  return undefined;
+}
+
 function serializeCustomRequest(request) {
   return {
     id: request.id,
@@ -228,7 +241,7 @@ function compareUpdatedAt(incoming, existing) {
 
 function normalizeLanguage(value) {
   if (typeof value !== 'string') return null;
-  switch (value.trim().toLowerCase()) {
+  switch (value.trim().toLowerCase().normalize('NFC')) {
     case 'zh':
     case 'zh-cn':
     case 'chinese':
@@ -238,6 +251,13 @@ function normalizeLanguage(value) {
     case 'ru-ru':
     case 'russian':
       return 'ru';
+    case 'es':
+    case 'es-es':
+    case 'spanish':
+    case 'espanol':
+    case 'español':
+    case 'castellano':
+      return 'es';
     default:
       return null;
   }
@@ -284,11 +304,12 @@ export function createMockApi(options = {}) {
   const contentByLanguage = {
     zh: loadContent(repoRoot, 'zh'),
     ru: loadContent(repoRoot, 'ru'),
+    es: loadContent(repoRoot, 'es'),
   };
   const content = contentByLanguage.zh;
   let store = createStore({ persist, dataFile });
   migrateStoredSyncRecords();
-  const manifestCacheByLanguage = { zh: null, ru: null };
+  const manifestCacheByLanguage = { zh: null, ru: null, es: null };
 
   // Resolve dictionary entries by simplified form (first matching entry wins,
   // matching the reference dev seed) and seed sync state for demo accounts.
@@ -410,7 +431,7 @@ export function createMockApi(options = {}) {
   }
 
   function getManifest(language = 'zh') {
-    const lang = language === 'ru' ? 'ru' : 'zh';
+    const lang = Object.prototype.hasOwnProperty.call(contentByLanguage, language) ? language : 'zh';
     if (manifestCacheByLanguage[lang]) return manifestCacheByLanguage[lang];
     const manifestContent = contentByLanguage[lang];
     const files = [];
@@ -813,12 +834,12 @@ export function createMockApi(options = {}) {
   }
 
   function syncLanguageArrays(existing, language) {
-    if (language === 'ru') {
+    if (language !== 'zh') {
       if (!existing.languages || typeof existing.languages !== 'object') existing.languages = {};
-      if (!existing.languages.ru || typeof existing.languages.ru !== 'object') {
-        existing.languages.ru = { wordProgress: [], storyProgress: [], listeningMisses: [] };
+      if (!existing.languages[language] || typeof existing.languages[language] !== 'object') {
+        existing.languages[language] = { wordProgress: [], storyProgress: [], listeningMisses: [] };
       }
-      const bucket = existing.languages.ru;
+      const bucket = existing.languages[language];
       return {
         get wordProgress() {
           if (!Array.isArray(bucket.wordProgress)) bucket.wordProgress = [];
@@ -890,9 +911,10 @@ export function createMockApi(options = {}) {
     if (!root || typeof root !== 'object' || Array.isArray(root)) root = {};
     const keys = Object.keys(root);
     const values = Object.values(root);
+    const supportedLanguageKeys = new Set(['zh', 'ru', 'es']);
     const looksNested =
       keys.length > 0 &&
-      keys.every((k) => k === 'zh' || k === 'ru') &&
+      keys.every((k) => supportedLanguageKeys.has(k)) &&
       values.every((value) => value && typeof value === 'object' && !('sentenceId' in value));
     if (!looksNested && keys.length > 0) {
       root = { zh: root };
@@ -1105,8 +1127,25 @@ export function createMockApi(options = {}) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
-    const isRu = rawKey.startsWith('ru/seed/');
-    if (!isRu && !rawKey.startsWith('seed/')) {
+    let mediaLanguage = 'zh';
+    let relative = null;
+    if (rawKey.startsWith('seed/')) {
+      relative = rawKey.slice('seed/'.length);
+    } else {
+      const slash = rawKey.indexOf('/');
+      if (slash > 0) {
+        const prefix = rawKey.slice(0, slash);
+        const rest = rawKey.slice(slash + 1);
+        if (
+          Object.prototype.hasOwnProperty.call(contentByLanguage, prefix) &&
+          rest.startsWith('seed/')
+        ) {
+          mediaLanguage = prefix;
+          relative = rest.slice('seed/'.length);
+        }
+      }
+    }
+    if (relative === null) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
@@ -1115,8 +1154,7 @@ export function createMockApi(options = {}) {
       sendError(req, res, 404, 'media_not_found', 'Media not found.');
       return;
     }
-    const mediaContent = isRu ? contentByLanguage.ru : contentByLanguage.zh;
-    const relative = rawKey.slice(isRu ? 'ru/seed/'.length : 'seed/'.length);
+    const mediaContent = contentByLanguage[mediaLanguage];
     const resolved = path.resolve(mediaContent.seedRoot, relative);
     let seedRootReal;
     try {
@@ -1708,8 +1746,19 @@ export function createMockApi(options = {}) {
       const body = await readJson(req, res);
       if (!body) return;
       const text = firstDefined(body, ['text', 'word_list_text', 'word_list', 'wordList']);
-      const selectedRaw = firstDefined(body, ['hsk_level', 'hskLevel', 'selected_level', 'level']);
-      const selected = selectedRaw === undefined || selectedRaw === null ? undefined : parseIntStrict(selectedRaw);
+      const selectedRaw = firstPresent(body, [
+        'selected_level',
+        'selectedLevel',
+        'hsk_level',
+        'hskLevel',
+        'level',
+      ]);
+      const selected =
+        selectedRaw === undefined || selectedRaw === null
+          ? undefined
+          : content.parseLevel
+            ? content.parseLevel(selectedRaw)
+            : parseIntStrict(selectedRaw);
       const result = content.validateWordList(text ?? '', Number.isInteger(selected) ? selected : undefined);
       sendJson(req, res, 200, result);
       return;
@@ -1743,11 +1792,17 @@ export function createMockApi(options = {}) {
         fields.prompt = ['describe the story you want'];
       }
 
-      const maxLevel = language === 'ru' ? 6 : 9;
+      const maxLevel = Array.isArray(content.levels) && content.levels.length > 0
+        ? Math.max(...content.levels)
+        : language === 'zh'
+          ? 9
+          : 6;
       const hskRaw = firstDefined(body, ['hsk_level', 'hskLevel']);
-      const hskLevel = parseIntStrict(hskRaw);
+      const hskLevel = content.parseLevel ? content.parseLevel(hskRaw) : parseIntStrict(hskRaw);
       if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > maxLevel) {
-        fields.hsk_level = [`must be between 1 and ${maxLevel}`];
+        fields.hsk_level = [
+          language === 'es' ? 'is invalid' : `must be between 1 and ${maxLevel}`,
+        ];
       }
 
       const maxRaw = firstDefined(body, ['max_story_tokens', 'maxStoryTokens']);
@@ -1775,7 +1830,11 @@ export function createMockApi(options = {}) {
         wordList = breakdown.recognized;
         if (wordList.length === 0) {
           fields.word_list = [
-            language === 'ru' ? 'add at least one Russian word' : 'add at least one Chinese word',
+            language === 'ru'
+              ? 'add at least one Russian word'
+              : language === 'es'
+                ? 'add at least one Spanish word'
+                : 'add at least one Chinese word',
           ];
         }
       } else if (wordListInputRaw !== undefined && wordListInputRaw !== null) {
@@ -1914,7 +1973,7 @@ export function createMockApi(options = {}) {
         });
         return;
       }
-      const result = gradeListening(indexed.sentence, normalized);
+      const result = gradeListening(indexed.sentence, normalized, language);
       const passed = result.score >= PASSING_SCORE;
       const misses = languageMissMap(auth.user.id, language);
       const sentenceKey = String(sentenceId);

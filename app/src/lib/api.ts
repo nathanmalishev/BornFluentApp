@@ -78,11 +78,13 @@ export function apiUrl(path: string): string {
 }
 
 /**
- * Appends `language=ru` to `/api/v1` paths when Russian is active. Chinese
- * omits the parameter to keep the default contract byte-compatible.
+ * Appends `language=<code>` to `/api/v1` paths for non-default study
+ * languages (`ru`, `es`). Chinese omits the parameter to keep the default
+ * contract byte-compatible.
  */
 export function withApiLanguage(path: string, language: LanguageCode = apiLanguage): string {
-  if (language !== 'ru') return path;
+  const lang = normalizeLanguage(language) ?? 'zh';
+  if (lang === 'zh') return path;
   if (!path.startsWith('/api/v1/') && path !== '/api/v1') return path;
   if (path.startsWith('/api/v1/media/')) return path;
   const hashIndex = path.indexOf('#');
@@ -92,7 +94,7 @@ export function withApiLanguage(path: string, language: LanguageCode = apiLangua
   const basePath = qIndex >= 0 ? withoutHash.slice(0, qIndex) : withoutHash;
   const existing = qIndex >= 0 ? withoutHash.slice(qIndex + 1) : '';
   const params = new URLSearchParams(existing);
-  params.set('language', 'ru');
+  params.set('language', lang);
   return `${basePath}?${params.toString()}${hash}`;
 }
 
@@ -132,10 +134,11 @@ interface RequestOptions {
   auth?: boolean;
   formData?: FormData;
   signal?: AbortSignal;
+  language?: LanguageCode;
 }
 
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = true, formData, signal } = opts;
+  const { method = 'GET', body, auth = true, formData, signal, language } = opts;
   const headers: Record<string, string> = {};
   if (auth) {
     const token = getAuthToken();
@@ -150,7 +153,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(apiRequestUrl(path), { method, headers, body: payload, signal });
+    res = await fetch(apiRequestUrl(path, language), { method, headers, body: payload, signal });
   } catch (err: any) {
     throw new ApiError(0, 'network_error', err?.message || 'Network request failed');
   }
@@ -253,8 +256,10 @@ export const api = {
   logout() {
     return request<void>('/api/v1/auth/session', { method: 'DELETE' });
   },
-  me() {
-    return request<{ user: ApiUser; settings: Record<string, unknown> | null }>('/api/v1/me');
+  me(opts: { language?: LanguageCode } = {}) {
+    return request<{ user: ApiUser; settings: Record<string, unknown> | null }>('/api/v1/me', {
+      language: opts.language,
+    });
   },
   deleteAccount() {
     return request<void>('/api/v1/me', {
@@ -281,7 +286,7 @@ export const api = {
    * Supports ETag + a client timeout; 304 returns `notModified: true`.
    */
   async mediaManifest(
-    opts: { etag?: string | null; timeoutMs?: number } = {},
+    opts: { etag?: string | null; timeoutMs?: number; language?: LanguageCode } = {},
   ): Promise<{ manifest: MediaManifest | null; etag: string | null; notModified: boolean }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000);
@@ -290,7 +295,7 @@ export const api = {
       if (opts.etag) headers['If-None-Match'] = opts.etag;
       let res: Response;
       try {
-        res = await fetch(apiRequestUrl('/api/v1/media-manifest'), {
+        res = await fetch(apiRequestUrl('/api/v1/media-manifest', opts.language ?? apiLanguage), {
           headers,
           signal: controller.signal,
         });
@@ -330,13 +335,14 @@ export const api = {
   },
 
   // Sync (optional backup/restore)
-  getSync() {
-    return request<SyncState>('/api/v1/sync');
+  getSync(opts: { language?: LanguageCode } = {}) {
+    return request<SyncState>('/api/v1/sync', { language: opts.language });
   },
-  postSync(payload: Record<string, unknown>) {
+  postSync(payload: Record<string, unknown>, opts: { language?: LanguageCode } = {}) {
     return request<{ revision: number; applied: number; serverState: SyncState }>('/api/v1/sync', {
       method: 'POST',
       body: payload,
+      language: opts.language,
     });
   },
 

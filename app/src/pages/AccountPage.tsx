@@ -351,7 +351,7 @@ export function AccountPage() {
 
               <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
                 <p className="text-[0.7rem] font-medium uppercase tracking-wider text-base-content/55">
-                  {language === 'ru' ? 'Words by CEFR level' : 'Words by HSK level'}
+                  {config.levelScheme === 'cefr' ? 'Words by CEFR level' : 'Words by HSK level'}
                 </p>
                 {hskWordStats.length === 0 ? (
                   <p className="mt-2 text-xs text-base-content/50">No vocabulary progress yet.</p>
@@ -438,7 +438,7 @@ export function AccountPage() {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">Settings</span>
                 <span className="block text-xs text-base-content/55">
-                  {language === 'ru'
+                  {config.levelScheme === 'cefr'
                     ? 'Stress marks, theme, font size, and audio'
                     : 'Pinyin, theme, font size, and audio'}
                 </span>

@@ -217,3 +217,60 @@ describe('bundled catalog mobile-ID contract', () => {
     );
   });
 });
+
+describe('Spanish forms and content loading', () => {
+  it('normalizes Spanish forms by trim/lowercase/NFC while preserving accents', async () => {
+    const esForms = {
+      schemaVersion: 1,
+      language: 'es',
+      forms: { soy: 7, cómo: 44, como: 26, 'niño': 10 },
+    };
+    const requested: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === 'string' ? input : input?.url || String(input);
+      requested.push(url);
+      if (url === '/content/es/forms.json') {
+        return new Response(JSON.stringify(esForms), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    }) as any;
+    try {
+      const {
+        __resetCatalogForTests,
+        buildFormsIndex,
+        loadFormsIndex,
+        normalizeFormKey,
+      } = await import('./catalog');
+      __resetCatalogForTests();
+      const forms = await loadFormsIndex('es');
+      expect(requested).toContain('/content/es/forms.json');
+      expect(forms.language).toBe('es');
+      expect(forms.lookup('soy')).toBe(7);
+      expect(forms.lookup(' SOY ')).toBe(7);
+      expect(forms.lookup('cómo')).toBe(44);
+      expect(forms.lookup('co\u0301mo')).toBe(44);
+      expect(forms.lookup('como')).toBe(26);
+      expect(forms.lookup('nino')).toBeNull();
+      expect(forms.lookup('niño')).toBe(10);
+      expect(forms.lookup('casa')).toBeNull();
+
+      expect(normalizeFormKey(' Mamá ', 'es')).toBe('mamá');
+      expect(normalizeFormKey(' Ёлка ', 'ru')).toBe('елка');
+      expect(normalizeFormKey(' ABC ', 'zh')).toBe('abc');
+      const built = buildFormsIndex({ 'café': 1, cafe: 2 }, 'es');
+      expect(built.lookup('café')).toBe(1);
+      expect(built.lookup('cafe')).toBe(2);
+      // zh has no formsPath, so the lookup resolves to an empty index.
+      const zh = await loadFormsIndex('zh');
+      expect(zh.forms.size).toBe(0);
+      expect(zh.lookup('soy')).toBeNull();
+      __resetCatalogForTests();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

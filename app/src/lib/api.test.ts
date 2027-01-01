@@ -139,6 +139,142 @@ describe('api language query construction', () => {
     expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog');
   });
 
+  it('appends language=es for Spanish, preserves existing query/hash, and normalizes aliases', async () => {
+    const {
+      setApiBaseUrl,
+      setApiLanguage,
+      getApiLanguage,
+      withApiLanguage,
+      apiRequestUrl,
+      mediaUrl,
+    } = await loadApi();
+    setApiBaseUrl('http://api.test');
+    setApiLanguage('es');
+    expect(getApiLanguage()).toBe('es');
+    expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog?language=es');
+    expect(withApiLanguage('/api/v1/dictionary')).toBe('/api/v1/dictionary?language=es');
+    expect(withApiLanguage('/api/v1/me')).toBe('/api/v1/me?language=es');
+    expect(withApiLanguage('/api/v1/sync')).toBe('/api/v1/sync?language=es');
+    expect(withApiLanguage('/api/v1/media-manifest')).toBe(
+      '/api/v1/media-manifest?language=es',
+    );
+    expect(withApiLanguage('/api/v1/community/stories?level=2')).toBe(
+      '/api/v1/community/stories?level=2&language=es',
+    );
+    expect(withApiLanguage('/api/v1/custom/requests?limit=10')).toBe(
+      '/api/v1/custom/requests?limit=10&language=es',
+    );
+    expect(withApiLanguage('/api/v1/listening/misses')).toBe(
+      '/api/v1/listening/misses?language=es',
+    );
+    // Existing query/hash are preserved; an existing language param is replaced.
+    expect(withApiLanguage('/api/v1/catalog?level=2#chapter-1')).toBe(
+      '/api/v1/catalog?level=2&language=es#chapter-1',
+    );
+    expect(withApiLanguage('/api/v1/catalog#top')).toBe('/api/v1/catalog?language=es#top');
+    expect(withApiLanguage('/api/v1/catalog?language=zh')).toBe(
+      '/api/v1/catalog?language=es',
+    );
+    expect(apiRequestUrl('/api/v1/me')).toBe('http://api.test/api/v1/me?language=es');
+    // Media file URLs stay key-based with no language query.
+    expect(withApiLanguage('/api/v1/media/es/seed/audio/a.mp3')).toBe(
+      '/api/v1/media/es/seed/audio/a.mp3',
+    );
+    expect(mediaUrl('es/seed/audio/a.mp3')).toBe(
+      'http://api.test/api/v1/media/es/seed/audio/a.mp3',
+    );
+    // Non-API paths are untouched.
+    expect(withApiLanguage('/health')).toBe('/health');
+
+    // Chinese omits the parameter again, and an explicit language argument works.
+    setApiLanguage('zh');
+    expect(getApiLanguage()).toBe('zh');
+    expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog');
+    expect(withApiLanguage('/api/v1/catalog', 'es')).toBe('/api/v1/catalog?language=es');
+    expect(withApiLanguage('/api/v1/catalog', 'zh')).toBe('/api/v1/catalog');
+    expect(apiRequestUrl('/api/v1/me')).toBe('http://api.test/api/v1/me');
+
+    // Locale/alias inputs normalize to es.
+    for (const alias of ['es-ES', 'ES', 'spanish', 'español', 'espanol', 'castellano']) {
+      setApiLanguage(alias);
+      expect(getApiLanguage(), alias).toBe('es');
+      expect(withApiLanguage('/api/v1/catalog'), alias).toBe(
+        '/api/v1/catalog?language=es',
+      );
+    }
+    setApiLanguage('unknown');
+    expect(getApiLanguage()).toBe('zh');
+    expect(withApiLanguage('/api/v1/catalog')).toBe('/api/v1/catalog');
+  });
+
+  it('request() uses language=es while mediaUrl does not', async () => {
+    const { setApiBaseUrl, setApiLanguage, api, mediaUrl } = await loadApi();
+    setApiBaseUrl('http://api.test');
+    setApiLanguage('es-ES');
+    const seen: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(JSON.stringify({ token: 't', user: { id: 1 }, version: 'v1', keys: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as any;
+    try {
+      await api.login({ username: 'demo', password: 'password1234' });
+      await api.mediaManifest();
+      expect(seen[0]).toBe('http://api.test/api/v1/auth/login?language=es');
+      expect(seen[1]).toBe('http://api.test/api/v1/media-manifest?language=es');
+      expect(mediaUrl('es/seed/audio/a.mp3')).toBe(
+        'http://api.test/api/v1/media/es/seed/audio/a.mp3',
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('supports explicit per-request language without mutating the global language', async () => {
+    const { setApiBaseUrl, setApiLanguage, getApiLanguage, api } = await loadApi();
+    setApiBaseUrl('http://api.test');
+    setApiLanguage('zh');
+    const seen: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      seen.push(String(input));
+      return new Response(
+        JSON.stringify({
+          revision: 1,
+          applied: 0,
+          serverState: {
+            revision: 1,
+            settings: null,
+            wordProgress: [],
+            storyProgress: [],
+            listeningMisses: [],
+            votes: [],
+          },
+          user: { id: 1 },
+          settings: null,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as any;
+    try {
+      await api.postSync({ wordProgress: [] }, { language: 'es' });
+      expect(seen[0]).toBe('http://api.test/api/v1/sync?language=es');
+      expect(getApiLanguage()).toBe('zh');
+      await api.postSync({ wordProgress: [] });
+      expect(seen[1]).toBe('http://api.test/api/v1/sync');
+      await api.getSync({ language: 'es' });
+      expect(seen[2]).toBe('http://api.test/api/v1/sync?language=es');
+      await api.me({ language: 'es' });
+      expect(seen[3]).toBe('http://api.test/api/v1/me?language=es');
+      expect(getApiLanguage()).toBe('zh');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('request() uses the language-scoped URL while mediaUrl does not', async () => {
     const { setApiBaseUrl, setApiLanguage, api, mediaUrl } = await loadApi();
     setApiBaseUrl('http://api.test');

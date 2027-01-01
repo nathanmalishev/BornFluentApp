@@ -76,6 +76,10 @@ The two reference web games that were missing from the mobile app are now implem
 - **Larger text / high-contrast theme** and reduced-motion game timings.
 
 
+## Spanish support notes
+
+Spanish (`es`, CEFR A1–C2) enables reading/vocab/flashcards/custom/community/car/offline/backup/sync, Cloze, Daily Challenge (cloze+meaning mix), the listening game, and both number games (Number listening + Spot Your Number with Spanish number words and 369 pre-generated clips). Tone guesser, pronunciation practice, tone colors, traditional script, and Pleco are hidden/gated (backend feature flags). The bundled content is complete: 37 stories / 111 chapters / 573 sentences / 4,967 tokens (all tokens mapped), 549 dictionary entries (all with word audio), 3,971 forms (3,939 lookup keys), 37 covers; no known content gaps. Rules page ships a Spanish cheat sheet; `/attribution` includes the Spanish starter-dictionary notice.
+
 ## Russian support notes
 
 Russian Cloze/Daily (cloze+meaning mix) and all reading/vocab/custom/community/car/offline/backup/sync flows are implemented. Russian-only known gaps: 43 dictionary words have no word audio (TTS fallback), 450 story tokens are unresolved dictionary links (no crash), no Russian listening/tone/number/practice screens (intentionally gated with reference flash copy). The bundled catalog is 9 dialogue-consistent stories (B1–C2): 4 text-only coverless/no-audio starter fixtures and 10 stories with shared speaker voices or quoted dialogue in narrator lines were excluded, so no A1/A2 Russian stories are bundled yet. Every bundled story has a cover, playable audio, and a unique voice per speaker.

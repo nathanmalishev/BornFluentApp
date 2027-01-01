@@ -12,6 +12,11 @@ describe('Attribution page', () => {
     expect(screen.getByText(/drkameleon\/complete-hsk-vocabulary/)).toBeInTheDocument();
     expect(screen.getByText(/curated development fixture/i)).toBeInTheDocument();
     expect(screen.getByText(/Azure AI Speech/)).toBeInTheDocument();
+    expect(screen.getByText(/Spanish vocabulary and stories/)).toBeInTheDocument();
+    const spanishSection = document.getElementById('attribution-spanish');
+    expect(spanishSection).toBeInTheDocument();
+    expect(spanishSection?.textContent).toMatch(/hermitdave\/FrequencyWords\s+Spanish list \(MIT\)/);
+    expect(spanishSection?.textContent).toMatch(/Speech Spanish neural voices/);
     expect(screen.getByText(/DeepSeek/)).toBeInTheDocument();
     expect(screen.getByText(/no third-party non-free/i)).toBeInTheDocument();
     expect(screen.getByText(/Inter \(Copyright 2016 The Inter Project Authors\)/)).toBeInTheDocument();

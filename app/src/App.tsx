@@ -19,8 +19,11 @@ import { AccountPage } from './pages/AccountPage';
 import { ProgressPage } from './pages/ProgressPage';
 import {
   invalidLanguageSegment,
+  languageConfig,
+  languageFromPath,
   languageHomePath,
   stripLanguagePrefix,
+  supportedLanguages,
 } from './lib/languages';
 import { AppShell } from './components/AppShell';
 
@@ -388,15 +391,20 @@ function useRoutePrefetching(): void {
 
 function FeatureRoute({
   feature,
-  message,
   children,
 }: {
   feature: 'toneGuesser' | 'listeningGame' | 'numberGames' | 'assessment';
-  message: string;
   children: ReactNode;
 }) {
   const { language, features, pushFlash } = useApp();
-  const blocked = language === 'ru' && !features[feature];
+  const blocked = !features[feature];
+  const name = languageConfig(language).name;
+  const message =
+    feature === 'numberGames'
+      ? `Number games are not available for ${name} yet.`
+      : feature === 'assessment'
+        ? `Pronunciation practice is not available for ${name} yet.`
+        : `This feature is not available for ${name} yet.`;
   const flashedRef = useRef(false);
   useEffect(() => {
     if (blocked && !flashedRef.current) {
@@ -404,7 +412,7 @@ function FeatureRoute({
       pushFlash('info', message);
     }
   }, [blocked, message, pushFlash]);
-  if (blocked) return <Navigate to="/ru" replace />;
+  if (blocked) return <Navigate to={languageHomePath(language)} replace />;
   return <>{children}</>;
 }
 
@@ -417,7 +425,9 @@ function RequireLanguageChoice({ children }: { children: ReactNode }) {
 function RootHomeRoute() {
   const { languageChosen, preferredLanguage } = useApp();
   if (!languageChosen) return <Navigate to="/welcome" replace />;
-  if (preferredLanguage === 'ru') return <Navigate to="/ru" replace />;
+  if (preferredLanguage !== 'zh') {
+    return <Navigate to={languageHomePath(preferredLanguage)} replace />;
+  }
   return <LibraryPage />;
 }
 
@@ -429,7 +439,12 @@ function InvalidLanguagePage({ segment }: { segment: string }) {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Language</p>
         <h1 className="text-2xl font-semibold tracking-tight">Unsupported language</h1>
         <p className="text-sm text-base-content/70">
-          “{segment}” is not available yet. Choose Chinese or Russian to continue.
+          “{segment}” is not available yet. Choose{' '}
+          {supportedLanguages()
+            .map((config) => config.name)
+            .join(', ')
+            .replace(/, ([^,]*)$/, ' or $1')}{' '}
+          to continue.
         </p>
         <Link to={languageHomePath(preferredLanguage)} className="btn btn-primary">
           Back to library
@@ -439,7 +454,7 @@ function InvalidLanguagePage({ segment }: { segment: string }) {
   );
 }
 
-function LegacyCategoriesRedirect({ prefix }: { prefix: '' | '/zh' | '/ru' }) {
+function LegacyCategoriesRedirect({ prefix }: { prefix: '' | '/zh' | '/ru' | '/es' }) {
   const location = useLocation();
   const base = prefix ? `${prefix}/vocab/tags` : '/vocab/tags';
   return <Navigate to={`${base}${location.search}`} replace />;
@@ -454,12 +469,12 @@ function CatchAllRoute() {
 
 type RouteEntry = { path: string; element: ReactNode };
 
-function routePath(prefix: '' | '/zh' | '/ru', suffix: string): string {
+function routePath(prefix: '' | '/zh' | '/ru' | '/es', suffix: string): string {
   if (suffix === '/') return prefix || '/';
   return `${prefix}${suffix}`;
 }
 
-function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
+function studyRoutes(prefix: '' | '/zh' | '/ru' | '/es'): RouteEntry[] {
   const p = (suffix: string) => routePath(prefix, suffix);
   const guarded = (element: ReactNode) => (
     <RequireLanguageChoice>{element}</RequireLanguageChoice>
@@ -502,10 +517,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     {
       path: p('/vocab/tone-guess'),
       element: authGuarded(
-        <FeatureRoute
-          feature="toneGuesser"
-          message="This feature is not available for Russian yet."
-        >
+        <FeatureRoute feature="toneGuesser">
           <ToneGuessPage />
         </FeatureRoute>,
       ),
@@ -515,10 +527,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     {
       path: p('/vocab/listen'),
       element: authGuarded(
-        <FeatureRoute
-          feature="listeningGame"
-          message="This feature is not available for Russian yet."
-        >
+        <FeatureRoute feature="listeningGame">
           <ListeningGamePage />
         </FeatureRoute>,
       ),
@@ -526,10 +535,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     {
       path: p('/vocab/listen/numbers'),
       element: authGuarded(
-        <FeatureRoute
-          feature="numberGames"
-          message="Number games are not available for Russian yet."
-        >
+        <FeatureRoute feature="numberGames">
           <NumberListeningPage />
         </FeatureRoute>,
       ),
@@ -537,10 +543,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     {
       path: p('/vocab/listen/numbers/spot'),
       element: authGuarded(
-        <FeatureRoute
-          feature="numberGames"
-          message="Number games are not available for Russian yet."
-        >
+        <FeatureRoute feature="numberGames">
           <NumberSpotPage />
         </FeatureRoute>,
       ),
@@ -548,10 +551,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     {
       path: p('/practice'),
       element: authGuarded(
-        <FeatureRoute
-          feature="assessment"
-          message="Pronunciation practice is not available for Russian yet."
-        >
+        <FeatureRoute feature="assessment">
           <PracticePage />
         </FeatureRoute>,
       ),
@@ -559,10 +559,7 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     {
       path: p('/practice/setup'),
       element: authGuarded(
-        <FeatureRoute
-          feature="assessment"
-          message="Pronunciation practice is not available for Russian yet."
-        >
+        <FeatureRoute feature="assessment">
           <PracticeSetupPage />
         </FeatureRoute>,
       ),
@@ -573,12 +570,12 @@ function studyRoutes(prefix: '' | '/zh' | '/ru'): RouteEntry[] {
     { path: p('/custom'), element: authGuarded(<CustomNewPage />) },
     { path: p('/custom/new/:kind'), element: authGuarded(<CustomDetailsPage />) },
     { path: p('/custom/stories'), element: authGuarded(<CustomStoriesPage />) },
-    { path: p('/users/log-out'), element: <Navigate to={languageHomePath(prefix === '/ru' ? 'ru' : 'zh')} replace /> },
+    { path: p('/users/log-out'), element: <Navigate to={languageHomePath(prefix === '' ? 'zh' : languageFromPath(prefix))} replace /> },
   ];
   if (prefix !== '') {
     routes.push({
       path: prefix,
-      element: <Navigate to={languageHomePath(prefix === '/ru' ? 'ru' : 'zh')} replace />,
+      element: <Navigate to={languageHomePath(languageFromPath(prefix))} replace />,
     });
   }
   return routes;
@@ -590,6 +587,7 @@ export function AppRoutes() {
     ...studyRoutes(''),
     ...studyRoutes('/zh'),
     ...studyRoutes('/ru'),
+    ...studyRoutes('/es'),
     { path: '*', element: <CatchAllRoute /> },
   ];
   return (
