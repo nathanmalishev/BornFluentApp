@@ -6,7 +6,7 @@ product/privacy/account pieces that store review will block on.
 
 Current app facts assumed by this document:
 
-- Capacitor 7 React app targeting iOS 15+ and Android 23–35; API is
+- Capacitor 7 React app targeting iOS 15+ and Android 24–35; API is
   `https://bornfluent.fly.dev` by default.
 - Features: graded Mandarin library/reader, offline mode/downloads, background audio, car
   mode, vocabulary SRS/flashcards, tone guesser, sentence & number listening games, speaking
