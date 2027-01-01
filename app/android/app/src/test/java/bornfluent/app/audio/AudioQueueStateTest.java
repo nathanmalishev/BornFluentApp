@@ -1,4 +1,4 @@
-package dev.bornfluent.app.audio;
+package bornfluent.app.audio;
 
 import static org.junit.Assert.*;
 

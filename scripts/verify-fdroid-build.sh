@@ -50,7 +50,7 @@ log "Versions: node $(node -v), java $("$JAVA_HOME/bin/java" -version 2>&1 | hea
 VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' "$BUILD_GRADLE" | head -1)"
 VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' "$BUILD_GRADLE" | head -1)"
 [ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || die "Could not read static versionCode/versionName from $BUILD_GRADLE"
-log "Expected package: dev.bornfluent.app, versionName $VERSION_NAME, versionCode $VERSION_CODE"
+log "Expected package: bornfluent.app, versionName $VERSION_NAME, versionCode $VERSION_CODE"
 
 cd "$APP_DIR"
 if [ "${SKIP_NPM_CI:-0}" != "1" ]; then
@@ -99,7 +99,7 @@ else
   apkanalyzer manifest print "$APK" > "$TMP_DIR/manifest.xml.txt"
 fi
 
-[ "$PKG" = "dev.bornfluent.app" ] || die "Unexpected package name: $PKG"
+[ "$PKG" = "bornfluent.app" ] || die "Unexpected package name: $PKG"
 [ "$VC" = "$VERSION_CODE" ] || die "APK versionCode $VC != build.gradle versionCode $VERSION_CODE"
 [ "$VN" = "$VERSION_NAME" ] || die "APK versionName $VN != build.gradle versionName $VERSION_NAME"
 log "APK badging verified: $PKG $VN ($VC)"
@@ -125,4 +125,4 @@ if unzip -p "$APK" 'classes*.dex' | grep -aoE 'Lcom/google/(android/gms|firebase
 fi
 log "No GMS/Firebase classes in APK dex"
 
-echo "PASS: F-Droid build verification succeeded for dev.bornfluent.app $VERSION_NAME ($VERSION_CODE)"
+echo "PASS: F-Droid build verification succeeded for bornfluent.app $VERSION_NAME ($VERSION_CODE)"

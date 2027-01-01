@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'dev.bornfluent.app',
+  appId: 'bornfluent.app',
   appName: 'BornFluent',
   webDir: 'dist',
   backgroundColor: '#fff8fb',

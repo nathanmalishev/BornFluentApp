@@ -1,4 +1,4 @@
-package dev.bornfluent.app.audio;
+package bornfluent.app.audio;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -34,8 +34,8 @@ import android.os.SystemClock;
 import android.service.media.MediaBrowserService;
 import android.util.Log;
 
-import dev.bornfluent.app.MainActivity;
-import dev.bornfluent.app.R;
+import bornfluent.app.MainActivity;
+import bornfluent.app.R;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -63,11 +63,11 @@ public class AudioPlaybackService extends MediaBrowserService {
     private static final String MEDIA_ID_RESUME = "bornfluent:resume";
     private static final String MEDIA_ID_EMPTY = "bornfluent:empty";
 
-    public static final String ACTION_PLAY = "dev.bornfluent.app.audio.action.PLAY";
-    public static final String ACTION_PAUSE = "dev.bornfluent.app.audio.action.PAUSE";
-    public static final String ACTION_TOGGLE = "dev.bornfluent.app.audio.action.TOGGLE";
-    public static final String ACTION_NEXT = "dev.bornfluent.app.audio.action.NEXT";
-    public static final String ACTION_PREV = "dev.bornfluent.app.audio.action.PREV";
+    public static final String ACTION_PLAY = "bornfluent.app.audio.action.PLAY";
+    public static final String ACTION_PAUSE = "bornfluent.app.audio.action.PAUSE";
+    public static final String ACTION_TOGGLE = "bornfluent.app.audio.action.TOGGLE";
+    public static final String ACTION_NEXT = "bornfluent.app.audio.action.NEXT";
+    public static final String ACTION_PREV = "bornfluent.app.audio.action.PREV";
 
     private static final String CHANNEL_ID = "bornfluent_audio_playback";
     private static final int NOTIFICATION_ID = 4107;

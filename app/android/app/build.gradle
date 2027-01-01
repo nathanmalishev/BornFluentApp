@@ -7,18 +7,18 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace "dev.bornfluent.app"
+    namespace "bornfluent.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "dev.bornfluent.app"
+        applicationId "bornfluent.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Release version bump: increment versionCode by 1 for every release and
         // update versionName to match the release tag. Keep
         // fastlane/metadata/android/en-US/changelogs/<versionCode>.txt in sync
         // (see docs/FDROID_SUBMISSION.md).
-        versionCode 1
-        versionName "1.0"
+        versionCode 4
+        versionName "1.0.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

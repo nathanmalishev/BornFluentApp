@@ -63,7 +63,7 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
         <service
-            android:name="dev.bornfluent.app.audio.AudioPlaybackService"
+            android:name="bornfluent.app.audio.AudioPlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
