@@ -176,7 +176,7 @@ Errors are `ApiError` with `.status`, `.code`, `.fields`, `.message`; network fa
 have `status === 0` (`code === 'network_error'`). Handle offline gracefully in the UI
 (show the reference's error state / flash, keep local state working). Web builds use
 same-origin `/api` (proxied to the mock on `:8787` in dev/preview); native builds default
-to `https://bornfluent.fly.dev` and use `VITE_API_BASE_URL` to point at the mock
+to `https://bornfluent.app` and use `VITE_API_BASE_URL` to point at the mock
 (`http://localhost:8787` on iOS simulator, `http://10.0.2.2:8787` on Android emulator).
 
 ## Routing & URL state

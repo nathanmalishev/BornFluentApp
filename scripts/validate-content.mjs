@@ -13,8 +13,24 @@ const assert = (cond, message) => {
   if (!cond) throw new Error(message);
 };
 
+const zhStories = readJson('content/stories.json').stories;
 const ruStories = readJson('content/ru/stories.json').stories;
 const ruWords = readJson('content/ru/words.json');
+const zhChapters = zhStories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const zhSentences = zhStories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const zhTokens = zhStories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) =>
+        m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
 const chapters = ruStories.reduce((n, s) => n + (s.chapters || []).length, 0);
 const sentences = ruStories.reduce(
   (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
@@ -39,6 +55,15 @@ const countFiles = (dir) =>
   }, 0);
 const covers = countFiles(path.join(root, 'content/ru/seed/covers'));
 const seedFiles = countFiles(path.join(root, 'content/ru/seed'));
+const zhCovers = countFiles(path.join(root, 'content/seed/covers'));
+const zhSeedFiles = countFiles(path.join(root, 'content/seed'));
+
+assert(zhStories.length === 156, `Expected 156 ZH stories, got ${zhStories.length}`);
+assert(zhChapters === 310, `Expected 310 ZH chapters, got ${zhChapters}`);
+assert(zhSentences === 2400, `Expected 2400 ZH sentences, got ${zhSentences}`);
+assert(zhTokens === 21526, `Expected 21526 ZH tokens, got ${zhTokens}`);
+assert(zhCovers === 156, `Expected 156 ZH covers, got ${zhCovers}`);
+assert(zhSeedFiles === 16311, `Expected 16311 ZH seed files, got ${zhSeedFiles}`);
 
 assert(ruStories.length === 19, `Expected 19 RU stories, got ${ruStories.length}`);
 assert(chapters === 57, `Expected 57 RU chapters, got ${chapters}`);
@@ -53,6 +78,85 @@ assert(
   fs.existsSync(path.join(root, 'app/public/content/ru/ATTRIBUTION.md')),
   'Missing app/public/content/ru/ATTRIBUTION.md',
 );
+
+const zhCatalog = readJson('app/public/content/catalog.json');
+const zhDictionary = readJson('app/public/content/dictionary.json');
+const zhBuiltChapters = zhCatalog.stories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const zhBuiltSentences = zhCatalog.stories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const zhBuiltTokens = zhCatalog.stories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) =>
+        m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
+assert(zhCatalog.stories.length === 156, 'Built ZH catalog must contain 156 stories');
+assert(zhBuiltChapters === 310, `Expected 310 bundled ZH chapters, got ${zhBuiltChapters}`);
+assert(zhBuiltSentences === 2400, `Expected 2400 bundled ZH sentences, got ${zhBuiltSentences}`);
+assert(zhBuiltTokens === 21526, `Expected 21526 bundled ZH tokens, got ${zhBuiltTokens}`);
+assert(
+  zhCatalog.stories.every((story, index) => story.id === index + 1),
+  'Built ZH catalog story IDs must be sequential from 1',
+);
+assert(zhDictionary.entries.length === 11008, 'Built ZH dictionary must contain 11008 entries');
+assert(
+  zhDictionary.entries.every(
+    (entry) => typeof entry.audioKey === 'string' && entry.audioKey.startsWith('seed/audio/words/'),
+  ),
+  'ZH dictionary audio keys must use seed/audio/words/',
+);
+assert(
+  zhCatalog.stories.map((story) => story.slug).join(',') ===
+    zhStories.map((story) => story.slug).join(','),
+  'Built ZH catalog story order must match the source manifest',
+);
+for (const story of zhCatalog.stories) {
+  assert(
+    story.coverUrl && story.coverKey,
+    `ZH story ${story.slug}: every bundled story must have a cover`,
+  );
+  const builtCover = path.join(root, 'app/public', String(story.coverUrl).replace(/^\//, ''));
+  assert(fs.existsSync(builtCover), `ZH story ${story.slug}: missing built cover ${story.coverUrl}`);
+  const sourceCover = String(story.coverKey).replace(/^seed\//, '');
+  assert(
+    fs.existsSync(path.join(root, 'content/seed', sourceCover)),
+    `ZH story ${story.slug}: missing source cover ${story.coverKey}`,
+  );
+  const audioKeys = [];
+  for (const chapter of story.chapters || []) {
+    if (chapter.audioKey) audioKeys.push(chapter.audioKey);
+    for (const sentence of chapter.sentences || []) {
+      if (sentence.audioKey) audioKeys.push(sentence.audioKey);
+      if (sentence.englishAudioKey) audioKeys.push(sentence.englishAudioKey);
+    }
+  }
+  assert(audioKeys.length > 0, `ZH story ${story.slug}: every bundled story must have audio`);
+  for (const key of audioKeys) {
+    assert(key.startsWith('seed/'), `ZH story ${story.slug}: audio key must use seed/: ${key}`);
+    const rel = key.replace(/^seed\//, '');
+    assert(
+      fs.existsSync(path.join(root, 'content/seed', rel)),
+      `ZH story ${story.slug}: missing audio file ${key}`,
+    );
+  }
+}
+for (const entry of zhDictionary.entries) {
+  const rel = entry.audioKey.replace(/^seed\//, '');
+  assert(
+    fs.existsSync(path.join(root, 'content/seed', rel)),
+    `ZH dictionary entry ${entry.simplified}: missing audio file ${entry.audioKey}`,
+  );
+}
+const zhBuiltCovers = fs
+  .readdirSync(path.join(root, 'app/public/covers'), { withFileTypes: true })
+  .filter((entry) => entry.isFile()).length;
+assert(zhBuiltCovers === 156, `Expected 156 bundled ZH covers, got ${zhBuiltCovers}`);
 
 const catalog = readJson('app/public/content/ru/catalog.json');
 const dictionary = readJson('app/public/content/ru/dictionary.json');
@@ -152,8 +256,12 @@ console.log(
   JSON.stringify(
     {
       ok: true,
-      sourceStories: 19,
-      bundledStories: 9,
+      zhStories: zhStories.length,
+      zhChapters,
+      zhSentences,
+      zhTokens,
+      sourceStories: ruStories.length,
+      bundledStories: catalog.stories.length,
       bundledChapters: builtChapters,
       bundledSentences: builtSentences,
       bundledTokens: builtTokens,

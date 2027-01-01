@@ -27,7 +27,7 @@ app/                      Capacitor + React 19 + Vite + TypeScript app (the mobi
                           BornFluentAudio plugin + AudioPlaybackService (Java, MediaPlayer + foreground service
                           + MediaSession)
 api-mock/                 local reference implementation of the mobile API (docs/MOBILE_API_PLAN.md)
-content/                  seed content copied from the reference app (stories.json, hsk_words.json, seed media 225 MB)
+content/                  seed content copied from the reference app (stories.json, hsk_words.json, seed media ~326 MB total)
 docs/
   MOBILE_API_PLAN.md      contract + implementation plan for the Phoenix backend agent
   PORTING_GUIDE.md        conventions used to port LiveView screens to React
@@ -70,21 +70,24 @@ scripts/
     uses Cache Storage (IndexedDB blob fallback).
 - **Server-dependent features** (accounts, community, custom-story generation, listening grading,
   speaking assessment, optional sync) call the `/api/v1` contract in `docs/MOBILE_API_PLAN.md`. The
-  real Phoenix implementation is left for the backend agent; `api-mock/` is a complete local reference
-  server (seeded accounts, media with Range, community, custom requests, grading, sync).
+  Phoenix backend tracks that contract (see its `docs/MOBILE_API.md`); `api-mock/` remains a complete
+  local reference server (seeded accounts, media with Range, community, custom requests, grading, sync).
 - **Seeded demo accounts** (in `api-mock`): `demo` / `password1234` (default dark settings + seeded
   vocab/story progress) and `learner_active` / `password1234` (matches the reference `mix dev.seed`
   non-default settings), plus `learner`.
 
 ## Screens
 
-All reference routes are implemented: Library `/`, Reader `/stories/:id`, Vocab `/vocab`, Flashcards
-`/vocab/review`, Tone guess `/vocab/tone-guess`, Listening game `/vocab/listen`, Number listening
-`/vocab/listen/numbers`, Spot Your Number `/vocab/listen/numbers/spot`, Speaking practice `/practice`
-+ `/practice/setup`, Car mode `/car-mode`, Community `/community`, Custom story wizard `/custom`,
-`/custom/new/:kind`, `/custom/stories`, Settings `/settings`, Account `/account`, Login/Register
-`/users/log-in`, `/users/register`, legal `/privacy`, `/terms`, `/support`, `/data-deletion`. Future feature ideas beyond parity are
-tracked in [`docs/MISSING_FEATURES.md`](docs/MISSING_FEATURES.md).
+All reference routes are implemented (plus `/zh` and `/ru` language prefixes): Library `/`, Reader
+`/stories/:id`, Vocab `/vocab`, Tags `/vocab/tags`, Flashcards `/vocab/review`, Tone guess
+`/vocab/tone-guess`, Listening game `/vocab/listen`, Number listening `/vocab/listen/numbers`, Spot
+Your Number `/vocab/listen/numbers/spot`, Cloze `/vocab/cloze`, Daily `/vocab/daily`, Speaking practice
+`/practice` + `/practice/setup`, Car mode `/car-mode` (stories) and Vocab car mode `/car-mode/vocab`
+(+ `/vocab/car-mode`), Community `/community`, Custom story wizard `/custom`, `/custom/new/:kind`,
+`/custom/stories`, Settings `/settings`, Account `/account`, Progress `/progress`, Feedback `/feedback`,
+Rules `/rules`, More `/more`, Login/Register `/users/log-in`, `/users/register`, legal `/privacy`,
+`/terms`, `/support`, `/data-deletion`, `/attribution`, `/license`. Future feature ideas beyond parity
+are tracked in [`docs/MISSING_FEATURES.md`](docs/MISSING_FEATURES.md).
 
 ## Getting started
 
@@ -104,7 +107,7 @@ cd app && npm run build && npx vite preview --port 4173
 ```
 
 API base URL: on web it is same-origin (`/api/...` proxied to `:8787` in dev/preview), and on
-native iOS/Android it defaults to the deployed API (`https://bornfluent.fly.dev`). Override with
+native iOS/Android it defaults to the deployed API (`https://bornfluent.app`). Override with
 `VITE_API_BASE_URL` at build time (e.g. `http://localhost:8787` for the iOS simulator or
 `http://10.0.2.2:8787` for the Android emulator against the local mock).
 
@@ -133,7 +136,7 @@ cd ../ios/App && xcodebuild -workspace App.xcworkspace -scheme App -configuratio
 
 Notes:
 - `server.androidScheme` is `https` (app origin `https://localhost`). Native builds default to
-  the deployed HTTPS API (`https://bornfluent.fly.dev`) without needing `VITE_API_BASE_URL`
+  the deployed HTTPS API (`https://bornfluent.app`) without needing `VITE_API_BASE_URL`
   (a plain `npm run build && npm run sync:native` is production-ready; APK in
   `builds/bornfluent-fly.apk`).
 - To test a native build against the local mock, set `VITE_API_BASE_URL` at build time, e.g.
@@ -161,12 +164,12 @@ Custom scheme `bornfluent://`:
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit/component (Vitest + RTL + jsdom) | `cd app && npx vitest run` | **243 passed** (24 files; 11 contract tests skipped unless enabled) |
+| Unit/component (Vitest + RTL + jsdom) | `cd app && npx vitest run` | **625 passed** (76 files passed, 1 skipped; 14 contract tests skipped unless enabled) |
 | Pure SRS/settings/reader helpers/tone guess/listening/flashcards logic | included above (`app/src/lib/*.test.ts`) | 116+ assertions |
 | Offline media cache (download, resume, abort, failures, clear) | `npx vitest run src/lib/offline.test.ts` | 7 passed |
 | E2E web mobile (Playwright, 393×852@3x) | `cd app && npx playwright test` | **14 passed** |
-| API contract (against mock or real Phoenix API) | `cd app && npm run test:contract` (`API_BASE_URL=…`) | 11 passed against mock |
-| Mock API server | `cd api-mock && npm test` | 13 passed |
+| API contract (against mock or real Phoenix API) | `cd app && npm run test:contract` (`API_BASE_URL=…`) | 15 passed against mock |
+| Mock API server | `cd api-mock && npm test` | 27 passed |
 | Android native unit tests (`AudioQueueState`) | `cd app/android && ./gradlew testDebugUnitTest` | 7 passed |
 | iOS native planner tests | `cd app/native/ios/BornFluentAudio && xcrun swiftc Sources/AudioQueuePlanner.swift Tests/main.swift -o /tmp/bf-audio-tests && /tmp/bf-audio-tests` | 71 checks passed |
 | iOS + Android builds | see native builds above | both BUILD SUCCESSFUL |

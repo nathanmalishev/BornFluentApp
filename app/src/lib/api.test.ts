@@ -36,20 +36,20 @@ describe('api base URL defaults', () => {
       native: true,
       platform: 'ios',
     });
-    expect(PRODUCTION_API_BASE_URL).toBe('https://bornfluent.fly.dev');
-    expect(getApiBaseUrl()).toBe('https://bornfluent.fly.dev');
+    expect(PRODUCTION_API_BASE_URL).toBe('https://bornfluent.app');
+    expect(getApiBaseUrl()).toBe('https://bornfluent.app');
     expect(getApiBaseUrl()).not.toContain('localhost');
     expect(apiUrl('/api/v1/community/stories')).toBe(
-      'https://bornfluent.fly.dev/api/v1/community/stories',
+      'https://bornfluent.app/api/v1/community/stories',
     );
   });
 
   it('defaults Android to the deployed HTTPS API, not the emulator mock', async () => {
     const { getApiBaseUrl, apiUrl } = await loadApi({ native: true, platform: 'android' });
-    expect(getApiBaseUrl()).toBe('https://bornfluent.fly.dev');
+    expect(getApiBaseUrl()).toBe('https://bornfluent.app');
     expect(getApiBaseUrl()).not.toContain('10.0.2.2');
     expect(apiUrl('/api/v1/community/stories')).toBe(
-      'https://bornfluent.fly.dev/api/v1/community/stories',
+      'https://bornfluent.app/api/v1/community/stories',
     );
   });
 

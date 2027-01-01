@@ -24,7 +24,7 @@ export class ApiError extends Error {
   }
 }
 
-export const PRODUCTION_API_BASE_URL = 'https://bornfluent.fly.dev';
+export const PRODUCTION_API_BASE_URL = 'https://bornfluent.app';
 
 export function resolveApiBaseUrl(input: {
   envBaseUrl?: string | null;

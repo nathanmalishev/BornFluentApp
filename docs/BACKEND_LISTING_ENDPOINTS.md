@@ -1,7 +1,7 @@
 # Backend work required for store listing approval
 
 The mobile app now calls these endpoints/links. They are implemented in `api-mock/` and covered by
-tests, but the production Phoenix API (`https://bornfluent.fly.dev`, separate repo) must implement
+tests, but the production Phoenix API (`https://bornfluent.app`, separate repo) must implement
 them before store submission.
 
 ## 1. Account deletion
@@ -48,6 +48,13 @@ Body:
   `author_username` is blocked by the authenticated viewer; anonymous requests are unaffected.
 - Validate username (non-empty <=30 chars).
 
+### Delete own community story
+`DELETE /api/v1/community/stories/:id` (Bearer auth required)
+
+- Owner-only (`403 forbidden` for another user's story); unknown/non-community story → `404 story_not_found`.
+- Return `200 { "deleted": true, "story_id": <mobile story id> }`; deleted stories disappear from
+  community/liked lists, level counts, upvotes, and report lookups.
+
 ## 3. Public web pages for store listing
 
 These public URLs are referenced by the app and store listings (no login required), matching the
@@ -64,5 +71,5 @@ mobile app routes `/support` and `/data-deletion`:
 ## 4. Support mailbox
 
 The app and listings use `support@bornfluent.app` as the support contact everywhere (and
-`https://bornfluent.fly.dev/support` / `https://bornfluent.fly.dev/data-deletion` as the public
+`https://bornfluent.app/support` / `https://bornfluent.app/data-deletion` as the public
 URLs). Monitor the `support@bornfluent.app` mailbox before submission.

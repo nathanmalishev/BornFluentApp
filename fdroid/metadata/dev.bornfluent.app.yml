@@ -5,7 +5,7 @@ AntiFeatures:
     en-US: >-
       Optional accounts, progress sync, community stories, custom AI story
       generation, and pronunciation assessment use the operator-hosted HTTPS
-      backend at https://bornfluent.fly.dev. Core reading, bundled dictionary,
+      backend at https://bornfluent.app. Core reading, bundled dictionary,
       flashcards, offline packs, background audio, and Car Mode work without
       network access.
 
@@ -18,7 +18,7 @@ License: LicenseRef-BornFluent
 
 AuthorName: BornFluent contributors
 AuthorEmail: support@bornfluent.app
-WebSite: https://bornfluent.fly.dev/support
+WebSite: https://bornfluent.app/support
 SourceCode: https://github.com/nathanmalishev/BornFluentApp
 IssueTracker: https://github.com/nathanmalishev/BornFluentApp/issues
 

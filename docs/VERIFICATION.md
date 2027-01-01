@@ -3,7 +3,7 @@
 This file records the concrete checks run while building the mobile app, including the native
 offline/background-audio verification on the Android emulator.
 
-## Test matrix (final run)
+## Test matrix (initial parity run — historical)
 
 | Suite | Command | Result |
 |---|---|---|
@@ -130,3 +130,23 @@ Review-fix coverage: canonical tag id adoption + legacy collision relocation + o
 | E2E targeted (tags/sync) | `cd app && npx playwright test e2e/tags.spec.ts e2e/sync.spec.ts` | 3 passed (run against a fresh mock on :8791; :8787 was occupied by a pre-existing mock) |
 
 Rename-suppression coverage: tombstone-only `suppressTag` preserves pending local tag upserts and is not counted as server work (`syncQueue.test.ts`), `enqueueDeletedTag` still removes pending upserts for real deletes, `remapOutboxTagIds` leaves suppressed tombstones keyed by their old server id, and tags tests cover hydrate-before-flush local rename retention plus canonical-id adoption with tombstone isolation across subsequent syncs.
+
+## Drift remediation verification (device master ↔ backend main)
+
+Scope: device-side drift cleanup from `docs/DRIFT_PLAN.md` (content-alignment baseline, repo hygiene, legal/license sync, canonical domain, content validation, API contract coverage, and docs updates). Backend account-deletion/UGC/public-page work is tracked in the backend repo's `docs/STORE_PUBLISH_BACKEND.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Content validation (zh + ru) | `node scripts/validate-content.mjs` | PASS (156 zh stories / 310 chapters / 2,400 sentences / 21,526 tokens; ru 19 source / 9 bundled) |
+| Mock API | `cd api-mock && npm test` | 27 passed |
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 76 files passed, 1 skipped; 625 passed, 14 skipped |
+| API contract vs mock | `PERSIST=0 PORT=8795 node api-mock/src/server.mjs` + `RUN_API_CONTRACT=1 API_BASE_URL=http://127.0.0.1:8795 npx vitest run src/lib/api.contract.test.ts` | 14 passed |
+
+Coverage added/updated:
+
+- `scripts/validate-content.mjs` now validates Chinese source and built catalog counts, sequential story IDs, dictionary size/audio-key prefix, covers, and seed files alongside Russian checks.
+- `app/src/lib/api.contract.test.ts` now covers UGC report validation, block/unblock feed filtering (including `/community/liked` and anonymous-unaffected checks), delete-own-community-story guards (403/404; positive owner delete is covered by api-mock/backend tests), and account-deletion missing/wrong confirm validation, unauth guards, deletion, and token invalidation; new `contract` CI job runs the mock-backed contract suite.
+- `README.md` test/screens lists updated; historical parity matrix in this file labelled historical.
+- `docs/MOBILE_API_PLAN.md` status and endpoint tables updated (DELETE /me, report, block/unblock, delete community story); `docs/BACKEND_LISTING_ENDPOINTS.md` documents the owner-delete endpoint requirement.
+- Canonical public/API URLs aligned to `https://bornfluent.app`; tracked `app/node_modules` symlink removed and ignored; `LICENSE`/`TRADEMARK.md` synced with backend `main`.
