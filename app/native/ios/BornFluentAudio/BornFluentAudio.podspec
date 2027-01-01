@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version = '0.1.0'
   s.summary = 'Native background audio queue plugin for BornFluent'
   s.license = { :type => 'MIT' }
-  s.homepage = 'https://bornfluent.fly.dev/support'
+  s.homepage = 'https://bornfluent.app/support'
   s.author = { 'BornFluent' => 'support@bornfluent.app' }
   s.source = { :path => '.' }
   s.source_files = 'Sources/**/*.swift'

@@ -1,6 +1,6 @@
 # Car Mode parity review
 
-Reference: `~/Coding/language_app/language_app/lib/language_app_web/live/car_mode_live.ex` (live at https://bornfluent.fly.dev/car-mode)
+Reference: `~/Coding/language_app/language_app/lib/language_app_web/live/car_mode_live.ex` (live at https://bornfluent.app/car-mode)
 Target: React/Capacitor app (`app/src/pages/CarModePage.tsx`, `app/src/components/car/*`)
 
 ## What was compared
@@ -76,14 +76,14 @@ The initial port had the play screen chrome but two behavioural differences from
 - `npx vitest run` — 25 files / 249 passed (11 contract tests skipped by design)
 - Android `./gradlew testDebugUnitTest` — success; debug APK rebuilt at
   `builds/bornfluent-fly.apk` (SHA-256 `5645860b4dd91cbae70f410559dfd9e1454a8d9d9f5c747d6f26d148a918343c`,
-  pointed at `https://bornfluent.fly.dev`, `androidScheme: https`).
+  pointed at `https://bornfluent.app`, `androidScheme: https`).
 - iOS `xcodebuild` — success; Swift planner checks — 72 passed.
 - Native playback verified on `emulator-5554` and iPhone 15 Pro simulator (audio session
   playing, progress/statuses/counters advancing).
 
 ## Separate backend observation
 
-While comparing, `https://bornfluent.fly.dev/car-mode` (LiveView) worked and playback streamed,
+While comparing, `https://bornfluent.app/car-mode` (LiveView) worked and playback streamed,
 but the mobile API endpoints `GET /api/v1/catalog` and `GET /api/v1/community/stories` started
 timing out with no response after a Fly machine cold start (around 03:54 UTC); `/health` and
 `/car-mode` still returned 200 and media redirects worked. This is unrelated to car-mode UI

@@ -14,7 +14,7 @@ release commits/tags, and opening the `fdroiddata` MR).
 | Version | `versionName "1.0"`, `versionCode 1` (in `app/android/app/build.gradle`) |
 | Source code | `https://github.com/nathanmalishev/BornFluentApp` (publication by owner) |
 | Issue tracker | `https://github.com/nathanmalishev/BornFluentApp/issues` |
-| Website / support | `https://bornfluent.fly.dev/support` (`support@bornfluent.app`) |
+| Website / support | `https://bornfluent.app/support` (`support@bornfluent.app`) |
 | License | BornFluent Source-Available License 1.1 (`LICENSE`; personal non-commercial use only; not F-Droid-eligible) |
 | Categories | Science & Education (current fdroiddata taxonomy; the older `Education` key is invalid) |
 | Anti-feature | `NonFreeNet` (optional online backend; core app is offline-first) |
@@ -166,7 +166,7 @@ must point to JDK 21 and the Android SDK.
 
 - **`NonFreeNet`**: optional accounts/sync, community stories, custom AI story
   generation, pronunciation assessment, and remote media streaming use the
-  operator-hosted backend at `https://bornfluent.fly.dev` (proprietary service).
+  operator-hosted backend at `https://bornfluent.app` (proprietary service).
   The app is offline-first: bundled Chinese/Russian catalogs, dictionaries,
   covers, reading, SRS flashcards, offline audio packs, background playback, and
   Car Mode work without the backend. `TetheredNet` is not applicable.

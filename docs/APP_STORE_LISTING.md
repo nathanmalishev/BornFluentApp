@@ -7,7 +7,7 @@ product/privacy/account pieces that store review will block on.
 Current app facts assumed by this document:
 
 - Capacitor 7 React app targeting iOS 15+ and Android 24–36; API is
-  `https://bornfluent.fly.dev` by default.
+  `https://bornfluent.app` by default.
 - Features: graded Mandarin library/reader, offline mode/downloads, background audio, car
   mode, vocabulary SRS/flashcards, tone guesser, sentence & number listening games, speaking
   practice (microphone), community/custom AI stories with upvotes, username/password accounts,
@@ -69,9 +69,9 @@ Current app facts assumed by this document:
 | Promotional text | Up to 170 characters (editable without review). |
 | Description | Up to 4,000 characters. |
 | Keywords | Up to 100 characters, comma-separated (avoid duplicates of app name/category; e.g. `mandarin,chinese,learn chinese,HSK,graded reader,flashcards,pinyin`). |
-| Support URL | **Required** — `https://bornfluent.fly.dev/support` (email `support@bornfluent.app`). |
+| Support URL | **Required** — `https://bornfluent.app/support` (email `support@bornfluent.app`). |
 | Marketing URL | Optional landing page. |
-| Privacy Policy URL | **Required** — public URL; app routes exist at `/privacy` and `/terms`; confirm they are reachable publicly at `https://bornfluent.fly.dev/privacy` (or host dedicated policy). |
+| Privacy Policy URL | **Required** — public URL; app routes exist at `/privacy` and `/terms`; confirm they are reachable publicly at `https://bornfluent.app/privacy` (or host dedicated policy). |
 | Copyright | Owner/company name. |
 
 Recommended screenshot set (actual app screens, localized if desired):
@@ -227,13 +227,13 @@ to 17+.
 ### F. Technical crash/quality gates
 - [ ] TestFlight/Google internal testing build on physical iPhone + Android device
   (iPhone 6.9" and standard Android phone/tablet).
-- [ ] Verify production API (`https://bornfluent.fly.dev`) login/register, sync, custom
+- [ ] Verify production API (`https://bornfluent.app`) login/register, sync, custom
   story creation/polling, community, practice config/assessment disabled state, and number
   audio URLs from a clean install.
 - [ ] Verify app icon has no alpha for App Store; verify Android 512 icon + 1024×500 feature
   graphic.
 - [ ] Verify release build does **not** point at local mock (`10.0.2.2:8787` /
-  `localhost:8787`); production build must contain `https://bornfluent.fly.dev` only.
+  `localhost:8787`); production build must contain `https://bornfluent.app` only.
 - [ ] Privacy Policy & Terms URLs load publicly without login; support email monitored.
 
 ---
@@ -267,11 +267,11 @@ to 17+.
 
 | Item | Status in repo today |
 |---|---|
-| Production HTTPS API in app | Yes (`https://bornfluent.fly.dev`) |
+| Production HTTPS API in app | Yes (`https://bornfluent.app`) |
 | Privacy policy / terms pages | Yes in-app; confirm public URLs + add contact email |
 | In-app account deletion | Implemented in app (`Account → Delete account`) + api-mock; production backend `DELETE /api/v1/me` still required — see `docs/BACKEND_LISTING_ENDPOINTS.md` |
-| Data deletion request URL | Mobile app route `/data-deletion` + email flow implemented; host public page at `https://bornfluent.fly.dev/data-deletion` |
-| Support email / support URL | App route `/support` + `support@bornfluent.app` implemented; mailbox in use; host public `/support` at `https://bornfluent.fly.dev/support` |
+| Data deletion request URL | Mobile app route `/data-deletion` + email flow implemented; host public page at `https://bornfluent.app/data-deletion` |
+| Support email / support URL | App route `/support` + `support@bornfluent.app` implemented; mailbox in use; host public `/support` at `https://bornfluent.app/support` |
 | UGC reporting/blocking/moderation | Implemented in community gallery + reader (`Report`, block author) + api-mock; production backend report/block endpoints still required |
 | AI-generated content disclosures | Terms/privacy updated + moderation/reporting; add review notes |
 | Microphone permission strings | iOS key present; Android manifest present; add prominent disclosure |
@@ -309,8 +309,8 @@ Generated store assets are under `store-assets/` and can be regenerated with
 
 App support/legal routes and links:
 
-- `/support` — public support page at `https://bornfluent.fly.dev/support` (email `support@bornfluent.app`)
-- `/data-deletion` — public account/data deletion instructions at `https://bornfluent.fly.dev/data-deletion`
+- `/support` — public support page at `https://bornfluent.app/support` (email `support@bornfluent.app`)
+- `/data-deletion` — public account/data deletion instructions at `https://bornfluent.app/data-deletion`
 - `app/src/lib/support.ts` — single source for support email and public URLs
 - Production backend must host the matching public `/support` and `/data-deletion` pages and
   implement `DELETE /api/v1/me`, story reporting, and author blocking — see

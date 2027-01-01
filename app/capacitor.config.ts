@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   backgroundColor: '#fff8fb',
   loggingBehavior: 'debug',
   server: {
-    // Production API is HTTPS (https://bornfluent.fly.dev). Keep the app origin on
+    // Production API is HTTPS (https://bornfluent.app). Keep the app origin on
     // https://localhost like iOS; debug cleartext config still permits local mock
     // testing over HTTP if needed.
     androidScheme: 'https',

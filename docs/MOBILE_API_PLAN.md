@@ -1,9 +1,9 @@
 # Mobile API — Contract & Implementation Plan (for the Phoenix backend agent)
 
-Status: **planned, not implemented in the Phoenix app**. This document is the contract the
-BornFluent mobile app (`app/`) is written against. A local reference implementation lives in
-`api-mock/` in this repo for development, tests, and screenshots; it must be treated as the
-executable specification until the Phoenix endpoints below exist.
+Status: **implemented in the mobile app and `api-mock/`; Phoenix backend tracks this contract**
+(see the backend `docs/MOBILE_API.md` and `docs/STORE_PUBLISH_BACKEND.md`). This document is the
+contract the BornFluent mobile app (`app/`) is written against. The local reference implementation
+in `api-mock/` remains the executable specification used for development and tests.
 
 The mobile app is **local-first**: reading content, the HSK dictionary, vocabulary state,
 SRS scheduling, story progress, settings and offline downloads work with no network. The
@@ -81,8 +81,9 @@ All `/api/v1` endpoints accept an optional `language` query parameter. Missing o
 | POST | `/api/v1/auth/login` | — | `{username, password}` | `200 {token, user}` |
 | DELETE | `/api/v1/auth/session` | Bearer | — | `204` |
 | GET | `/api/v1/me` | Bearer | — | `200 {user, settings}` |
+| DELETE | `/api/v1/me` | Bearer | `{confirm: "DELETE"}` | `204`; `422 validation_error` with `fields.confirm` on missing/wrong confirm; deletes account/data and invalidates all tokens |
 
-Implementation notes:
+Implementation notes (historical backend guidance; see backend docs for current implementation):
 - `Accounts.register_user/1` + `Accounts.authenticate_user/2` already exist. New migration:
   reuse `users_tokens` with `context: "mobile_api"` (it already supports arbitrary context and
   14-day validity — either bump to 30 days for this context or accept 14 days; token lookup via
@@ -96,6 +97,8 @@ Implementation notes:
 - Password rules: same changeset (min 8 chars for password when provided; username 3–30
   lowercase alnum + underscore). New signup credits: 150.
 - `GET /me` must return the user's settings (create defaults if no row, without writing).
+- `DELETE /me` deletes the account transactionally: authored stories, user-owned rows, and the
+  user record, invalidating all mobile/web tokens; see `docs/BACKEND_LISTING_ENDPOINTS.md`.
 
 ---
 
@@ -175,14 +178,19 @@ a snapshot. Conflict rule: last-write-wins per record using client `updatedAt` (
 | GET | `/api/v1/community/stories?level=` | optional Bearer | — | `{stories: [CommunityStory], liked: [CommunityStory] or []}` |
 | GET | `/api/v1/community/liked?level=` | Bearer | — | `{stories: [CommunityStory]}` |
 | POST | `/api/v1/community/stories/:id/upvote` | Bearer | — | `{upvoted, upvotes_count}` |
-| DELETE | `/api/v1/community/stories/:id` | Bearer (owner only) | — | `{deleted, story_id}`; `403 forbidden` for another user's story |
+| POST | `/api/v1/community/stories/:id/report` | Bearer | `{reason: "spam" \| "offensive" \| "inaccurate" \| "harmful" \| "other", details?: string <= 1000}` | `201 {reported: true}`; `404 story_not_found`; `422` field errors |
+| DELETE | `/api/v1/community/stories/:id` | Bearer (owner only) | — | `{deleted, story_id}`; `403 forbidden` for another user's story; `404 story_not_found` for unknown/non-community story |
+| POST | `/api/v1/community/users/:username/block` | Bearer | — | `200 {blocked: true, username}` |
+| DELETE | `/api/v1/community/users/:username/block` | Bearer | — | `200 {blocked: false, username}` |
 | GET | `/api/v1/community/levels` | — | — | `{levels: [1..9 with counts]}` |
 
 `CommunityStory` = `{story: Story, author_username, word_list: [word], upvotes_count,
 upvoted: boolean, created_at}`. Backed by `CustomStories.list_community_stories/2`,
 `list_liked_community_stories/2`, `toggle_upvote/2`. Only the author (`author_username`
 matching the signed-in user) may delete a community story; deleted stories disappear from
-community lists, liked lists, levels counts and upvote/report lookups.
+community lists, liked lists, levels counts and upvote/report lookups. Report and block routes
+require Bearer auth; blocked authors are hidden from the viewer's community and liked feeds
+(anonymous requests are unaffected), and block/unblock are idempotent.
 Custom story payloads must include `accept_terms` gating behavior identical to the web
 (reading requires accepted terms; API returns the story regardless and the client gates on
 `user.termsAcceptedAt`).

@@ -60,6 +60,40 @@ jobs:
       - name: Node test suite
         run: npm test
 
+  contract:
+    name: API contract (mock)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+
+      - name: Start API mock
+        working-directory: api-mock
+        run: |
+          PERSIST=0 PORT=8795 node src/server.mjs > /tmp/api-mock.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8795/health >/dev/null; then exit 0; fi
+            sleep 0.25
+          done
+          cat /tmp/api-mock.log
+          exit 1
+
+      - name: Run API contract suite
+        working-directory: app
+        env:
+          RUN_API_CONTRACT: '1'
+          API_BASE_URL: http://127.0.0.1:8795
+        run: npx vitest run src/lib/api.contract.test.ts
+
   content:
     name: Content validation
     runs-on: ubuntu-latest

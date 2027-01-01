@@ -1,7 +1,7 @@
 // Capture reference Russian/Chinese web UI screenshots from the local server.
 // Usage: node capture-ref-ru.mjs [baseUrl]
 // Requires the reference server at baseUrl (default http://127.0.0.1:4011)
-// and Playwright from /Users/nathan/coding/language_device/app/node_modules.
+// and the app's local Playwright dependency.
 //
 // Test user created for these captures:
 //   username: t2_reviewer / password: password1234
@@ -10,12 +10,17 @@
 //
 // Viewport: 390x844 (mobile, 1x DPR), matching the mobile-first app shell.
 
-import { chromium } from "/Users/nathan/coding/language_device/app/node_modules/playwright/index.mjs";
+import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const base = process.argv[2] || "http://127.0.0.1:4011";
-const outDir = "/Users/nathan/coding/language_device/.claude/plans/russian-language-support/research/ref-ru-screens";
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const outDir = path.resolve(
+  scriptDir,
+  "../../../.claude/plans/russian-language-support/research/ref-ru-screens"
+);
 fs.mkdirSync(outDir, { recursive: true });
 
 const browser = await chromium.launch();

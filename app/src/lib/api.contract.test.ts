@@ -339,11 +339,142 @@ describe.runIf(run)('mobile API contract', () => {
     }
   });
 
+  it('moderation + account deletion: report, block filtering, delete guards, confirm/token invalidation', async () => {
+    const username = `contract_${Date.now().toString(36)}_${Math.floor(Math.random() * 10_000)}`;
+    const reg = await api.register({
+      username,
+      password: 'password1234',
+      password_confirmation: 'password1234',
+    });
+    let deleted = false;
+    setAuthToken(reg.token);
+    try {
+      const list = await api.communityStories();
+      expect(list.stories.length).toBeGreaterThan(0);
+      const target = list.stories[0];
+      const expectedRemainingIds = list.stories
+        .filter((entry: any) => entry.author_username !== target.author_username)
+        .map((entry: any) => entry.story.id);
+
+      const reported = await api.reportStory(target.story.id, 'spam', 'contract test');
+      expect(reported.reported).toBe(true);
+      await expect(api.reportStory(999_999_999, 'spam')).rejects.toMatchObject({ status: 404 });
+      const badReason = await fetch(apiUrl(`/api/v1/community/stories/${target.story.id}/report`), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${reg.token}`,
+        },
+        body: JSON.stringify({ reason: 'bogus' }),
+      });
+      expect(badReason.status).toBe(422);
+
+      // Upvote so liked-feed filtering is non-vacuous for this viewer.
+      const up = await api.toggleUpvote(target.story.id);
+      expect(up.upvoted).toBe(true);
+      const likedBefore = await api.communityLiked();
+      expect(likedBefore.stories.some((entry: any) => entry.story.id === target.story.id)).toBe(true);
+
+      const blocked = await api.blockAuthor(target.author_username);
+      expect(blocked).toEqual({ blocked: true, username: target.author_username });
+      expect(await api.blockAuthor(target.author_username)).toEqual({
+        blocked: true,
+        username: target.author_username,
+      });
+
+      const filtered = await api.communityStories();
+      expect(filtered.stories.map((entry: any) => entry.story.id)).toEqual(expectedRemainingIds);
+      expect(filtered.liked.some((entry: any) => entry.story.id === target.story.id)).toBe(false);
+      const likedFiltered = await api.communityLiked();
+      expect(
+        likedFiltered.stories.some((entry: any) => entry.author_username === target.author_username),
+      ).toBe(false);
+
+      // Blocking is viewer-scoped: anonymous requests still see the story.
+      const anonRes = await fetch(apiUrl('/api/v1/community/stories'));
+      expect(anonRes.ok).toBe(true);
+      const anonBody = await anonRes.json();
+      expect(anonBody.stories.some((entry: any) => entry.story.id === target.story.id)).toBe(true);
+
+      const unblocked = await api.unblockAuthor(target.author_username);
+      expect(unblocked).toEqual({ blocked: false, username: target.author_username });
+      expect(await api.unblockAuthor(target.author_username)).toEqual({
+        blocked: false,
+        username: target.author_username,
+      });
+      const restored = await api.communityStories();
+      expect(restored.stories.some((entry: any) => entry.story.id === target.story.id)).toBe(true);
+      expect(restored.liked.some((entry: any) => entry.story.id === target.story.id)).toBe(true);
+      const likedRestored = await api.communityLiked();
+      expect(likedRestored.stories.some((entry: any) => entry.story.id === target.story.id)).toBe(
+        true,
+      );
+
+      // Delete-own-story guards (positive owner delete path is covered by api-mock/backend tests).
+      await expect(api.deleteCommunityStory(target.story.id)).rejects.toMatchObject({ status: 403 });
+      await expect(api.deleteCommunityStory(999_999_999)).rejects.toMatchObject({ status: 404 });
+
+      const missingConfirm = await fetch(apiUrl('/api/v1/me'), {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${reg.token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(missingConfirm.status).toBe(422);
+      const missingBody = await missingConfirm.json();
+      expect(missingBody.error.code).toBe('validation_error');
+      expect(missingBody.error.fields.confirm).toBeTruthy();
+      const wrongConfirm = await fetch(apiUrl('/api/v1/me'), {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${reg.token}`,
+        },
+        body: JSON.stringify({ confirm: 'nope' }),
+      });
+      expect(wrongConfirm.status).toBe(422);
+      const wrongBody = await wrongConfirm.json();
+      expect(wrongBody.error.code).toBe('validation_error');
+      expect(wrongBody.error.fields.confirm).toBeTruthy();
+      expect((await api.me()).user.username).toBe(username);
+
+      const unauthDelete = await fetch(apiUrl('/api/v1/me'), {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE' }),
+      });
+      expect(unauthDelete.status).toBe(401);
+
+      await api.deleteAccount();
+      deleted = true;
+      await expect(api.me()).rejects.toMatchObject({ status: 401 });
+      await expect(api.login({ username, password: 'password1234' })).rejects.toMatchObject({
+        status: 401,
+      });
+    } finally {
+      if (!deleted) {
+        try {
+          setAuthToken(reg.token);
+          await api.deleteAccount();
+        } catch {
+          /* best-effort cleanup */
+        }
+      }
+      setAuthToken(token);
+    }
+  });
+
   it('unauthenticated requests get 401', async () => {
     setAuthToken(null);
     try {
       await expect(api.getSync()).rejects.toMatchObject({ status: 401 });
       await expect(api.me()).rejects.toMatchObject({ status: 401 });
+      await expect(api.deleteAccount()).rejects.toMatchObject({ status: 401 });
+      await expect(api.reportStory(1, 'spam')).rejects.toMatchObject({ status: 401 });
+      await expect(api.blockAuthor('demo_writer')).rejects.toMatchObject({ status: 401 });
+      await expect(api.deleteCommunityStory(1)).rejects.toMatchObject({ status: 401 });
       const err = await api.communityLiked().catch((e) => e);
       expect(err).toBeInstanceOf(ApiError);
       expect(err.status).toBe(401);
