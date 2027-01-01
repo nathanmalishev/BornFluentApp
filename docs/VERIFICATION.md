@@ -85,3 +85,48 @@ The same React bundle and CSS render on all platforms. Remaining pixel differenc
 ## Russian verification
 
 Russian tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.test.tsx`, `app/src/lib/russianDomain.test.ts`, `app/src/pages/russianUi.test.tsx`, `api-mock/test/russian.test.mjs`, `app/e2e/russian.spec.ts`. Content validation: `node scripts/validate-content.mjs`. Screenshot/reference comparison: `app/scripts/screenshots/compare-reference.mjs` + `screenshots/ru-intentional-deviations.json`.
+
+
+## Vocabulary tags migration verification (categories → tags)
+
+Backend reference: `language_app` branch `categories` @ `8418da99` (tags schemas, multi-tag filters, sync legacy aliases, `/vocab/tags`). Device changes mirror that contract with dual read/write compatibility.
+
+| Suite | Command | Result |
+|---|---|---|
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 75 files passed, 1 skipped; 602 passed, 13 skipped |
+| Build | `cd app && npm run build` | PASS |
+| E2E (web mobile) | `cd app && npx playwright test` | 29 passed (incl. new `e2e/tags.spec.ts`) |
+| Mock API | `cd api-mock && npm test` | 27 passed |
+| API contract vs fresh mock | `API_BASE_URL=http://127.0.0.1:8789 RUN_API_CONTRACT=1 npm run test:contract` | 13 passed |
+| Bottom-nav perf | `cd app && npm run perf:nav` | PASS (all budgets met) |
+
+Tag coverage added: persisted state/outbox/backup legacy migration (`src/lib/tags.test.ts`, `syncQueue.test.ts`, `backup.test.ts`), tag CRUD + URL edit (`TagsPage.test.tsx`), multi-tag Vocab filters/editor/import (`VocabPage.test.tsx`), flashcards ANY/ALL/untagged + legacy category params (`flashcards.test.ts`, `FlashcardsPage.test.tsx`), car queue + custom story tag picking, mock sync tag/legacy semantics, contract round-trips, and end-to-end tags flow (create/rename, multi-tag import, filters, scoped review, legacy redirect, delete keeping other tags).
+
+Not run here: native builds/screenshot parity recapture (`screens:web`/`screens:ios`/`screens:android`/`screens:compare`) — screenshot scripts/routes were updated to `/vocab/tags`; recapturing device replays requires the native toolchains/reference backend.
+
+## Vocab-tags review fixes verification (sync identity, outbox migration, tombstones)
+
+| Suite | Command | Result |
+|---|---|---|
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 76 files passed, 1 skipped; 612 passed, 13 skipped |
+| Mock API | `cd api-mock && npm test` | 27 passed |
+| API contract vs fresh mock | `API_BASE_URL=http://127.0.0.1:8790 npm run test:contract` | 13 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E targeted (tags/sync/features/journey) | `cd app && npx playwright test e2e/tags.spec.ts e2e/sync.spec.ts e2e/features.spec.ts e2e/journey.spec.ts` | 19 passed |
+
+Review-fix coverage: canonical tag id adoption + legacy collision relocation + outbox/word remapping (`src/lib/tags.test.ts`, `syncQueue.test.ts`), legacy outbox `categoryId` → `tagIds` migration, durable local deletion tombstones with no delete payloads and backend-aligned mock no-op (`syncQueue.test.ts`, `api-mock/test/api.test.mjs`, `e2e/tags.spec.ts` reload suppression), additive backup v2 legacy aliases (`backup.test.ts`), and TagChip palette parity (`TagChip.test.tsx`). Not run: full Playwright suite (only the four affected specs above), native builds, screenshot recapture.
+
+## Vocab-tags rename suppression verification
+
+| Suite | Command | Result |
+|---|---|---|
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Targeted unit | `cd app && npx vitest run src/lib/tags.test.ts src/lib/syncQueue.test.ts src/pages/syncUx.test.tsx src/pages/backgroundSync.test.tsx src/pages/TagsPage.test.tsx` | 5 files passed; 50 passed |
+| Unit/component | `cd app && npm test` | 76 files passed, 1 skipped; 617 passed, 13 skipped |
+| Mock API | `cd api-mock && npm test` | 27 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E targeted (tags/sync) | `cd app && npx playwright test e2e/tags.spec.ts e2e/sync.spec.ts` | 3 passed (run against a fresh mock on :8791; :8787 was occupied by a pre-existing mock) |
+
+Rename-suppression coverage: tombstone-only `suppressTag` preserves pending local tag upserts and is not counted as server work (`syncQueue.test.ts`), `enqueueDeletedTag` still removes pending upserts for real deletes, `remapOutboxTagIds` leaves suppressed tombstones keyed by their old server id, and tags tests cover hydrate-before-flush local rename retention plus canonical-id adoption with tombstone isolation across subsequent syncs.

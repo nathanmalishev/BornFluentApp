@@ -25,6 +25,7 @@ const JSON_BODY_LIMIT = 1024 * 1024;
 const MULTIPART_BODY_LIMIT = 16 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const MAX_ANSWER_LENGTH = 300;
+const MAX_TAG_NAME_LENGTH = 40;
 
 const CONTENT_TYPES = new Map([
   ['.mp3', 'audio/mpeg'],
@@ -242,6 +243,39 @@ function normalizeLanguage(value) {
   }
 }
 
+function normalizeTagName(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  if (Array.from(trimmed).length > MAX_TAG_NAME_LENGTH) return null;
+  return trimmed;
+}
+
+function compareTagRows(a, b) {
+  if (a.name < b.name) return -1;
+  if (a.name > b.name) return 1;
+  return a.id - b.id;
+}
+
+function wireTag(tag) {
+  return {
+    id: tag.id,
+    name: tag.name,
+    createdAt: tag.createdAt,
+    updatedAt: tag.updatedAt,
+  };
+}
+
+function sortUniqueIds(values) {
+  const out = [];
+  for (const value of values) {
+    if (typeof value !== 'number' || !Number.isInteger(value)) continue;
+    if (!out.includes(value)) out.push(value);
+  }
+  out.sort((a, b) => a - b);
+  return out;
+}
+
 export function createMockApi(options = {}) {
   const repoRoot = options.repoRoot || process.env.REPO_ROOT || DEFAULT_REPO_ROOT;
   const persist = options.persist ?? process.env.PERSIST !== '0';
@@ -253,6 +287,7 @@ export function createMockApi(options = {}) {
   };
   const content = contentByLanguage.zh;
   let store = createStore({ persist, dataFile });
+  migrateStoredSyncRecords();
   const manifestCacheByLanguage = { zh: null, ru: null };
 
   // Resolve dictionary entries by simplified form (first matching entry wins,
@@ -288,6 +323,7 @@ export function createMockApi(options = {}) {
         lapses: 0,
         knownStreak: 0,
         lastReviewedAt: null,
+        tagIds: [],
         categoryId: null,
         referenceSentenceId: null,
         ...overrides,
@@ -346,7 +382,9 @@ export function createMockApi(options = {}) {
       revision: 0,
       settings: { ...store.getUserSettings(user.id) },
       wordProgress,
-      categories: [],
+      tags: [],
+      tagAliases: {},
+      nextTagId: 1,
       storyProgress,
       listeningMisses: [],
       votes: [],
@@ -367,6 +405,7 @@ export function createMockApi(options = {}) {
   // mobile app's Playwright e2e suite to restore deterministic seeded state.
   function resetStore() {
     store = createStore({ persist, dataFile });
+    migrateStoredSyncRecords();
     seedSyncForDemoAccounts();
   }
 
@@ -548,6 +587,206 @@ export function createMockApi(options = {}) {
       .map((entry) => serializeCommunityEntry(entry, viewerId));
   }
 
+  function normalizeTagsForRecord(rawTags, startNextId) {
+    const tags = [];
+    const idMap = new Map();
+    const byName = new Map();
+    const usedIds = new Set();
+    let nextId = Number.isInteger(startNextId) && startNextId > 0 ? startNextId : 1;
+    let changed = false;
+
+    for (const raw of Array.isArray(rawTags) ? rawTags : []) {
+      if (!raw || typeof raw !== 'object') {
+        changed = true;
+        continue;
+      }
+      const name = normalizeTagName(raw.name);
+      if (!name) {
+        changed = true;
+        continue;
+      }
+      const duplicate = byName.get(name);
+      if (duplicate) {
+        if (raw.id !== undefined && raw.id !== null) idMap.set(String(raw.id), duplicate.id);
+        changed = true;
+        continue;
+      }
+      let id = null;
+      if (
+        typeof raw.id === 'number' &&
+        Number.isInteger(raw.id) &&
+        raw.id > 0 &&
+        !usedIds.has(raw.id)
+      ) {
+        id = raw.id;
+      }
+      if (id === null) {
+        id = nextId;
+        changed = true;
+      }
+      usedIds.add(id);
+      if (id >= nextId) nextId = id + 1;
+      const rawCreated =
+        typeof raw.createdAt === 'string' && raw.createdAt.trim() !== '' ? raw.createdAt : null;
+      const rawUpdated =
+        typeof raw.updatedAt === 'string' && raw.updatedAt.trim() !== '' ? raw.updatedAt : null;
+      const createdAt = rawCreated || rawUpdated || nowIso();
+      const updatedAt = rawUpdated || createdAt;
+      if (createdAt !== raw.createdAt || updatedAt !== raw.updatedAt || raw.id !== id) {
+        changed = true;
+      }
+      if (Object.keys(raw).some((key) => !['id', 'name', 'createdAt', 'updatedAt'].includes(key))) {
+        changed = true;
+      }
+      const tag = { id, name, createdAt, updatedAt };
+      tags.push(tag);
+      byName.set(name, tag);
+      if (raw.id !== undefined && raw.id !== null) idMap.set(String(raw.id), id);
+    }
+
+    tags.sort(compareTagRows);
+    return { tags, idMap, nextId, changed };
+  }
+
+  function rowTagIds(tags, row) {
+    if (!row || typeof row !== 'object') return [];
+    const valid = new Set(tags.map((tag) => tag.id));
+    let candidates = [];
+    if (Array.isArray(row.tagIds)) {
+      candidates = row.tagIds;
+    } else if (typeof row.categoryId === 'number' && Number.isInteger(row.categoryId)) {
+      candidates = [row.categoryId];
+    }
+    const ids = [];
+    for (const id of candidates) {
+      if (typeof id === 'number' && Number.isInteger(id) && valid.has(id) && !ids.includes(id)) {
+        ids.push(id);
+      }
+    }
+    ids.sort((a, b) => a - b);
+    return ids;
+  }
+
+  function normalizeStoredRowTags(row, idMap, validTagIds) {
+    let candidates = [];
+    if (Array.isArray(row.tagIds)) {
+      candidates = row.tagIds;
+    } else if (
+      Object.prototype.hasOwnProperty.call(row, 'categoryId') &&
+      row.categoryId !== null &&
+      row.categoryId !== undefined
+    ) {
+      candidates = [row.categoryId];
+    }
+    const ids = [];
+    for (const candidate of candidates) {
+      if (candidate === null || candidate === undefined) continue;
+      const key = String(candidate);
+      let mapped = null;
+      if (idMap.has(key)) mapped = idMap.get(key);
+      else if (typeof candidate === 'number' && Number.isInteger(candidate)) mapped = candidate;
+      if (mapped !== null && validTagIds.has(mapped) && !ids.includes(mapped)) ids.push(mapped);
+    }
+    ids.sort((a, b) => a - b);
+    return ids;
+  }
+
+  function normalizeSyncRecord(record) {
+    if (!record || typeof record !== 'object') return false;
+    let changed = false;
+    const hadCategories = Object.prototype.hasOwnProperty.call(record, 'categories');
+    const legacyCategories = Array.isArray(record.categories) ? record.categories : [];
+    const rawTags =
+      Array.isArray(record.tags) && (record.tags.length > 0 || legacyCategories.length === 0)
+        ? record.tags
+        : legacyCategories;
+    if (!Array.isArray(record.tags)) changed = true;
+    if (hadCategories) {
+      delete record.categories;
+      changed = true;
+    }
+
+    const startNextId = Number.isInteger(record.nextTagId) && record.nextTagId > 0 ? record.nextTagId : 1;
+    const normalizedTags = normalizeTagsForRecord(rawTags, startNextId);
+    if (normalizedTags.changed) changed = true;
+    record.tags = normalizedTags.tags;
+    if (record.nextTagId !== normalizedTags.nextId) {
+      record.nextTagId = normalizedTags.nextId;
+      changed = true;
+    }
+
+    if (
+      !record.tagAliases ||
+      typeof record.tagAliases !== 'object' ||
+      Array.isArray(record.tagAliases)
+    ) {
+      record.tagAliases = {};
+      changed = true;
+    } else {
+      const validIds = new Set(record.tags.map((tag) => tag.id));
+      for (const [key, value] of Object.entries(record.tagAliases)) {
+        if (!validIds.has(value)) {
+          delete record.tagAliases[key];
+          changed = true;
+        }
+      }
+    }
+
+    if (!Number.isInteger(record.revision)) {
+      record.revision = 0;
+      changed = true;
+    }
+
+    const validTagIds = new Set(record.tags.map((tag) => tag.id));
+    const normalizeRows = (rows) => {
+      if (!Array.isArray(rows)) return false;
+      let rowsChanged = false;
+      for (const row of rows) {
+        if (!row || typeof row !== 'object') continue;
+        const ids = normalizeStoredRowTags(row, normalizedTags.idMap, validTagIds);
+        const categoryId = ids.length > 0 ? ids[0] : null;
+        const currentTagIds = row.tagIds;
+        if (!Array.isArray(currentTagIds)) {
+          row.tagIds = ids;
+          rowsChanged = true;
+        } else if (
+          currentTagIds.length !== ids.length ||
+          currentTagIds.some((value, index) => value !== ids[index])
+        ) {
+          row.tagIds = ids;
+          rowsChanged = true;
+        }
+        if (row.categoryId !== categoryId) {
+          row.categoryId = categoryId;
+          rowsChanged = true;
+        }
+      }
+      return rowsChanged;
+    };
+
+    if (normalizeRows(record.wordProgress)) changed = true;
+    if (record.languages && typeof record.languages === 'object') {
+      for (const bucket of Object.values(record.languages)) {
+        if (!bucket || typeof bucket !== 'object') continue;
+        if (normalizeRows(bucket.wordProgress)) changed = true;
+      }
+    }
+
+    return changed;
+  }
+
+  function migrateStoredSyncRecords() {
+    let changed = false;
+    if (!store.data.sync || typeof store.data.sync !== 'object') {
+      store.data.sync = {};
+      changed = true;
+    }
+    for (const record of Object.values(store.data.sync)) {
+      if (normalizeSyncRecord(record)) changed = true;
+    }
+    if (changed) store.save();
+  }
+
   function ensureSyncRecord(userId) {
     const key = String(userId);
     const existing = store.data.sync[key];
@@ -556,7 +795,9 @@ export function createMockApi(options = {}) {
         revision: 0,
         settings: { ...store.getUserSettings(userId) },
         wordProgress: [],
-        categories: [],
+        tags: [],
+        tagAliases: {},
+        nextTagId: 1,
         storyProgress: [],
         listeningMisses: [],
         votes: [],
@@ -564,6 +805,10 @@ export function createMockApi(options = {}) {
       store.data.sync[key] = created;
       return created;
     }
+    normalizeSyncRecord(existing);
+    if (!Array.isArray(existing.wordProgress)) existing.wordProgress = [];
+    if (!Array.isArray(existing.storyProgress)) existing.storyProgress = [];
+    if (!Array.isArray(existing.listeningMisses)) existing.listeningMisses = [];
     return existing;
   }
 
@@ -626,13 +871,14 @@ export function createMockApi(options = {}) {
   function getSyncState(userId, language = 'zh') {
     const existing = store.data.sync[String(userId)];
     if (!existing || typeof existing !== 'object') {
-      return { revision: 0, wordProgress: [], categories: [], storyProgress: [], listeningMisses: [] };
+      return { revision: 0, wordProgress: [], tags: [], storyProgress: [], listeningMisses: [] };
     }
+    normalizeSyncRecord(existing);
     const arrays = syncLanguageArrays(existing, language);
     return {
       revision: Number.isInteger(existing.revision) ? existing.revision : 0,
       wordProgress: arrays.wordProgress,
-      categories: Array.isArray(existing.categories) ? existing.categories : [],
+      tags: Array.isArray(existing.tags) ? existing.tags : [],
       storyProgress: arrays.storyProgress,
       listeningMisses: arrays.listeningMisses,
     };
@@ -694,11 +940,20 @@ export function createMockApi(options = {}) {
 
   function getSyncServerState(user, language = 'zh') {
     const state = getSyncState(user.id, language);
+    const tags = state.tags.slice().sort(compareTagRows).map(wireTag);
     return {
       revision: state.revision,
       settings: store.getUserSettings(user.id),
-      wordProgress: state.wordProgress,
-      categories: state.categories,
+      wordProgress: state.wordProgress.map((row) => {
+        const tagIds = rowTagIds(state.tags, row);
+        return {
+          ...row,
+          tagIds,
+          categoryId: tagIds.length > 0 ? tagIds[0] : null,
+        };
+      }),
+      tags,
+      categories: tags,
       storyProgress: state.storyProgress,
       listeningMisses: getUserListeningMisses(user.id, language),
       votes: getUserVoteStoryIds(user.id),
@@ -723,28 +978,119 @@ export function createMockApi(options = {}) {
     return { list, applied };
   }
 
-  function upsertSyncCategories(existingList, incomingList) {
-    const list = existingList.slice();
+  function takeNextTagId(record) {
+    let next = Number.isInteger(record.nextTagId) && record.nextTagId > 0 ? record.nextTagId : 1;
+    const maxId = record.tags.reduce(
+      (max, tag) => Math.max(max, Number.isInteger(tag.id) ? tag.id : 0),
+      0,
+    );
+    if (next <= maxId) next = maxId + 1;
+    record.nextTagId = next + 1;
+    return next;
+  }
+
+  function upsertTags(record, incomingList) {
+    const clientMap = new Map();
+    let applied = 0;
+    for (const raw of incomingList) {
+      if (!raw || typeof raw !== 'object') continue;
+      const name = normalizeTagName(raw.name);
+      if (!name) continue;
+      let tag = record.tags.find((item) => item.name === name);
+      if (!tag) {
+        const rawCreated =
+          typeof raw.createdAt === 'string' && raw.createdAt.trim() !== '' ? raw.createdAt : null;
+        const rawUpdated =
+          typeof raw.updatedAt === 'string' && raw.updatedAt.trim() !== '' ? raw.updatedAt : null;
+        const createdAt = rawCreated || rawUpdated || nowIso();
+        const updatedAt = rawUpdated || createdAt;
+        tag = { id: takeNextTagId(record), name, createdAt, updatedAt };
+        record.tags.push(tag);
+      }
+      if (
+        raw.id !== undefined &&
+        raw.id !== null &&
+        (typeof raw.id === 'number' || typeof raw.id === 'string')
+      ) {
+        const key = String(raw.id);
+        clientMap.set(key, tag.id);
+        record.tagAliases[key] = tag.id;
+      }
+      applied += 1;
+    }
+    if (applied > 0) record.tags.sort(compareTagRows);
+    return { applied, clientMap };
+  }
+
+  function resolveTagRef(record, clientMap, rawId) {
+    if (typeof rawId === 'string') {
+      return clientMap.has(rawId) ? clientMap.get(rawId) : null;
+    }
+    if (typeof rawId === 'number' && Number.isInteger(rawId)) {
+      const key = String(rawId);
+      if (clientMap.has(key)) return clientMap.get(key);
+      return record.tags.some((tag) => tag.id === rawId) ? rawId : null;
+    }
+    return null;
+  }
+
+  function planWordTagUpdate(record, clientMap, incoming, existing) {
+    const existingTagIds = rowTagIds(record.tags, existing);
+    if (Object.prototype.hasOwnProperty.call(incoming, 'tagIds')) {
+      const raw = incoming.tagIds;
+      if (raw === null) return { kind: 'keep' };
+      if (!Array.isArray(raw)) return { kind: 'skip' };
+      const ids = [];
+      for (const value of raw) {
+        const resolved = resolveTagRef(record, clientMap, value);
+        if (resolved !== null && !ids.includes(resolved)) ids.push(resolved);
+      }
+      ids.sort((a, b) => a - b);
+      return { kind: 'set', ids };
+    }
+    if (Object.prototype.hasOwnProperty.call(incoming, 'categoryId')) {
+      const raw = incoming.categoryId;
+      if (raw === null) return { kind: 'set', ids: [] };
+      if (typeof raw !== 'number' || !Number.isInteger(raw)) return { kind: 'skip' };
+      const resolved = resolveTagRef(record, clientMap, raw);
+      if (resolved === null) return { kind: 'keep' };
+      const current = existingTagIds.slice();
+      if (current.includes(resolved)) return { kind: 'keep' };
+      if (current.length === 0) return { kind: 'set', ids: [resolved] };
+      const remaining = current.slice(1);
+      const next = [resolved, ...remaining];
+      next.sort((a, b) => a - b);
+      return { kind: 'set', ids: next };
+    }
+    return { kind: 'keep' };
+  }
+
+  function upsertWordProgressRows(record, language, incomingList, clientMap) {
+    const arrays = syncLanguageArrays(record, language);
+    const list = arrays.wordProgress.slice();
     let applied = 0;
     for (const incoming of incomingList) {
       if (!incoming || typeof incoming !== 'object') continue;
-      const index = list.findIndex((item) => {
-        if (!item || typeof item !== 'object') return false;
-        if (incoming.id != null && item.id != null && String(item.id) === String(incoming.id)) return true;
-        if (incoming.name != null && item.name != null && item.name === incoming.name) return true;
-        return false;
-      });
-      if (index === -1) {
-        list.push(incoming);
-        applied += 1;
-      } else if (compareUpdatedAt(incoming, list[index])) {
-        const merged = { ...list[index], ...incoming };
-        if (merged.id == null && list[index].id != null) merged.id = list[index].id;
-        list[index] = merged;
-        applied += 1;
-      }
+      if (incoming.dictionaryEntryId === undefined || incoming.dictionaryEntryId === null) continue;
+      const index = list.findIndex(
+        (item) => item && String(item.dictionaryEntryId) === String(incoming.dictionaryEntryId),
+      );
+      const existing = index === -1 ? null : list[index];
+      if (existing && !compareUpdatedAt(incoming, existing)) continue;
+      const plan = planWordTagUpdate(record, clientMap, incoming, existing);
+      if (plan.kind === 'skip') continue;
+      const tagIds = plan.kind === 'set' ? sortUniqueIds(plan.ids) : rowTagIds(record.tags, existing);
+      const row = {
+        ...incoming,
+        tagIds,
+        categoryId: tagIds.length > 0 ? tagIds[0] : null,
+      };
+      if (index === -1) list.push(row);
+      else list[index] = row;
+      applied += 1;
     }
-    return { list, applied };
+    arrays.wordProgress = list;
+    return applied;
   }
 
   async function handleMedia(req, res, rawPath) {
@@ -1080,13 +1426,17 @@ export function createMockApi(options = {}) {
       const fields = {};
       for (const key of [
         'wordProgress',
+        'tags',
         'categories',
+        'deleteTags',
         'deleteCategories',
         'storyProgress',
         'listeningMisses',
         'deleteListeningMisses',
       ]) {
-        if (body[key] !== undefined && !Array.isArray(body[key])) fields[key] = ['must be a list'];
+        if (body[key] !== undefined && body[key] !== null && !Array.isArray(body[key])) {
+          fields[key] = ['must be a list'];
+        }
       }
       if (
         body.settings !== undefined &&
@@ -1100,36 +1450,28 @@ export function createMockApi(options = {}) {
       }
 
       const record = ensureSyncRecord(auth.user.id);
-      const arrays = syncLanguageArrays(record, language);
       let applied = 0;
-      if (!Array.isArray(record.categories)) record.categories = [];
 
       if (body.settings !== undefined) {
         store.setUserSettings(auth.user.id, body.settings);
         applied += 1;
       }
+      let clientTagMap = new Map();
+      const incomingTags = Array.isArray(body.tags)
+        ? body.tags
+        : Array.isArray(body.categories)
+          ? body.categories
+          : null;
+      if (incomingTags) {
+        const result = upsertTags(record, incomingTags);
+        applied += result.applied;
+        clientTagMap = result.clientMap;
+      }
       if (Array.isArray(body.wordProgress)) {
-        const result = upsertSyncList(arrays.wordProgress, body.wordProgress, 'dictionaryEntryId');
-        arrays.wordProgress = result.list;
-        applied += result.applied;
+        applied += upsertWordProgressRows(record, language, body.wordProgress, clientTagMap);
       }
-      if (Array.isArray(body.categories)) {
-        const result = upsertSyncCategories(record.categories, body.categories);
-        record.categories = result.list;
-        applied += result.applied;
-      }
-      if (Array.isArray(body.deleteCategories)) {
-        for (const deleteValue of body.deleteCategories) {
-          const index = record.categories.findIndex((item) => {
-            if (!item) return false;
-            return String(item.id) === String(deleteValue) || item.name === String(deleteValue);
-          });
-          if (index !== -1) {
-            record.categories.splice(index, 1);
-            applied += 1;
-          }
-        }
-      }
+      // Backend contract: deleteTags/deleteCategories are accepted but ignored.
+      const arrays = syncLanguageArrays(record, language);
       if (Array.isArray(body.storyProgress)) {
         const result = upsertSyncList(arrays.storyProgress, body.storyProgress, 'storyId');
         arrays.storyProgress = result.list;

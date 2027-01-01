@@ -66,7 +66,7 @@ The two reference web games that were missing from the mobile app are now implem
   conversion preference for reader/tokens/vocab.
 - **Handwriting/character input** — as an alternative to typing pinyin/English.
 - **Phrasebook / favorite sentences** — save sentences and export/share notes, in addition
-  to vocabulary categories.
+  to vocabulary tags.
 
 ### Platform & accessibility
 

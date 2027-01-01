@@ -116,20 +116,67 @@ describe.runIf(run)('mobile API contract', () => {
     expect([400, 403, 404]).toContain(traversal.status);
   });
 
-  it('sync get/post round-trip', async () => {
+  it('sync get/post round-trip with tags + legacy categories', async () => {
     const sync = await api.getSync();
     expect(sync.wordProgress.length).toBeGreaterThan(0);
+    expect(Array.isArray(sync.tags)).toBe(true);
+    expect(sync.categories).toEqual(sync.tags);
+    const firstWord = sync.wordProgress[0];
+    expect(Array.isArray(firstWord.tagIds)).toBe(true);
+    expect(firstWord.categoryId).toBe(firstWord.tagIds.length > 0 ? firstWord.tagIds[0] : null);
     const storyIds = sync.storyProgress.map((p: any) => p.storyId);
     expect(storyIds).toContain(1);
+
+    const tagName = `Contract Tag ${Date.now().toString(36)}`;
+    const wordWithTags = {
+      ...firstWord,
+      tagIds: [999_001],
+      updatedAt: new Date(Date.now() + 1000).toISOString(),
+    };
     const posted = await api.postSync({
       baseRevision: sync.revision,
       settings: sync.settings,
-      wordProgress: sync.wordProgress,
-      categories: sync.categories,
+      wordProgress: [wordWithTags],
+      tags: [{ id: 999_001, name: tagName }],
+      categories: [{ id: 999_001, name: tagName }],
       storyProgress: sync.storyProgress,
       listeningMisses: sync.listeningMisses,
     });
+    const serverTags = posted.serverState.tags || [];
+    expect(serverTags.some((t: any) => t.name === tagName)).toBe(true);
+    expect(posted.serverState.categories).toEqual(serverTags);
+    const created = serverTags.find((t: any) => t.name === tagName);
+    const savedWord = posted.serverState.wordProgress.find(
+      (p: any) => p.dictionaryEntryId === firstWord.dictionaryEntryId,
+    );
+    expect(savedWord.tagIds).toContain(created.id);
+    expect(savedWord.categoryId).toBe(savedWord.tagIds[0]);
     expect(posted.serverState.revision).toBeGreaterThanOrEqual(sync.revision);
+  });
+
+  it('sync accepts legacy categories payload and categoryId alias', async () => {
+    const sync = await api.getSync();
+    const legacyTagName = `Legacy Tag ${Date.now().toString(36)}`;
+    const firstWord = sync.wordProgress[0];
+    const posted = await api.postSync({
+      baseRevision: sync.revision,
+      tags: undefined,
+      wordProgress: [
+        {
+          ...firstWord,
+          tagIds: undefined,
+          categoryId: 888_001,
+          updatedAt: new Date(Date.now() + 2000).toISOString(),
+        },
+      ],
+      categories: [{ id: 888_001, name: legacyTagName }],
+    });
+    const serverTags = posted.serverState.tags || [];
+    expect(serverTags.some((t: any) => t.name === legacyTagName)).toBe(true);
+    const savedWord = posted.serverState.wordProgress.find(
+      (p: any) => p.dictionaryEntryId === firstWord.dictionaryEntryId,
+    );
+    expect(savedWord.categoryId).toBe(savedWord.tagIds[0]);
   });
 
   it('community: list, levels, upvote toggle', async () => {

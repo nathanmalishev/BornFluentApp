@@ -6,7 +6,7 @@
 // Test user created for these captures:
 //   username: t2_reviewer / password: password1234
 //   default_language: ru, pinyin_mode: full, show_english: true
-//   RU + ZH saved words, categories ("Lesson 1", "Travel"), story progress
+//   RU + ZH saved words, tags ("Lesson 1", "Travel"), story progress
 //
 // Viewport: 390x844 (mobile, 1x DPR), matching the mobile-first app shell.
 
@@ -297,13 +297,13 @@ async function waitLive(page, selector, timeout = 15000) {
   await page.waitForSelector("#car-mode-select", { timeout: 10000 }).catch(() => {});
   await shot(page, "28-car-mode-zh-select.png");
 
-  // 29 RU account / 30 RU categories
+  // 29 RU account / 30 RU tags
   await page.goto(base + "/ru/account", { waitUntil: "domcontentloaded" });
   await waitLive(page, "#account-page");
   await shot(page, "29-account-ru.png");
 
-  await page.goto(base + "/ru/vocab/categories", { waitUntil: "domcontentloaded" });
-  await waitLive(page, "#categories-page");
+  await page.goto(base + "/ru/vocab/tags", { waitUntil: "domcontentloaded" });
+  await waitLive(page, "#tags-page");
   await shot(page, "30-categories-ru.png");
 
   // 31-34 RU-only features redirect to /ru with flash

@@ -44,6 +44,19 @@ async function login(username, password = 'password1234') {
   return result.json.token;
 }
 
+let freshUserCounter = 0;
+
+async function registerFreshUser(prefix = 'user') {
+  freshUserCounter += 1;
+  const username = `${prefix}_${Date.now().toString(36)}_${freshUserCounter}`;
+  const result = await request('/api/v1/auth/register', {
+    method: 'POST',
+    body: { username, password: 'password1234' },
+  });
+  assert.equal(result.status, 201, `register failed for ${username}: ${result.text}`);
+  return result.json.token;
+}
+
 function makeAssessForm({ kind, targetId, audioBytes, audioType = 'audio/webm', includeAudio = true, audioName = 'sample.webm' } = {}) {
   const form = new FormData();
   if (kind !== undefined) form.append('kind', String(kind));
@@ -249,10 +262,11 @@ test('demo and learner_active sync hydration state', async () => {
     assert.equal(sync.status, 200);
     assert.equal(typeof sync.json.revision, 'number');
     assert.deepEqual(sync.json.settings, expectedSettings);
-    for (const key of ['wordProgress', 'categories', 'storyProgress', 'listeningMisses', 'votes']) {
+    for (const key of ['wordProgress', 'tags', 'categories', 'storyProgress', 'listeningMisses', 'votes']) {
       assert.ok(Array.isArray(sync.json[key]), `${key} should be an array`);
     }
-    assert.deepEqual(sync.json.categories, []);
+    assert.deepEqual(sync.json.tags, []);
+    assert.deepEqual(sync.json.categories, sync.json.tags);
     assert.deepEqual(sync.json.listeningMisses, []);
     assert.deepEqual(sync.json.votes, []);
 
@@ -282,11 +296,14 @@ test('demo and learner_active sync hydration state', async () => {
         'lapses',
         'knownStreak',
         'lastReviewedAt',
+        'tagIds',
         'categoryId',
         'referenceSentenceId',
       ]) {
         assert.ok(Object.prototype.hasOwnProperty.call(progress, field), `word progress missing ${field}`);
       }
+      assert.deepEqual(progress.tagIds, []);
+      assert.equal(progress.categoryId, null);
     }
 
     const now = Date.now();
@@ -877,9 +894,11 @@ test('sync GET/POST last-write-wins and revision', async () => {
   assert.equal(initial.status, 200);
   assert.equal(typeof initial.json.revision, 'number');
   assert.deepEqual(initial.json.settings, DEFAULT_SETTINGS);
-  for (const key of ['wordProgress', 'categories', 'storyProgress', 'listeningMisses', 'votes']) {
+  for (const key of ['wordProgress', 'tags', 'categories', 'storyProgress', 'listeningMisses', 'votes']) {
     assert.ok(Array.isArray(initial.json[key]), `${key} should be an array`);
   }
+  assert.deepEqual(initial.json.tags, []);
+  assert.deepEqual(initial.json.categories, initial.json.tags);
   const startRevision = initial.json.revision;
 
   const firstPost = await request('/api/v1/sync', {
@@ -915,7 +934,11 @@ test('sync GET/POST last-write-wins and revision', async () => {
   assert.equal(firstPost.json.revision, startRevision + 1);
   assert.equal(firstPost.json.applied, 5);
   assert.equal(firstPost.json.serverState.wordProgress.length, 1);
-  assert.equal(firstPost.json.serverState.categories.length, 1);
+  assert.equal(firstPost.json.serverState.tags.length, 1);
+  assert.deepEqual(firstPost.json.serverState.categories, firstPost.json.serverState.tags);
+  assert.equal(firstPost.json.serverState.tags[0].name, 'Food');
+  assert.equal(firstPost.json.serverState.wordProgress[0].categoryId, null);
+  assert.deepEqual(firstPost.json.serverState.wordProgress[0].tagIds, []);
   assert.equal(firstPost.json.serverState.storyProgress.length, 1);
   assert.equal(firstPost.json.serverState.settings.pinyinMode, 'off');
 
@@ -935,9 +958,11 @@ test('sync GET/POST last-write-wins and revision', async () => {
     },
   });
   assert.equal(secondPost.status, 200);
-  assert.equal(secondPost.json.applied, 1); // delete applied, stale word progress ignored
+  assert.equal(secondPost.json.applied, 0); // deleteCategories ignored, stale word progress ignored
   assert.equal(secondPost.json.serverState.wordProgress[0].status, 'known');
-  assert.equal(secondPost.json.serverState.categories.length, 0);
+  assert.equal(secondPost.json.serverState.tags.length, 1);
+  assert.equal(secondPost.json.serverState.tags[0].name, 'Food');
+  assert.deepEqual(secondPost.json.serverState.categories, secondPost.json.serverState.tags);
 
   const fetched = await request('/api/v1/sync', { token: learnerToken });
   assert.equal(fetched.status, 200);
@@ -952,6 +977,338 @@ test('sync GET/POST last-write-wins and revision', async () => {
   });
   assert.equal(thirdPost.status, 200);
   assert.equal(thirdPost.json.serverState.listeningMisses.length, 0);
+});
+
+test('sync tags upsert, client id mapping, multi-tag assignment, and GET aliases', async () => {
+  const token = await registerFreshUser('tagsync');
+
+  const initial = await request('/api/v1/sync', { token });
+  assert.equal(initial.status, 200);
+  assert.deepEqual(initial.json.tags, []);
+  assert.deepEqual(initial.json.categories, []);
+
+  const post = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: {
+      tags: [
+        { id: 101, name: '  Food  ', createdAt: '2026-02-01T00:00:00Z', updatedAt: '2026-02-01T00:00:00Z' },
+        { id: 102, name: 'Lesson 1' },
+        { id: 103, name: 'Food' },
+        { id: 104, name: '   ' },
+        { id: 105, name: 'x'.repeat(41) },
+        { id: 106, name: 42 },
+        null,
+      ],
+      wordProgress: [
+        {
+          dictionaryEntryId: 501,
+          status: 'learning',
+          tagIds: [102, 101, 999, 102],
+          updatedAt: '2026-02-01T00:00:00Z',
+        },
+      ],
+    },
+  });
+  assert.equal(post.status, 200);
+  assert.equal(post.json.applied, 4); // 3 valid tag rows (duplicate name maps to same tag) + 1 word
+  const state = post.json.serverState;
+  assert.deepEqual(state.categories, state.tags);
+  assert.deepEqual(state.tags.map((tag) => tag.name).sort(), ['Food', 'Lesson 1']);
+  for (const tag of state.tags) {
+    assert.equal(typeof tag.id, 'number');
+    assert.equal(typeof tag.createdAt, 'string');
+    assert.equal(typeof tag.updatedAt, 'string');
+    assert.deepEqual(Object.keys(tag).sort(), ['createdAt', 'id', 'name', 'updatedAt']);
+  }
+  const food = state.tags.find((tag) => tag.name === 'Food');
+  const lesson = state.tags.find((tag) => tag.name === 'Lesson 1');
+  const expectedTagIds = [food.id, lesson.id].sort((a, b) => a - b);
+  assert.equal(state.wordProgress.length, 1);
+  assert.deepEqual(state.wordProgress[0].tagIds, expectedTagIds);
+  assert.equal(state.wordProgress[0].categoryId, expectedTagIds[0]);
+
+  const fetched = await request('/api/v1/sync', { token });
+  assert.equal(fetched.status, 200);
+  assert.deepEqual(fetched.json.categories, fetched.json.tags);
+  assert.deepEqual(fetched.json.tags, state.tags);
+  const row = fetched.json.wordProgress.find((item) => item.dictionaryEntryId === 501);
+  assert.ok(row);
+  assert.deepEqual(row.tagIds, expectedTagIds);
+  assert.equal(row.categoryId, expectedTagIds[0]);
+});
+
+test('sync wordProgress tagIds and legacy categoryId semantics', async () => {
+  const token = await registerFreshUser('tagword');
+  const sorted = (values) => values.slice().sort((a, b) => a - b);
+
+  const setup = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: {
+      tags: [
+        { id: 11, name: 'A' },
+        { id: 12, name: 'B' },
+        { id: 13, name: 'C' },
+      ],
+      wordProgress: [
+        {
+          dictionaryEntryId: 600,
+          status: 'learning',
+          tagIds: [11, 12],
+          updatedAt: '2026-03-01T00:00:00Z',
+        },
+      ],
+    },
+  });
+  assert.equal(setup.status, 200);
+  const byName = new Map(setup.json.serverState.tags.map((tag) => [tag.name, tag.id]));
+  const a = byName.get('A');
+  const b = byName.get('B');
+  const c = byName.get('C');
+  assert.ok(Number.isInteger(a) && Number.isInteger(b) && Number.isInteger(c));
+
+  const postRow = async (row) => {
+    const res = await request('/api/v1/sync', {
+      method: 'POST',
+      token,
+      body: { wordProgress: [row] },
+    });
+    assert.equal(res.status, 200, res.text);
+    return res;
+  };
+  const rowAfter = (res) => {
+    const row = res.json.serverState.wordProgress.find((item) => item.dictionaryEntryId === 600);
+    assert.ok(row, 'word progress row should exist');
+    return row;
+  };
+
+  assert.deepEqual(rowAfter(setup).tagIds, sorted([a, b]));
+
+  // tagIds: [] clears tags
+  let res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    tagIds: [],
+    updatedAt: '2026-03-02T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, []);
+  assert.equal(rowAfter(res).categoryId, null);
+
+  // reassign using canonical server ids not present in a tags payload
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    tagIds: [b, a],
+    updatedAt: '2026-03-03T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([a, b]));
+  assert.equal(rowAfter(res).categoryId, sorted([a, b])[0]);
+
+  // tagIds: null leaves tags unchanged (even when legacy categoryId is also null)
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    tagIds: null,
+    categoryId: null,
+    updatedAt: '2026-03-04T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([a, b]));
+
+  // malformed tagIds skips the whole row
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'known',
+    tagIds: 'not-a-list',
+    updatedAt: '2026-03-05T00:00:00Z',
+  });
+  assert.equal(rowAfter(res).status, 'learning');
+  assert.deepEqual(rowAfter(res).tagIds, sorted([a, b]));
+
+  // legacy categoryId: null clears tags
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    categoryId: null,
+    updatedAt: '2026-03-06T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, []);
+  assert.equal(rowAfter(res).categoryId, null);
+
+  // untagged word gets [tag] via legacy categoryId
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    categoryId: a,
+    updatedAt: '2026-03-07T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, [a]);
+
+  // legacy categoryId replaces the lowest-id primary tag while keeping others
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    tagIds: [a, b],
+    updatedAt: '2026-03-08T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([a, b]));
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    categoryId: c,
+    updatedAt: '2026-03-09T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([b, c]));
+
+  // echoing an already-attached legacy categoryId is idempotent
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    categoryId: c,
+    updatedAt: '2026-03-10T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([b, c]));
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    categoryId: b,
+    updatedAt: '2026-03-11T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([b, c]));
+
+  // unknown legacy categoryId leaves surviving tags unchanged
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'learning',
+    categoryId: 9999,
+    updatedAt: '2026-03-12T00:00:00Z',
+  });
+  assert.deepEqual(rowAfter(res).tagIds, sorted([b, c]));
+
+  // non-integer legacy categoryId skips the whole row
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'known',
+    categoryId: String(a),
+    updatedAt: '2026-03-13T00:00:00Z',
+  });
+  assert.equal(rowAfter(res).status, 'learning');
+  assert.deepEqual(rowAfter(res).tagIds, sorted([b, c]));
+
+  // both tag keys absent leaves tags unchanged
+  res = await postRow({
+    dictionaryEntryId: 600,
+    status: 'known',
+    updatedAt: '2026-03-14T00:00:00Z',
+  });
+  assert.equal(rowAfter(res).status, 'known');
+  assert.deepEqual(rowAfter(res).tagIds, sorted([b, c]));
+
+  // legacy categories payload maps client id -> canonical id in the same request
+  const legacy = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: {
+      categories: [{ id: 21, name: '  D  ' }],
+      wordProgress: [
+        {
+          dictionaryEntryId: 600,
+          status: 'known',
+          categoryId: 21,
+          updatedAt: '2026-03-15T00:00:00Z',
+        },
+      ],
+    },
+  });
+  assert.equal(legacy.status, 200);
+  assert.deepEqual(legacy.json.serverState.categories, legacy.json.serverState.tags);
+  const d = legacy.json.serverState.tags.find((tag) => tag.name === 'D');
+  assert.ok(d);
+  assert.deepEqual(rowAfter(legacy).tagIds, sorted([c, d.id]));
+});
+
+test('sync prefers tags, ignores delete payloads like the backend, and validates list fields', async () => {
+  const token = await registerFreshUser('tagdel');
+
+  const both = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: {
+      tags: [{ id: 1, name: ' Preferred ' }],
+      categories: [{ id: 2, name: 'LegacyIgnored' }],
+      wordProgress: [
+        {
+          dictionaryEntryId: 700,
+          status: 'saved',
+          tagIds: [1],
+          updatedAt: '2026-04-01T00:00:00Z',
+        },
+      ],
+    },
+  });
+  assert.equal(both.status, 200);
+  assert.deepEqual(both.json.serverState.tags.map((tag) => tag.name), ['Preferred']);
+  assert.deepEqual(both.json.serverState.categories, both.json.serverState.tags);
+  const preferredId = both.json.serverState.tags[0].id;
+  let word = both.json.serverState.wordProgress.find((row) => row.dictionaryEntryId === 700);
+  assert.deepEqual(word.tagIds, [preferredId]);
+  assert.equal(word.categoryId, preferredId);
+
+  // tags: [] is preferred over a non-empty legacy categories payload
+  const emptyPreferred = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { tags: [], categories: [{ id: 3, name: 'StillIgnored' }] },
+  });
+  assert.equal(emptyPreferred.status, 200);
+  assert.deepEqual(emptyPreferred.json.serverState.tags.map((tag) => tag.name), ['Preferred']);
+
+  // deleteTags is accepted but ignored (backend contract); tag + word links stay.
+  const revisionBefore = emptyPreferred.json.revision;
+  const deleted = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { deleteTags: [preferredId] },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.json.revision, revisionBefore + 1);
+  assert.deepEqual(deleted.json.serverState.tags.map((tag) => tag.name), ['Preferred']);
+  assert.deepEqual(deleted.json.serverState.categories, deleted.json.serverState.tags);
+  word = deleted.json.serverState.wordProgress.find((row) => row.dictionaryEntryId === 700);
+  assert.deepEqual(word.tagIds, [preferredId]);
+  assert.equal(word.categoryId, preferredId);
+
+  // legacy deleteCategories is also accepted but ignored.
+  const created = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { categories: [{ name: 'Temp' }] },
+  });
+  assert.equal(created.status, 200);
+  assert.deepEqual(created.json.serverState.tags.map((tag) => tag.name), ['Preferred', 'Temp']);
+  const legacyDeleted = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { deleteCategories: ['Temp'] },
+  });
+  assert.equal(legacyDeleted.status, 200);
+  assert.deepEqual(legacyDeleted.json.serverState.tags.map((tag) => tag.name), ['Preferred', 'Temp']);
+
+  // list field validation mirrors the backend contract
+  const badTags = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { tags: 'nope' },
+  });
+  assert.equal(badTags.status, 422);
+  assert.deepEqual(badTags.json.error.fields.tags, ['must be a list']);
+  const badDeletes = await request('/api/v1/sync', {
+    method: 'POST',
+    token,
+    body: { deleteTags: 'nope' },
+  });
+  assert.equal(badDeletes.status, 422);
+  assert.deepEqual(badDeletes.json.error.fields.deleteTags, ['must be a list']);
 });
 
 test('persistent store with DATA_FILE and idempotent seed', async () => {
@@ -1005,6 +1362,103 @@ test('persistent store with DATA_FILE and idempotent seed', async () => {
     const storiesJson = await stories.json();
     const likedStory = storiesJson.stories.find((entry) => entry.story.id === 9001);
     assert.equal(likedStory.upvoted, true);
+  } finally {
+    if (serverOne) await serverOne.close();
+    if (serverTwo) await serverTwo.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('persisted legacy categories and categoryId migrate to tags on load', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bornfluent-api-mock-tags-'));
+  const dataFile = path.join(tempDir, 'store.json');
+  let serverOne;
+  let serverTwo;
+  try {
+    serverOne = await startMockServer({ port: 0, host: '127.0.0.1', persist: true, dataFile });
+    const username = `legacy_${Date.now().toString(36)}`;
+    const register = await fetch(`${serverOne.url}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password: 'password1234' }),
+    });
+    assert.equal(register.status, 201);
+    const registered = await register.json();
+    const token = registered.token;
+    const userId = String(registered.user.id);
+
+    // Simulate a legacy persisted sync record using old `categories`/`categoryId`.
+    serverOne.store.data.sync[userId] = {
+      revision: 7,
+      settings: {},
+      wordProgress: [
+        {
+          dictionaryEntryId: 901,
+          status: 'known',
+          dueAt: null,
+          intervalDays: 1,
+          easeFactor: 2.5,
+          reps: 1,
+          lapses: 0,
+          knownStreak: 1,
+          lastReviewedAt: null,
+          categoryId: 7,
+          referenceSentenceId: null,
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          dictionaryEntryId: 902,
+          status: 'saved',
+          categoryId: null,
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      categories: [
+        {
+          id: 7,
+          name: '  Legacy Tag  ',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-02T00:00:00Z',
+        },
+      ],
+      storyProgress: [],
+      listeningMisses: [],
+      votes: [],
+    };
+    serverOne.store.save();
+    await serverOne.close();
+    serverOne = null;
+
+    serverTwo = await startMockServer({ port: 0, host: '127.0.0.1', persist: true, dataFile });
+    const syncResponse = await fetch(`${serverTwo.url}/api/v1/sync`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(syncResponse.status, 200);
+    const sync = await syncResponse.json();
+    assert.equal(sync.revision, 7);
+    assert.deepEqual(sync.categories, sync.tags);
+    assert.equal(sync.tags.length, 1);
+    assert.equal(sync.tags[0].name, 'Legacy Tag');
+    assert.equal(sync.tags[0].id, 7);
+    assert.equal(sync.tags[0].createdAt, '2026-01-01T00:00:00Z');
+    assert.equal(sync.tags[0].updatedAt, '2026-01-02T00:00:00Z');
+    const row901 = sync.wordProgress.find((row) => row.dictionaryEntryId === 901);
+    const row902 = sync.wordProgress.find((row) => row.dictionaryEntryId === 902);
+    assert.deepEqual(row901.tagIds, [7]);
+    assert.equal(row901.categoryId, 7);
+    assert.deepEqual(row902.tagIds, []);
+    assert.equal(row902.categoryId, null);
+
+    // Migration is persisted canonically under `tags` without legacy `categories`.
+    const persisted = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    const stored = persisted.sync[userId];
+    assert.ok(Array.isArray(stored.tags));
+    assert.equal(Object.prototype.hasOwnProperty.call(stored, 'categories'), false);
+    assert.deepEqual(stored.tags.map((tag) => tag.name), ['Legacy Tag']);
+    assert.deepEqual(
+      stored.wordProgress.find((row) => row.dictionaryEntryId === 901).tagIds,
+      [7],
+    );
   } finally {
     if (serverOne) await serverOne.close();
     if (serverTwo) await serverTwo.close();

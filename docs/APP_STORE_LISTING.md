@@ -173,7 +173,7 @@ to 17+.
   stored by operator, retention details.
 - [ ] Complete Apple App Privacy nutrition labels and Play **Data safety** form:
   - Data collected/linked: username/account identifier, learning progress (word/story
-    progress, categories, listening misses), custom story prompts/word lists and published
+    progress, tags, listening misses), custom story prompts/word lists and published
     stories, votes/upvotes; microphone/audio data when Practice is enabled and configured.
   - Data shared: TonePerfect (pronunciation scoring audio/results), Fly.io/Cloudflare R2
     hosting, AI content provider for custom stories (prompt/word list/settings — not

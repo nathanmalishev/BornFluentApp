@@ -33,7 +33,7 @@ export function VocabCarPage() {
   const {
     wordProgress,
     dictionary,
-    categories,
+    tags,
     settings,
     language,
     markWord,
@@ -60,11 +60,11 @@ export function VocabCarPage() {
     };
   });
 
-  const categoryById = useMemo(() => {
+  const tagById = useMemo(() => {
     const map = new Map<number, string>();
-    for (const category of categories) map.set(category.id, category.name);
+    for (const tag of tags) map.set(tag.id, tag.name);
     return map;
-  }, [categories]);
+  }, [tags]);
 
   const rows = useMemo<VocabCarWord[]>(() => {
     return Object.values(wordProgress)
@@ -73,6 +73,9 @@ export function VocabCarPage() {
         if (!entry) return null;
         const audioKey =
           typeof entry.audioKey === 'string' ? entry.audioKey.trim() : '';
+        const rawTagIds = Array.isArray(progress.tagIds) ? progress.tagIds : [];
+        const tagIds = rawTagIds.filter((id) => tagById.has(id));
+        const tagNames = tagIds.map((id) => tagById.get(id) as string);
         return {
           dictionaryEntryId: entry.id,
           entry,
@@ -84,11 +87,8 @@ export function VocabCarPage() {
           pinyin: entry.pinyin || '',
           definition: formatDefinitions(entry.definitions),
           status: progress.status,
-          categoryId: progress.categoryId ?? null,
-          categoryName:
-            progress.categoryId != null
-              ? categoryById.get(progress.categoryId) ?? null
-              : null,
+          tagIds,
+          tagNames,
           hskLevel: entry.hskLevel,
           audioKey,
         };
@@ -100,7 +100,7 @@ export function VocabCarPage() {
         if (ua !== ub) return ub.localeCompare(ua);
         return b.dictionaryEntryId - a.dictionaryEntryId;
       });
-  }, [wordProgress, dictionary, categoryById, settings.script, language]);
+  }, [wordProgress, dictionary, tagById, settings.script, language]);
 
   const [step, setStep] = useState<VocabCarStep>('select');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -363,7 +363,16 @@ export function VocabCarPage() {
     const entry = dictionary.byId.get(currentMeta.dictionaryEntryId);
     if (!entry) return null;
     const progress = wordProgress[String(currentMeta.dictionaryEntryId)];
-    const categoryId = progress?.categoryId ?? null;
+    let tagIds: number[];
+    let tagNames: string[];
+    if (progress) {
+      const rawTagIds = Array.isArray(progress.tagIds) ? progress.tagIds : [];
+      tagIds = rawTagIds.filter((id) => tagById.has(id));
+      tagNames = tagIds.map((id) => tagById.get(id) as string);
+    } else {
+      tagIds = currentMeta.tagIds;
+      tagNames = currentMeta.tagNames;
+    }
     return {
       dictionaryEntryId: entry.id,
       entry,
@@ -375,11 +384,8 @@ export function VocabCarPage() {
       pinyin: entry.pinyin || '',
       definition: formatDefinitions(entry.definitions),
       status: progress?.status ?? currentMeta.status,
-      categoryId,
-      categoryName:
-        categoryId != null
-          ? categoryById.get(categoryId) ?? null
-          : currentMeta.categoryName,
+      tagIds,
+      tagNames,
       hskLevel: entry.hskLevel,
       audioKey: currentMeta.mediaKey,
     };
@@ -387,7 +393,7 @@ export function VocabCarPage() {
     currentMeta,
     dictionary,
     wordProgress,
-    categoryById,
+    tagById,
     settings.script,
     language,
   ]);
@@ -451,7 +457,7 @@ export function VocabCarPage() {
           <VocabCarSelectStep
             rows={rows}
             selectedIds={selectedIds}
-            categories={categories}
+            tags={tags}
             language={language}
             onToggleWord={handleToggleWord}
             onSelectWords={handleSelectWords}

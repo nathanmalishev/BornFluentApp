@@ -16,7 +16,7 @@ function wordProgress(dictionaryEntryId: number, status: string, updatedAt = PAS
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: null,
     updatedAt,
   };
@@ -36,7 +36,7 @@ function remoteSyncWord(overrides: Record<string, any> = {}) {
       lapses: 0,
       knownStreak: 1,
       lastReviewedAt: '2030-01-01T00:00:00.000Z',
-      categoryId: null,
+      tagIds: [],
       referenceSentenceId: null,
       updatedAt: '2030-01-01T00:00:00.000Z',
       ...overrides,

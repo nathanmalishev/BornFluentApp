@@ -115,12 +115,19 @@ docs/MOBILE_API_PLAN.md  API contract the app is written against
   `continuousReading`, `flashcardMode`, `shadowReading`, `shadowPauseSeconds`,
   `repeatSentence`, `repeatPauseSeconds`), `updateSettings(patch, {persist?})`,
   `applyThemeChoice(theme)`.
-- Words: `getWordProgress(entryId)`, `markWord(entryId, status, {categoryId?, referenceSentenceId?})`,
+- Words: `getWordProgress(entryId)`, `markWord(entryId, status, {tagIds?, referenceSentenceId?})`,
   `reviewWord(entryId, rating, now?)` → updated progress (Rating `'again'|'hard'|'good'|'easy'`),
-  `importWords(input, {categoryId?, categoryName?, status?, fillCategoryFirst?})` → `{imported, moved, createdEntries, invalid, duplicates, category, entryIds, importedEntryIds}`,
-  `createCategory(name)`, `categories`, `wordProgress`.
-  Due helpers: `dueWords(opts)`, `dueCount(opts)`, `dueCategoryCounts(opts)`,
-  `dueLevelCounts(opts)` — opts `{category?: 'all'|'uncategorized'|id, hskLevel?, now?, limit?}`.
+  `importWords(input, {tagIds?, tagNames?, status?, addToExisting?})` → `{imported, updated, createdEntries, invalid, duplicates, tags, entryIds, importedEntryIds}`,
+  `setWordTags(entryId, tagIds)`, `addWordTag(entryId, tagId)`, `removeWordTag(entryId, tagId)`,
+  `toggleWordTag(entryId, tagId)`, `createTag(name)`, `createTagStrict(name)`,
+  `updateTag(tagId, name)`, `deleteTag(tagId)`, `tags`, `wordProgress` (`tagIds: number[]`).
+  Due helpers: `dueWords(opts)`, `dueCount(opts)`, `dueTagCounts(opts)`, `dueLevelCounts(opts)` —
+  opts `{tags?: 'all'|'untagged'|{tagIds: number[], match: 'any'|'all'}, hskLevel?, now?, limit?}`.
+  `dueTagCounts` returns `{all, untagged, tags: Record<tagId, count>}`.
+- Tags manager route is `/vocab/tags` (legacy `/vocab/categories` canonicalizes). Vocab filters
+  use URL params `filter`, `q`, `tags` (`untagged` or comma-separated ids), `tag_match`
+  (`any|all`), `edit_tags`, `import`; flashcards use `tags`, `tag_match`, `level` plus session
+  params (legacy `category=` is read and canonicalized).
 - Stories: `getStoryProgress(storyId)`, `updateStoryProgress(storyId, attrs)`,
   `storyStats(storyId)` → `{known,total,percent}`, `storyWordCount(storyId)`.
 - Listening: `listeningMisses`, `recordListeningResult(sentenceId, score, passingScore=80)`.
@@ -136,7 +143,7 @@ Ported pure logic (already written + tested, import as needed):
 
 - `src/lib/readerHelpers.ts` (pinyin display/tone classes/segments/font sizes/percent complete/speaker badges/formatTime...). Read its exports & doc comments.
 - `src/lib/srs.ts`, `src/lib/settings.ts` (`validateSettings`).
-- `src/lib/flashcards.ts` (queue/requeue/rating labels/counts/category+level options — check exports).
+- `src/lib/flashcards.ts` (queue/requeue/rating labels/counts/tag+level options for multi-tag ANY/ALL/untagged scopes — check exports).
 - `src/lib/toneGuess.ts` (tone pools, word rounds, sentence rounds, helpers).
 - `src/lib/listening.ts` (listening rounds, available counts, miss logic).
 - `src/lib/catalog.ts` (`loadCatalogJson`, indexes, `storyKnownWordStats`, `storyWordCount`, `formatPublishedDate`).
@@ -175,8 +182,9 @@ to `https://bornfluent.fly.dev` and use `VITE_API_BASE_URL` to point at the mock
 ## Routing & URL state
 
 Use `useSearchParams`/`useParams`/`useNavigate` from `react-router-dom`. Mirror the
-reference URL params exactly (e.g. Library `q, level, category, page`; Flashcards
-`mode, category, level, seed, card, reviewed...`; Listening `level, seed, q, a, s, r, m`;
+reference URL params exactly (e.g. Library `q, level, category, page` (story category);
+Vocab `filter, q, tags, tag_match, edit_tags, import`; Tags manager `edit`;
+Flashcards `mode, tags, tag_match, level, seed, card, ...`; Listening `level, seed, q, a, s, r, m`;
 Tone guess `set, level, seed, q, picked, ans, c, words`; Practice `mode, level, id`;
 Car mode `step, stories, ...`). Prefer replacing the current URL when state changes
 without adding history entries (like `push_patch`).

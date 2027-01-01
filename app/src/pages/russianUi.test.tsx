@@ -140,7 +140,7 @@ describe('Russian UI parity', () => {
     fireEvent.click(byId('vocab-import-toggle')!);
     expect(byId('vocab-import-panel')).toBeInTheDocument();
     expect(byId('vocab-import-panel')).toHaveTextContent(
-      'Paste Russian words separated by commas and choose a category.',
+      'Paste Russian words separated by commas and choose zero or more tags.',
     );
     expect(byId('vocab-import-words')).toHaveAttribute('placeholder', 'мама, папа, книга');
 

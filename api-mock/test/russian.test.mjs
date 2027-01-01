@@ -279,7 +279,7 @@ test('Russian listening grade/misses and practice gating', async () => {
   assert.equal(assess.json.error.code, 'assessment_unavailable');
 });
 
-test('Russian sync state is language-scoped while revision/settings/categories stay shared', async () => {
+test('Russian sync state is language-scoped while revision/settings/tags stay shared', async () => {
   const ruBefore = await request('/api/v1/sync?language=ru', { token: demoToken });
   assert.equal(ruBefore.status, 200);
   assert.equal(ruBefore.json.wordProgress.length, 0);
@@ -324,13 +324,18 @@ test('Russian sync state is language-scoped while revision/settings/categories s
   assert.equal(postRu.status, 200);
   assert.equal(postRu.json.serverState.wordProgress.length, 1);
   assert.equal(postRu.json.serverState.wordProgress[0].dictionaryEntryId, 777);
-  assert.equal(postRu.json.serverState.categories.length, 1);
+  assert.deepEqual(postRu.json.serverState.wordProgress[0].tagIds, []);
+  assert.equal(postRu.json.serverState.wordProgress[0].categoryId, null);
+  assert.equal(postRu.json.serverState.tags.length, 1);
+  assert.equal(postRu.json.serverState.tags[0].name, 'Shared');
+  assert.deepEqual(postRu.json.serverState.categories, postRu.json.serverState.tags);
 
   const zhAfter = await request('/api/v1/sync', { token: demoToken });
   assert.equal(zhAfter.json.revision, postRu.json.revision);
   assert.ok(!zhAfter.json.wordProgress.some((r) => r.dictionaryEntryId === 777));
   assert.ok(zhAfter.json.wordProgress.length === 6);
-  assert.equal(zhAfter.json.categories.length, 1, 'categories are shared');
+  assert.equal(zhAfter.json.tags.length, 1, 'tags are shared');
+  assert.deepEqual(zhAfter.json.categories, zhAfter.json.tags);
 
   const zhPost = await request('/api/v1/sync', {
     method: 'POST',

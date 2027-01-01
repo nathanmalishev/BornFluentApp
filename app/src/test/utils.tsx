@@ -146,6 +146,7 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
         revision: 0,
         settings: null,
         wordProgress: [],
+        tags: [],
         categories: [],
         storyProgress: [],
         listeningMisses: [],
@@ -153,7 +154,7 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       };
     }
     if (path === '/api/v1/sync' && method === 'POST') {
-      return { revision: 1, applied: 0, serverState: { revision: 1, settings: null, wordProgress: [], categories: [], storyProgress: [], listeningMisses: [], votes: [] } };
+      return { revision: 1, applied: 0, serverState: { revision: 1, settings: null, wordProgress: [], tags: [], categories: [], storyProgress: [], listeningMisses: [], votes: [] } };
     }
     if (path === '/api/v1/community/stories' && method === 'GET') {
       return { stories: isRu ? testRuCommunityStories : [], liked: [] };
@@ -338,7 +339,7 @@ export async function renderApp(opts: RenderAppOptions = {}) {
       settings: {},
       wordProgress: {},
       storyProgress: {},
-      categories: [],
+      tags: [],
       listeningMisses: {},
       offline: { autoCacheStories: true, vocabDownload: { status: 'idle', downloaded: 0, total: 0, failed: 0, updatedAt: null } },
       ...state,
@@ -355,7 +356,7 @@ export async function renderApp(opts: RenderAppOptions = {}) {
       settings: {},
       wordProgress: {},
       storyProgress: {},
-      categories: [],
+      tags: [],
       listeningMisses: {},
       offline: { autoCacheStories: true, vocabDownload: { status: 'idle', downloaded: 0, total: 0, failed: 0, updatedAt: null } },
       ...state,
@@ -370,7 +371,7 @@ export async function renderApp(opts: RenderAppOptions = {}) {
       settings: {},
       wordProgress: {},
       storyProgress: {},
-      categories: [],
+      tags: [],
       listeningMisses: {},
       customDictionaryEntries: [],
       offline: {

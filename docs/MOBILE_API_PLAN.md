@@ -42,9 +42,10 @@ and catalog refresh.
 continuousReading, flashcardMode, shadowReading, shadowPauseSeconds, repeatSentence,
 repeatPauseSeconds}`.
 `WordProgress` — `{dictionaryEntryId, status, dueAt, intervalDays, easeFactor, reps, lapses,
-knownStreak, lastReviewedAt, categoryId, referenceSentenceId}`.
+knownStreak, lastReviewedAt, tagIds, categoryId, referenceSentenceId}` (`tagIds` is the sorted
+array of tag ids; `categoryId` is the legacy alias for the first tag or null).
 `StoryProgress` — `{storyId, chapterId, sentenceId, percentComplete, completedAt, lastReadAt}`.
-`Category` — `{id, name}`.
+`Tag` — `{id, name, createdAt, updatedAt}` (legacy `categories` payloads/aliases use the same shape).
 `ListeningMiss` — `{sentenceId, missCount, lastScore, lastMissedAt}`.
 `Story` (mobile catalog shape — same as `app/public/content/catalog.json`):
 `{id, slug, titleZh, titleEn, description, hskLevel, source, status, publishedAt, cast,
@@ -55,7 +56,7 @@ startMs, endMs, dictionaryEntryId}]}]}]}`.
 `DictionaryEntry` — `{id, simplified, traditional, pinyin, definitions, hskLevel, pos,
 frequencyRank, audioKey}`.
 `CustomStoryRequest` — `{id, title, kind, format, prompt, hskLevel, maxStoryTokens,
-creditsCharged, vocabPreference, voice, wordList, categoryId, status, error, storyId,
+creditsCharged, vocabPreference, voice, wordList, status, error, storyId,
 createdAt, updatedAt}`.
 
 ---
@@ -69,7 +70,7 @@ All `/api/v1` endpoints accept an optional `language` query parameter. Missing o
 - **Levels:** Chinese uses `hskLevel` 1..9 (`HSK n`); Russian uses 1..6 (`A1`..`C2`). `GET /listening/misses` returns `missed_counts` keys `"1".."6"` for `ru` (1..9 for `zh`); `GET /community/levels` returns levels 1..6 for `ru`.
 - **Community / custom:** stories, liked items and custom requests are filtered by the request language. `GET /custom/options` returns Russian voices (`ru-RU-SvetlanaNeural`, `ru-RU-DariyaNeural`, `ru-RU-DmitryNeural`); Russian word-list validation recognizes Cyrillic/hyphenated forms and levels 1..6; custom requests validate `hsk_level` 1..6 and default to Svetlana.
 - **Listening / practice:** grading resolves sentence IDs in the current language namespace. `GET /practice/config` returns `{enabled:false}` for Russian; `POST /practice/assess` returns `503 assessment_unavailable` after validation.
-- **Sync:** `GET/POST /sync` filters `wordProgress`, `storyProgress` and `listeningMisses` by language. `revision`, `settings`, `categories` and `votes` are global per user. Listening clear tombstones/watermarks are per language. `settings` remains the same 13-key wire object (no `defaultLanguage`); Russian reuses `pinyinMode` for stress-mark mode.
+- **Sync:** `GET/POST /sync` filters `wordProgress`, `storyProgress` and `listeningMisses` by language. `revision`, `settings`, `tags` (legacy `categories`) and `votes` are global per user. Listening clear tombstones/watermarks are per language. `settings` remains the same 13-key wire object (no `defaultLanguage`); Russian reuses `pinyinMode` for stress-mark mode.
 - **Local mock:** `api-mock` implements all of the above for local dev/tests (`api-mock/test/russian.test.mjs`).
 
 ## 2. Authentication
@@ -131,12 +132,31 @@ a snapshot. Conflict rule: last-write-wins per record using client `updatedAt` (
 
 | Method | Path | Auth | Request | Response |
 |---|---|---|---|---|
-| GET | `/api/v1/sync` | Bearer | — | `{revision, settings, wordProgress: [...], categories: [...], storyProgress: [...], listeningMisses: [...], votes: [...]}` |
-| POST | `/api/v1/sync` | Bearer | `{baseRevision, settings?, wordProgress?: [...], categories?: [...], deleteCategories?: [id], storyProgress?: [...], listeningMisses?: [...], deleteListeningMisses?: [sentenceId]}` | `{revision, applied: n, serverState: same as GET}` |
+| GET | `/api/v1/sync` | Bearer | — | `{revision, settings, wordProgress: [...], tags: [...], categories: [...], storyProgress: [...], listeningMisses: [...], votes: [...]}` |
+| POST | `/api/v1/sync` | Bearer | `{baseRevision, settings?, wordProgress?: [...], tags?: [...], categories?: [...], deleteTags?: [id], deleteCategories?: [id], storyProgress?: [...], listeningMisses?: [...], deleteListeningMisses?: [sentenceId]}` | `{revision, applied: n, serverState: same as GET}` |
 
 - Upserts are keyed like the DB unique indexes: word progress by `dictionaryEntryId`; story
-  progress by `storyId`; category by `id`/name; listening miss by `sentenceId`.
+  progress by `storyId`; tag by name (client tag ids are mapped to canonical server ids in the
+  same response); listening miss by `sentenceId`.
   `deleteListeningMisses` removes cleared misses (sent when a listening answer passes).
+- Tags: the device app dual-writes identical `tags` and legacy `categories` arrays and
+  `wordProgress[].tagIds` plus legacy `categoryId` (first tag id / null). `tags` is preferred
+  when both are present. `tagIds: []` clears tags, `tagIds: null` or absent leaves them
+  unchanged; malformed values skip the row. The backend never processes `deleteTags`/
+  `deleteCategories`; the device app never sends delete lists and instead keeps durable
+  local-only suppression tombstones until a server delete API exists (re-creating/renaming a
+  tag clears its tombstone).
+- Local tag identity: locally created tags use a reserved temporary id range
+  (`>= 1_000_000_000`) until the server assigns canonical ids. Sync responses adopt canonical
+  ids by name (relocating legacy positive-id collisions), rewriting pending outbox word/tag
+  references without changing `updatedAt`. Any tag referenced by a pending word row is re-sent
+  in the same batch so the server can map client ids; the device never relies on client ids
+  surviving across requests.
+- Legacy outbox migration: pending `wordProgress` rows stored with `categoryId` are converted to
+  `tagIds` (`[categoryId]` or `[]`) during outbox normalization, so pre-upgrade edits preserve
+  assignments and never flush an accidental `tagIds: []` clear.
+- Backup v2 export is additive: it writes `tags` + `tagIds` and legacy aliases `categories` +
+  per-word `categoryId`; import accepts either shape.
 - Recompute/augment word progress fields client-side with the same SRS algorithm
   (`Vocabulary.Srs`); server accepts final `status, due_at, interval_days, ease_factor, reps,
   lapses, known_streak, last_reviewed_at`.
@@ -175,7 +195,7 @@ Custom story payloads must include `accept_terms` gating behavior identical to t
 |---|---|---|---|---|
 | GET | `/api/v1/custom/options` | Bearer | — | `{voices: [{id, label}], max_story_tokens: {min: 30, max: 500, default: 90}, credit_cost_per_token: 1}` |
 | POST | `/api/v1/custom/word-list/validate` | Bearer | `{text}` | `{recognized: [word], unrecognized: [word], hsk_level_hint: {suggested: level?, words: [{word, level}]?, message?}}` |
-| POST | `/api/v1/custom/requests` | Bearer | `{kind, format, title?, prompt?, word_list_text?, hsk_level, vocab_preference, voice, max_story_tokens, category_id?}` | `201 {request: CustomStoryRequest}` |
+| POST | `/api/v1/custom/requests` | Bearer | `{kind, format, title?, prompt?, word_list_text?, hsk_level, vocab_preference, voice, max_story_tokens}` (legacy `category_id` accepted/ignored) | `201 {request: CustomStoryRequest}` |
 | GET | `/api/v1/custom/requests` | Bearer | `?limit=` | `{requests: [CustomStoryRequest], credits: n}` |
 | GET | `/api/v1/custom/requests/:id` | Bearer | — | `{request: CustomStoryRequest}` |
 
@@ -183,8 +203,8 @@ Custom story payloads must include `accept_terms` gating behavior identical to t
   `hsk_level_hint/2`; return the same recognized/unrecognized semantics as the wizard.
 - Create uses `CustomStories.create_request/3` (checks terms acceptance, reserves credits,
   enqueues `GenerateStoryWorker`). Validation errors → `422` error envelope with `fields`.
-- `kind: "known_words"` also accepts an optional `prompt`, a `word_list_text` containing the
-  selected saved words (e.g. from the chosen category), and an optional `category_id`.
+- `kind: "known_words"` also accepts an optional `prompt` and a `word_list_text` containing the
+  selected saved words (filtered client-side by tags in the app).
   Clients pick a story length preset (Short/Medium/Long/Super Long) and send the matching
   `max_story_tokens` budget; credits are reserved against that budget and rejected with
   `fields.credits` when the balance is insufficient.

@@ -189,11 +189,11 @@ export function MorePage() {
               accent: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
             },
             {
-              id: 'categories',
-              title: 'Categories',
-              description: 'Organize saved words into study groups.',
-              to: '/vocab/categories',
-              icon: 'hero-folder',
+              id: 'tags',
+              title: 'Tags',
+              description: 'Organize saved words with tags.',
+              to: '/vocab/tags',
+              icon: 'hero-tag',
               accent: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
             },
           ]

@@ -1,39 +1,38 @@
 import { describe, expect, it } from "vitest";
 import type { DictionaryEntry } from "./types";
+import type { Tag } from "./store";
 import {
   AGAIN_REQUEUE_GAP,
   HARD_REQUEUE_MAX_GAP,
   HARD_REQUEUE_MIN_GAP,
   SESSION_LIMIT,
+  URL_PARAM_KEYS,
   applyFlashcardRating,
   buildFlashcardSession,
+  buildReviewParams,
   buildSessionParams,
   cardParamValue,
-  categoryLabel,
-  categoryOptionCount,
-  categoryOptionLabel,
-  categoryOptions,
-  categoryScope,
-  categorySelectOptions,
-  dueCategoryCounts,
-  dueLevelCounts,
   dueLabel,
+  dueLevelCounts,
+  dueTagCounts,
   dueWords,
   emptyRatings,
   emptyStateTitle,
   entryMatches,
   formatInterval,
-  hasUncategorizedWords,
-  inCategoryScope,
+  hasUntaggedWords,
   inHskScope,
+  inTagScope,
   insertRequeued,
   intervalLabel,
   levelDotClass,
   levelOptions,
   modeOptions,
-  normalizeCategory,
+  normalizeLegacyCategoryParam,
   normalizeLevel,
   normalizeMode,
+  normalizeTagMatch,
+  normalizeTagsParam,
   parseCardParam,
   parseIdList,
   parseRatingCounts,
@@ -47,6 +46,8 @@ import {
   revealCard,
   sessionCapacity,
   shuffleEntries,
+  tagFilterLabel,
+  tagScope,
   truthy,
   type FlashcardProgress,
   type FlashcardSession,
@@ -55,6 +56,12 @@ import { createWordProgress } from "./srs";
 
 const now = new Date("2026-01-15T12:00:00Z");
 const past = new Date("2026-01-14T12:00:00Z");
+
+const TAGS: Tag[] = [
+  { id: 1, name: "Food", createdAt: "2026-01-01T00:00:00Z" },
+  { id: 2, name: "Travel", createdAt: "2026-01-01T00:00:00Z" },
+  { id: 3, name: "Verbs", createdAt: "2026-01-01T00:00:00Z" },
+];
 
 let nextEntryId = 1;
 let nextProgressId = 1;
@@ -76,21 +83,20 @@ function makeProgress(
   attrs: {
     status?: FlashcardProgress["status"];
     dueAt?: Date | null;
-    categoryId?: number | null;
+    tagIds?: number[];
   } = {},
 ): FlashcardProgress {
   return createWordProgress(entry.id, attrs.status ?? "needs_practice", {
     id: nextProgressId++,
-    dueAt:
-      attrs.dueAt !== undefined ? attrs.dueAt : past,
-    categoryId: attrs.categoryId ?? null,
+    dueAt: attrs.dueAt !== undefined ? attrs.dueAt : past,
+    tagIds: attrs.tagIds ?? [],
     dictionaryEntry: entry,
   }) as FlashcardProgress;
 }
 
 function makeDeck(
   count: number,
-  attrs: { hskLevel?: number | null; categoryId?: number | null } = {},
+  attrs: { hskLevel?: number | null; tagIds?: number[] } = {},
 ): { entries: DictionaryEntry[]; rows: FlashcardProgress[] } {
   const entries: DictionaryEntry[] = [];
   const rows: FlashcardProgress[] = [];
@@ -102,7 +108,7 @@ function makeDeck(
       definitions: [`meaning ${nextEntryId}`],
     });
     entries.push(entry);
-    rows.push(makeProgress(entry, { categoryId: attrs.categoryId ?? null }));
+    rows.push(makeProgress(entry, { tagIds: attrs.tagIds ?? [] }));
   }
   return { entries, rows };
 }
@@ -111,18 +117,15 @@ function currentId(session: FlashcardSession): number {
   return session.current!.dictionaryEntryId;
 }
 
-function asNumberMapCounts(
-  counts: Record<number, number>,
-): Record<number, number> {
-  return counts;
-}
-
 describe("constants/helpers", () => {
   it("exposes session limits and parse helpers", () => {
     expect(SESSION_LIMIT).toBe(50);
     expect(AGAIN_REQUEUE_GAP).toBe(2);
     expect(HARD_REQUEUE_MIN_GAP).toBe(2);
     expect(HARD_REQUEUE_MAX_GAP).toBe(4);
+    expect(URL_PARAM_KEYS).toContain("tags");
+    expect(URL_PARAM_KEYS).toContain("tag_match");
+    expect(URL_PARAM_KEYS).not.toContain("category");
     expect(parseSeed("42")).toBe(42);
     expect(parseSeed(0)).toBeNull();
     expect(parseSeed("abc")).toBeNull();
@@ -182,12 +185,8 @@ describe("constants/helpers", () => {
     expect(ratingIntervalLabel({}, "good", now)).toBe("1d");
     expect(ratingIntervalLabel({}, "easy", now)).toBe("4d");
 
-    expect(
-      dueLabel({ status: "known", dueAt: past }, now),
-    ).toBe("Not scheduled");
-    expect(dueLabel({ status: "learning", dueAt: null }, now)).toBe(
-      "No due date",
-    );
+    expect(dueLabel({ status: "known", dueAt: past }, now)).toBe("Not scheduled");
+    expect(dueLabel({ status: "learning", dueAt: null }, now)).toBe("No due date");
     expect(dueLabel({ status: "learning", dueAt: now }, now)).toBe("Due now");
     expect(
       dueLabel({ status: "learning", dueAt: new Date(now.getTime() + 30_000) }, now),
@@ -221,110 +220,193 @@ describe("constants/helpers", () => {
   });
 });
 
+describe("tag params and scopes", () => {
+  it("normalizes tags params, match mode and legacy category params", () => {
+    expect(normalizeTagsParam("2,1,2,999,0,-1", TAGS, true)).toEqual({
+      tagIds: [1, 2],
+      untagged: false,
+    });
+    expect(normalizeTagsParam("3, 1", TAGS, false)).toEqual({
+      tagIds: [1, 3],
+      untagged: false,
+    });
+    expect(normalizeTagsParam("1，2", TAGS, true)).toEqual({
+      tagIds: [1, 2],
+      untagged: false,
+    });
+    expect(normalizeTagsParam("untagged,1", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: true,
+    });
+    expect(normalizeTagsParam("untagged,1", TAGS, false)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+    expect(normalizeTagsParam("untagged", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: true,
+    });
+    expect(normalizeTagsParam("all", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+    expect(normalizeTagsParam("", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+    expect(normalizeTagsParam(null, TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+
+    expect(normalizeLegacyCategoryParam("1", TAGS, true)).toEqual({
+      tagIds: [1],
+      untagged: false,
+    });
+    expect(normalizeLegacyCategoryParam("999", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+    expect(normalizeLegacyCategoryParam("uncategorized", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: true,
+    });
+    expect(normalizeLegacyCategoryParam("uncategorized", TAGS, false)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+    expect(normalizeLegacyCategoryParam("all", TAGS, true)).toEqual({
+      tagIds: [],
+      untagged: false,
+    });
+
+    expect(normalizeTagMatch("all")).toBe("all");
+    expect(normalizeTagMatch("any")).toBe("any");
+    expect(normalizeTagMatch("bogus")).toBe("any");
+
+    expect(tagScope([], false)).toBe("all");
+    expect(tagScope([], true)).toBe("untagged");
+    expect(tagScope([2, 1], false, "all")).toEqual({
+      tagIds: [1, 2],
+      match: "all",
+    });
+    expect(tagScope([2, 1], false, "any")).toEqual({
+      tagIds: [1, 2],
+      match: "any",
+    });
+
+    expect(tagFilterLabel([TAGS[0], TAGS[1]], false)).toBe("Food, Travel");
+    expect(tagFilterLabel([], true)).toBe("Untagged");
+    expect(tagFilterLabel([], false)).toBeNull();
+  });
+
+  it("matches ANY / ALL / untagged tag scopes", () => {
+    expect(inTagScope({ tagIds: [1, 2] }, "all")).toBe(true);
+    expect(inTagScope({ tagIds: [] }, "all")).toBe(true);
+    expect(inTagScope({ tagIds: [] }, "untagged")).toBe(true);
+    expect(inTagScope({ tagIds: undefined }, "untagged")).toBe(true);
+    expect(inTagScope({ tagIds: [1] }, "untagged")).toBe(false);
+    expect(inTagScope({ tagIds: [1, 2] }, { tagIds: [2, 3], match: "any" })).toBe(true);
+    expect(inTagScope({ tagIds: [1] }, { tagIds: [2, 3], match: "any" })).toBe(false);
+    expect(inTagScope({ tagIds: [1, 2] }, { tagIds: [1, 2], match: "all" })).toBe(true);
+    expect(inTagScope({ tagIds: [1] }, { tagIds: [1, 2], match: "all" })).toBe(false);
+    expect(inTagScope({ tagIds: [9] }, { tagIds: [], match: "all" })).toBe(true);
+  });
+
+  it("builds tag-based empty state titles (and keeps legacy category calls working)", () => {
+    expect(emptyStateTitle(null, false, 2)).toBe("No HSK 2 words due");
+    expect(emptyStateTitle("Food", false, 2)).toBe("No HSK 2 words due in Food");
+    expect(emptyStateTitle(null, false, null)).toBe("No words due");
+    expect(emptyStateTitle(null, true, null)).toBe("No words due in Untagged");
+    expect(emptyStateTitle("Untagged", true, 2)).toBe("No HSK 2 words due in Untagged");
+    expect(emptyStateTitle("Food", false, 2, true)).toBe("No HSK 2 words in Food");
+    expect(emptyStateTitle("Food", false, null, true)).toBe("No words in Food");
+    expect(emptyStateTitle(null, false, null, true)).toBe("No saved words");
+    expect(emptyStateTitle(null, false, 1, false, "ru")).toBe("No A1 words due");
+    expect(emptyStateTitle("Food", false, 2, false, "ru")).toBe("No A2 words due in Food");
+    expect(emptyStateTitle("all", null, 2)).toBe("No HSK 2 words due");
+    expect(emptyStateTitle("1", "Food", 2, false, "ru")).toBe("No A2 words due in Food");
+  });
+});
+
 describe("deck filtering and counts", () => {
-  it("filters due rows by status, time, category, HSK level and limit", () => {
+  it("filters due rows by status, time, tag scope, HSK level and limit", () => {
     const a = makeEntry({ hskLevel: 1 });
     const b = makeEntry({ hskLevel: 2 });
+    const c = makeEntry({ hskLevel: 1 });
     const rows = [
-      makeProgress(a, { dueAt: new Date(past.getTime() - 1000), categoryId: 1 }),
-      makeProgress(b, { dueAt: past, categoryId: null }),
-      makeProgress(a, { status: "known", dueAt: past }),
-      makeProgress(a, { status: "learning", dueAt: new Date(now.getTime() + 1000) }),
-      makeProgress(b, { status: "learning", dueAt: null }),
+      makeProgress(a, { dueAt: new Date(past.getTime() - 1000), tagIds: [1, 2] }),
+      makeProgress(b, { dueAt: past, tagIds: [1] }),
+      makeProgress(a, { dueAt: past, tagIds: [] }),
+      makeProgress(c, { status: "known", dueAt: past, tagIds: [1] }),
+      makeProgress(b, { status: "learning", dueAt: new Date(now.getTime() + 1000), tagIds: [2] }),
+      makeProgress(b, { status: "learning", dueAt: null, tagIds: [] }),
     ];
-    expect(dueWords(rows, { now }).length).toBe(2);
-    expect(dueWords(rows, { now, category: 1 }).length).toBe(1);
-    expect(dueWords(rows, { now, category: "uncategorized" }).length).toBe(1);
+    expect(dueWords(rows, { now }).length).toBe(3);
+    expect(dueWords(rows, { now, tags: { tagIds: [1, 2], match: "any" } }).length).toBe(2);
+    expect(dueWords(rows, { now, tags: { tagIds: [1, 2], match: "all" } }).length).toBe(1);
+    expect(dueWords(rows, { now, tags: { tagIds: [2], match: "any" } }).length).toBe(1);
+    expect(dueWords(rows, { now, tags: "untagged" }).length).toBe(1);
     expect(dueWords(rows, { now, hskLevel: 2 }).length).toBe(1);
     expect(dueWords(rows, { now, limit: 1 }).length).toBe(1);
+    expect(dueWords(rows, { now, includeNotDue: true }).length).toBe(6);
 
-    expect(inCategoryScope({ categoryId: null }, "all")).toBe(true);
-    expect(inCategoryScope({ categoryId: null }, "uncategorized")).toBe(true);
-    expect(inCategoryScope({ categoryId: 3 }, 3)).toBe(true);
-    expect(inCategoryScope({ categoryId: 3 }, 4)).toBe(false);
+    expect(hasUntaggedWords(rows)).toBe(true);
+    expect(hasUntaggedWords([makeProgress(a, { tagIds: [1] })])).toBe(false);
     expect(inHskScope(makeProgress(a), null)).toBe(true);
     expect(inHskScope(makeProgress(a), 1)).toBe(true);
     expect(inHskScope(makeProgress(a), 2)).toBe(false);
     expect(inHskScope(makeProgress(b), 2)).toBe(true);
-    expect(hasUncategorizedWords(rows)).toBe(true);
-    expect(hasUncategorizedWords([makeProgress(a, { categoryId: 1 })])).toBe(false);
   });
 
-  it("computes due category/level counts and option helpers", () => {
+  it("computes due tag/level counts respecting tag scope", () => {
     const a = makeEntry({ hskLevel: 1 });
     const b = makeEntry({ hskLevel: 2 });
     const rows = [
-      makeProgress(a, { categoryId: 1 }),
-      makeProgress(b, { categoryId: 1 }),
-      makeProgress(a, { categoryId: null }),
-      makeProgress(b, { status: "known", categoryId: 1 }),
+      makeProgress(a, { tagIds: [1, 2] }),
+      makeProgress(b, { tagIds: [1] }),
+      makeProgress(a, { tagIds: [] }),
+      makeProgress(b, { status: "known", tagIds: [1] }),
     ];
-    expect(dueCategoryCounts(rows, { now })).toEqual({
+    expect(dueTagCounts(rows, { now })).toEqual({
       all: 3,
-      uncategorized: 1,
-      categories: { 1: 2 },
+      untagged: 1,
+      tags: { 1: 2, 2: 1 },
     });
-    expect(dueCategoryCounts(rows, { now, hskLevel: 2 })).toEqual({
+    expect(dueTagCounts(rows, { now, hskLevel: 2 })).toEqual({
       all: 1,
-      uncategorized: 0,
-      categories: { 1: 1 },
+      untagged: 0,
+      tags: { 1: 1 },
+    });
+    expect(dueTagCounts(rows, { now, includeNotDue: true })).toEqual({
+      all: 4,
+      untagged: 1,
+      tags: { 1: 3, 2: 1 },
     });
     expect(dueLevelCounts(rows, { now })).toEqual({
       all: 3,
       levels: { 1: 2, 2: 1 },
     });
-    expect(dueLevelCounts(rows, { now, category: "uncategorized" })).toEqual({
+    expect(dueLevelCounts(rows, { now, tags: { tagIds: [1], match: "any" } })).toEqual({
+      all: 2,
+      levels: { 1: 1, 2: 1 },
+    });
+    expect(dueLevelCounts(rows, { now, tags: "untagged" })).toEqual({
+      all: 1,
+      levels: { 1: 1 },
+    });
+    expect(dueLevelCounts(rows, { now, tags: { tagIds: [1, 2], match: "all" } })).toEqual({
       all: 1,
       levels: { 1: 1 },
     });
     expect(levelOptions(dueLevelCounts(rows, { now }), 4)).toEqual([1, 2, 4]);
-
-    const categories = [
-      { id: 1, name: "Food" },
-      { id: 2, name: "Travel" },
-    ];
-    const options = categoryOptions(
-      categories,
-      { all: 3, uncategorized: 1, categories: { 1: 2 } },
-      true,
-    );
-    expect(options).toEqual([
-      { id: "all", label: "All categories", count: 3 },
-      { id: "uncategorized", label: "Uncategorized", count: 1 },
-      { id: "1", label: "Food", count: 2 },
-      { id: "2", label: "Travel", count: 0 },
-    ]);
-    expect(categoryOptionLabel(options, "1")).toBe("Food");
-    expect(categoryOptionLabel(options, "missing")).toBe("All categories");
-    expect(categoryOptionCount(options, "2")).toBe(0);
-    expect(categorySelectOptions(options)[1]).toEqual([
-      "Uncategorized (1)",
-      "uncategorized",
-    ]);
-    expect(normalizeCategory("1", categories, true)).toBe("1");
-    expect(normalizeCategory("2", categories, false)).toBe("2");
-    expect(normalizeCategory("999", categories, true)).toBe("all");
-    expect(normalizeCategory("uncategorized", categories, true)).toBe(
-      "uncategorized",
-    );
-    expect(normalizeCategory("uncategorized", categories, false)).toBe("all");
-    expect(normalizeCategory("99", categories, true)).toBe("all");
-    expect(categoryScope("uncategorized")).toBe("uncategorized");
-    expect(categoryScope("2")).toBe(2);
-    expect(categoryLabel("all", categories[0])).toBeNull();
-    expect(categoryLabel("uncategorized", null)).toBe("Uncategorized");
-    expect(categoryLabel("1", categories[0])).toBe("Food");
-    expect(emptyStateTitle("all", null, 2)).toBe("No HSK 2 words due");
-    expect(emptyStateTitle("1", "Food", 2)).toBe("No HSK 2 words due in Food");
-    expect(emptyStateTitle("1", "Food", null)).toBe("No words due in Food");
-    expect(emptyStateTitle("all", null, null)).toBe("No words due");
   });
 
-  it("reviews every word in a category when all-review mode is enabled", () => {
+  it("reviews every word in a tag scope when all-review mode is enabled", () => {
     const rows: FlashcardProgress[] = [];
     for (let i = 0; i < 58; i += 1) {
       const entry = makeEntry({ hskLevel: 1 });
-      const categoryId = i < 56 ? 1 : 2;
+      const tagIds = i < 56 ? (i < 20 ? [1, 2] : [1]) : [2];
       const statuses: Array<FlashcardProgress["status"]> = [
         "needs_practice",
         "learning",
@@ -336,27 +418,22 @@ describe("deck filtering and counts", () => {
         i % 2 === 0
           ? past
           : new Date(now.getTime() + (i + 1) * 86_400_000);
-      rows.push(makeProgress(entry, { status, dueAt, categoryId }));
+      rows.push(makeProgress(entry, { status, dueAt, tagIds }));
     }
 
     const session = buildFlashcardSession(
       rows,
-      { category: "1", all: "true" },
-      {
-        now,
-        randomSeed: 7,
-        categories: [
-          { id: 1, name: "Food" },
-          { id: 2, name: "Travel" },
-        ],
-      },
+      { tags: "1", all: "true" },
+      { now, randomSeed: 7, tags: TAGS },
     );
     expect(session.reviewAll).toBe(true);
+    expect(session.tagIds).toEqual([1]);
+    expect(session.untagged).toBe(false);
+    expect(session.tagMatch).toBe("any");
+    expect(session.tagLabel).toBe("Food");
     expect(session.total).toBe(56);
     expect(session.queue).toHaveLength(56);
-    expect(
-      session.queue.every((row) => row.categoryId === 1),
-    ).toBe(true);
+    expect(session.queue.every((row) => (row.tagIds ?? []).includes(1))).toBe(true);
     expect(new Set(session.queue.map((row) => row.dictionaryEntryId)).size).toBe(56);
 
     const revealed = revealCard(session);
@@ -364,20 +441,86 @@ describe("deck filtering and counts", () => {
     const rated = applyFlashcardRating(revealed, "good", firstId, now);
     const params = buildSessionParams(rated);
     expect(params.all).toBe("true");
-    expect(params.category).toBe("1");
+    expect(params.tags).toBe("1");
+    expect(params.tag_match).toBeUndefined();
+    expect(params.category).toBeUndefined();
 
     const restored = buildFlashcardSession(rated.progressRows, params, {
       now,
-      categories: [
-        { id: 1, name: "Food" },
-        { id: 2, name: "Travel" },
-      ],
+      tags: TAGS,
     });
     expect(restored.total).toBe(56);
     expect(restored.queue).toHaveLength(55);
     expect(restored.queue.some((row) => row.dictionaryEntryId === firstId)).toBe(false);
   });
 
+  it("canonicalizes legacy category= links into tags and untagged", () => {
+    const food = makeEntry({ hskLevel: 1 });
+    const travel = makeEntry({ hskLevel: 2 });
+    const untagged = makeEntry({ hskLevel: 1 });
+    const rows = [
+      makeProgress(food, { tagIds: [1] }),
+      makeProgress(travel, { tagIds: [2] }),
+      makeProgress(untagged, { tagIds: [] }),
+    ];
+
+    let session = buildFlashcardSession(
+      rows,
+      { category: "1" },
+      { now, randomSeed: 1, tags: TAGS },
+    );
+    expect(session.tagIds).toEqual([1]);
+    expect(session.tagLabel).toBe("Food");
+    expect(session.tagScope).toEqual({ tagIds: [1], match: "any" });
+    expect(session.queue.map((row) => row.dictionaryEntryId)).toEqual([food.id]);
+    let params = buildSessionParams(session);
+    expect(params.tags).toBe("1");
+    expect(params.category).toBeUndefined();
+
+    session = buildFlashcardSession(
+      rows,
+      { category: "uncategorized" },
+      { now, randomSeed: 2, tags: TAGS },
+    );
+    expect(session.untagged).toBe(true);
+    expect(session.tagIds).toEqual([]);
+    expect(session.tagLabel).toBe("Untagged");
+    expect(session.tagScope).toBe("untagged");
+    expect(session.queue.map((row) => row.dictionaryEntryId)).toEqual([untagged.id]);
+    params = buildSessionParams(session);
+    expect(params.tags).toBe("untagged");
+    expect(params.category).toBeUndefined();
+
+    session = buildFlashcardSession(
+      rows,
+      { category: "1", all: "true" },
+      { now, randomSeed: 3, tags: TAGS },
+    );
+    expect(session.reviewAll).toBe(true);
+    expect(session.tagIds).toEqual([1]);
+    params = buildSessionParams(session);
+    expect(params.tags).toBe("1");
+    expect(params.all).toBe("true");
+    expect(params.category).toBeUndefined();
+
+    // New-style tags param wins over stale legacy category param.
+    session = buildFlashcardSession(
+      rows,
+      { tags: "2", category: "1" },
+      { now, randomSeed: 4, tags: TAGS },
+    );
+    expect(session.tagIds).toEqual([2]);
+
+    // Unknown legacy ids canonicalize to unfiltered.
+    session = buildFlashcardSession(
+      rows,
+      { category: "999" },
+      { now, randomSeed: 5, tags: TAGS },
+    );
+    expect(session.tagIds).toEqual([]);
+    expect(session.untagged).toBe(false);
+    expect(session.tagScope).toBe("all");
+  });
 });
 
 describe("queue helpers", () => {
@@ -451,6 +594,8 @@ describe("flashcard session", () => {
     expect(session.current).toBeNull();
     expect(session.queue).toEqual([]);
     expect(session.total).toBe(0);
+    expect(session.tagLabel).toBeNull();
+    expect(session.tagScope).toBe("all");
     expect(dueWords(rows, { now })).toEqual([]);
     const done = buildFlashcardSession(rows, { card: "done" }, { now, randomSeed: 1 });
     expect(done.finished).toBe(true);
@@ -630,7 +775,11 @@ describe("flashcard session", () => {
     const hardOrder = params.order!.split(",").map(Number);
     expect(hardOrder).toHaveLength(4);
     expect(params.requeue).toBe(String(initialCurrent));
-    expect(hardOrder[hardOrder.length - 1]).toBe(initialCurrent);
+    const expectedHardIndex = Math.min(
+      requeueGap("hard", 1, initialCurrent),
+      3,
+    );
+    expect(hardOrder[expectedHardIndex]).toBe(initialCurrent);
     expect(session.current!.dictionaryEntryId).toBe(hardOrder[0]);
 
     const restored = buildFlashcardSession(session.progressRows, params, { now });
@@ -707,64 +856,118 @@ describe("flashcard session", () => {
     expect(staleAfterReveal.ratings.easy).toBe(0);
   });
 
-  it("normalizes category/level filters and restores mode from params", () => {
+  it("normalizes tag/level filters, forces match mode, and restores mode from params", () => {
     const food = makeEntry({ hskLevel: 1 });
     const travel = makeEntry({ hskLevel: 2 });
+    const verbs = makeEntry({ hskLevel: 1 });
+    const untagged = makeEntry({ hskLevel: 1 });
     const rows = [
-      makeProgress(food, { categoryId: 1 }),
-      makeProgress(travel, { categoryId: 2 }),
-    ];
-    const categories = [
-      { id: 1, name: "Food" },
-      { id: 2, name: "Travel" },
+      makeProgress(food, { tagIds: [1] }),
+      makeProgress(travel, { tagIds: [2] }),
+      makeProgress(verbs, { tagIds: [1, 2] }),
+      makeProgress(untagged, { tagIds: [] }),
     ];
 
     let session = buildFlashcardSession(
       rows,
-      { mode: "listen", category: "1", level: "1" },
-      { now, randomSeed: 1, categories, hasUncategorized: false },
+      { mode: "listen", tags: "2,1,999", tag_match: "all", level: "1" },
+      { now, randomSeed: 1, tags: TAGS, hasUntagged: false },
     );
     expect(session.mode).toBe("listen");
-    expect(session.category).toBe("1");
-    expect(session.categoryScope).toBe(1);
-    expect(session.categoryLabel).toBe("Food");
+    expect(session.tagIds).toEqual([1, 2]);
+    expect(session.untagged).toBe(false);
+    expect(session.tagMatch).toBe("all");
+    expect(session.selectedTags.map((tag) => tag.id)).toEqual([1, 2]);
+    expect(session.tagLabel).toBe("Food, Travel");
+    expect(session.tagScope).toEqual({ tagIds: [1, 2], match: "all" });
     expect(session.selectedLevel).toBe(1);
     expect(session.levels).toEqual([1]);
-    expect(session.queue).toHaveLength(1);
-    expect(session.current!.dictionaryEntryId).toBe(food.id);
-    expect(session.hasCategoryPicker).toBe(true);
-    expect(session.categoryOptions.map((option) => option.id)).toEqual([
-      "all",
-      "1",
-      "2",
-    ]);
+    expect(session.queue.map((row) => row.dictionaryEntryId)).toEqual([verbs.id]);
+    expect(session.hasTagPicker).toBe(true);
+    expect(session.hasUntagged).toBe(false);
+    expect(session.tagCounts).toEqual({
+      all: 3,
+      untagged: 1,
+      tags: { 1: 2, 2: 1 },
+    });
+    expect(session).not.toHaveProperty("category");
+    expect(session).not.toHaveProperty("categoryId");
 
     session = buildFlashcardSession(
       rows,
-      { mode: "both", category: "999", level: "99" },
-      { now, randomSeed: 2, categories, hasUncategorized: false },
+      { mode: "both", tags: "1,2", tag_match: "any", level: "99" },
+      { now, randomSeed: 2, tags: TAGS, hasUntagged: false },
     );
     expect(session.mode).toBe("both");
-    expect(session.category).toBe("all");
+    expect(session.tagIds).toEqual([1, 2]);
+    expect(session.tagMatch).toBe("any");
+    expect(session.tagScope).toEqual({ tagIds: [1, 2], match: "any" });
     expect(session.selectedLevel).toBeNull();
+    expect(session.queue).toHaveLength(3);
+
+    // One selected tag forces match=any.
+    session = buildFlashcardSession(
+      rows,
+      { tags: "1", tag_match: "all" },
+      { now, randomSeed: 3, tags: TAGS, hasUntagged: false },
+    );
+    expect(session.tagMatch).toBe("any");
+    expect(session.tagScope).toEqual({ tagIds: [1], match: "any" });
     expect(session.queue).toHaveLength(2);
+
+    // Untagged forces match=any and clears selected tags.
+    session = buildFlashcardSession(
+      rows,
+      { tags: "1,untagged", tag_match: "all" },
+      { now, randomSeed: 4, tags: TAGS, hasUntagged: true },
+    );
+    expect(session.untagged).toBe(true);
+    expect(session.tagIds).toEqual([]);
+    expect(session.tagMatch).toBe("any");
+    expect(session.tagLabel).toBe("Untagged");
+    expect(session.tagScope).toBe("untagged");
+    expect(session.queue.map((row) => row.dictionaryEntryId)).toEqual([untagged.id]);
+
+    // Untagged is dropped when the user has no untagged words.
+    session = buildFlashcardSession(
+      rows,
+      { tags: "untagged" },
+      { now, randomSeed: 5, tags: TAGS, hasUntagged: false },
+    );
+    expect(session.untagged).toBe(false);
+    expect(session.tagScope).toBe("all");
+    expect(session.queue).toHaveLength(4);
+
+    // Invalid/unknown tags canonicalize to unfiltered.
+    session = buildFlashcardSession(
+      rows,
+      { tags: "999,0" },
+      { now, randomSeed: 6, tags: TAGS, hasUntagged: false },
+    );
+    expect(session.tagIds).toEqual([]);
+    expect(session.tagScope).toBe("all");
+    expect(session.tagLabel).toBeNull();
+    expect(session.queue).toHaveLength(4);
 
     session = buildFlashcardSession(rows, {}, {
       now,
-      randomSeed: 3,
-      categories,
-      hasUncategorized: false,
+      randomSeed: 7,
+      tags: TAGS,
+      hasUntagged: false,
       defaultMode: "listen",
     });
     expect(session.mode).toBe("listen");
-    expect(normalizeCategory("1", categories, false)).toBe("1");
   });
 
-  it("builds review params and canonical card values", () => {
+  it("builds review params with canonical tags/tag_match and no category", () => {
     const { rows } = makeDeck(2);
     let session = buildFlashcardSession(rows, {}, { now, randomSeed: 1 });
     expect(buildSessionParams(session).card).toBe(String(currentId(session)));
     expect(buildSessionParams(session).mode).toBe("read");
+    expect(buildSessionParams(session).tags).toBeUndefined();
+    expect(buildSessionParams(session).tag_match).toBeUndefined();
+    expect(buildSessionParams(session).category).toBeUndefined();
+
     session = revealCard(session);
     expect(buildSessionParams(session).revealed).toBe("true");
     session = applyFlashcardRating(session, "good", currentId(session), now);
@@ -777,6 +980,62 @@ describe("flashcard session", () => {
     expect(params.good).toBe("1");
     expect(params.easy).toBe("1");
     expect(params.revealed).toBeUndefined();
-    expect(JSON.stringify(asNumberMapCounts({ 1: 2 }))).toBe('{"1":2}');
+    expect(JSON.stringify(params)).not.toContain("category");
+
+    expect(
+      buildReviewParams({
+        mode: "read",
+        tagIds: [3, 1, 1],
+        untagged: false,
+        tagMatch: "all",
+        completed: 0,
+        total: 0,
+        ratings: emptyRatings(),
+        requeuedIds: [],
+        seed: 1,
+      }),
+    ).toMatchObject({ tags: "1,3", tag_match: "all" });
+
+    expect(
+      buildReviewParams({
+        mode: "read",
+        tagIds: [2],
+        untagged: false,
+        tagMatch: "all",
+        completed: 0,
+        total: 0,
+        ratings: emptyRatings(),
+        requeuedIds: [],
+        seed: 1,
+      }),
+    ).not.toHaveProperty("tag_match");
+
+    expect(
+      buildReviewParams({
+        mode: "read",
+        tagIds: [],
+        untagged: true,
+        tagMatch: "all",
+        completed: 0,
+        total: 0,
+        ratings: emptyRatings(),
+        requeuedIds: [],
+        seed: 1,
+      }),
+    ).toMatchObject({ tags: "untagged" });
+
+    expect(
+      buildReviewParams({
+        mode: "read",
+        tagIds: [],
+        untagged: true,
+        tagMatch: "all",
+        completed: 0,
+        total: 0,
+        ratings: emptyRatings(),
+        requeuedIds: [],
+        seed: 1,
+      }),
+    ).not.toHaveProperty("tag_match");
   });
 });

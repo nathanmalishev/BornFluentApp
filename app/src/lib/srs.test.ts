@@ -262,7 +262,7 @@ describe("createWordProgress", () => {
   it("creates defaults with SRS state and supplied status", () => {
     const progress = createWordProgress(42, "learning", {
       dueAt: now,
-      categoryId: 3,
+      tagIds: [3],
       referenceSentenceId: 99,
     });
     expect(progress.dictionaryEntryId).toBe(42);
@@ -274,7 +274,7 @@ describe("createWordProgress", () => {
     expect(progress.lapses).toBe(0);
     expect(progress.knownStreak).toBe(0);
     expect(progress.lastReviewedAt).toBeNull();
-    expect(progress.categoryId).toBe(3);
+    expect(progress.tagIds).toEqual([3]);
     expect(progress.referenceSentenceId).toBe(99);
   });
 

@@ -406,7 +406,7 @@ function Privacy({ date }: { date: string }) {
           Account and learning data are kept while your account exists. You can delete your account
           in the app from <strong>Account → Delete account</strong> (type DELETE to confirm).
           Deleting your account removes your username/password hash and sessions, settings,
-          vocabulary and story progress, categories, listening misses, practice attempts/results,
+          vocabulary and story progress, tags, listening misses, practice attempts/results,
           votes, custom story requests/generated stories, reports you submitted, and block lists;
           associated data is removed from active systems immediately and from backups within 30
           days. Practice audio is never stored by us. You can also request deletion by emailing{' '}
@@ -649,7 +649,7 @@ function DataDeletion() {
         </ol>
         <p>
           This immediately deletes your account and associated data from active systems: username
-          and password hash, sessions, settings, vocabulary and reading progress, categories,
+          and password hash, sessions, settings, vocabulary and reading progress, tags,
           listening history, practice scores/attempt metrics, votes, custom story requests/generated
           stories, reports you submitted, and block lists. Local app state is cleared on the device
           when deletion completes. Backups expire within 30 days.

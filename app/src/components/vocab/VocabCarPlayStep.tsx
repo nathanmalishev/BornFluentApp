@@ -1,6 +1,7 @@
 import { Icon } from '../Icon';
 import { formatSpeed } from '../../lib/readerHelpers';
 import { StatusBadge } from './vocabShared';
+import { TagChip } from './TagChip';
 import type { VocabCarWord } from './vocabCarQueue';
 
 export interface VocabCarPlayStepProps {
@@ -115,10 +116,19 @@ export function VocabCarPlayStep({
           )}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <StatusBadge status={status} />
-            {word?.categoryName && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[0.68rem] font-semibold text-violet-700 dark:text-violet-300">
-                <Icon name="hero-folder" className="size-3" />
-                {word.categoryName}
+            {word && word.tagIds.length > 0 && (
+              <span id="vocab-car-current-tags" className="contents">
+                {word.tagIds.map((tagId, index) => {
+                  const name = word.tagNames[index] ?? '';
+                  if (!name) return null;
+                  return (
+                    <TagChip
+                      key={tagId}
+                      id={`vocab-car-current-tag-${tagId}`}
+                      tag={{ id: tagId, name }}
+                    />
+                  );
+                })}
               </span>
             )}
             {repeatTotal > 1 && (

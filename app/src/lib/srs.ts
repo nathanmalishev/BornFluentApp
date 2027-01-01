@@ -286,13 +286,13 @@ export interface CreateWordProgressOptions {
   lapses?: number;
   knownStreak?: number;
   lastReviewedAt?: Date | null;
-  categoryId?: number | null;
+  tagIds?: number[];
   referenceSentenceId?: number | null;
   /** Used to populate `dueAt` for learning/needs_practice when omitted. */
   now?: Date;
   updatedAt?: Date | string | null;
   dictionaryEntry?: WordProgress["dictionaryEntry"];
-  category?: WordProgress["category"];
+  tags?: WordProgress["tags"];
 }
 
 /**
@@ -330,13 +330,13 @@ export function createWordProgress(
     lapses: opts.lapses ?? base.lapses,
     knownStreak: opts.knownStreak ?? base.knownStreak,
     lastReviewedAt: opts.lastReviewedAt ?? null,
-    categoryId: opts.categoryId ?? null,
+    tagIds: Array.from(new Set(opts.tagIds ?? [])).sort((a, b) => a - b),
     referenceSentenceId: opts.referenceSentenceId ?? null,
     ...(opts.updatedAt !== undefined ? { updatedAt: opts.updatedAt } : {}),
     ...(opts.dictionaryEntry !== undefined
       ? { dictionaryEntry: opts.dictionaryEntry }
       : {}),
-    ...(opts.category !== undefined ? { category: opts.category } : {}),
+    ...(opts.tags !== undefined ? { tags: opts.tags } : {}),
   };
 }
 

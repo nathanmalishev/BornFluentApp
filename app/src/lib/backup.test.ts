@@ -20,7 +20,7 @@ function word(entryId: number, status: string, updatedAt: string, extras: Record
     lapses: 0,
     knownStreak: 0,
     lastReviewedAt: null,
-    categoryId: null,
+    tagIds: [],
     referenceSentenceId: null,
     updatedAt,
     ...extras,
@@ -47,7 +47,7 @@ function snapshot(): BackupSnapshot {
     },
     wordProgress: {
       '1': word(1, 'known', '2026-01-02T00:00:00.000Z'),
-      '2': word(2, 'learning', '2026-01-01T00:00:00.000Z', { categoryId: 1 }),
+      '2': word(2, 'learning', '2026-01-01T00:00:00.000Z', { tagIds: [1] }),
     },
     storyProgress: {
       '10': {
@@ -60,7 +60,7 @@ function snapshot(): BackupSnapshot {
         updatedAt: '2026-01-02T00:00:00.000Z',
       },
     },
-    categories: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' }],
+    tags: [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' }],
     customDictionaryEntries: [
       {
         id: 900001,
@@ -112,7 +112,7 @@ describe('backup envelope round-trip + privacy', () => {
       exportedAt: now.toISOString(),
       wordProgress: 2,
       storyProgress: 1,
-      categories: 1,
+      tags: 1,
       customDictionaryEntries: 1,
       listeningMisses: 1,
       languages: {
@@ -126,6 +126,31 @@ describe('backup envelope round-trip + privacy', () => {
     });
     expect(parsed.envelope.data.settings.script).toBe('traditional');
     expect(parsed.envelope.data.retention.graceDays).toBe(2);
+  });
+
+  it('writes legacy categories/categoryId aliases alongside tags/tagIds in v2', () => {
+    const envelope = createBackupEnvelope(snapshot(), {
+      now: new Date('2026-03-14T12:00:00.000Z'),
+    });
+    expect(envelope.data.categories).toEqual(envelope.data.tags);
+    const rows = envelope.data.languages.zh?.wordProgress ?? {};
+    expect((rows['1'] as any).categoryId).toBeNull();
+    expect((rows['2'] as any).categoryId).toBe(1);
+    expect(rows['2'].tagIds).toEqual([1]);
+
+    // Simulate an older reader that only knows categories/categoryId.
+    const legacyShape = JSON.parse(serializeBackup(snapshot()));
+    delete legacyShape.data.tags;
+    for (const bucket of Object.values(legacyShape.data.languages)) {
+      for (const row of Object.values((bucket as any).wordProgress)) {
+        delete (row as any).tagIds;
+      }
+    }
+    const restored = validateBackupEnvelope(legacyShape);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.envelope.data.tags.map((t) => t.name)).toEqual(['Food']);
+    expect(restored.envelope.data.languages.zh?.wordProgress['2'].tagIds).toEqual([1]);
   });
 
   it('excludes session token, credentials, media blobs, and server revision', () => {
@@ -216,7 +241,7 @@ describe('applyBackup merge/replace policies', () => {
       '5': { sentenceId: 5, missCount: 1, lastScore: 90, lastMissedAt: '2026-01-01T00:00:00.000Z' },
       '6': { sentenceId: 6, missCount: 3, lastScore: 20, lastMissedAt: '2026-01-03T00:00:00.000Z' },
     };
-    incoming.categories = [
+    incoming.tags = [
       { id: 1, name: 'Meals', createdAt: '2026-01-01T00:00:00.000Z' },
       { id: 2, name: 'Travel', createdAt: '2026-01-01T00:00:00.000Z' },
     ];
@@ -247,11 +272,11 @@ describe('applyBackup merge/replace policies', () => {
     expect(result.snapshot.listeningMisses['6'].missCount).toBe(3);
     expect(result.summary.listeningMisses).toEqual({ added: 1, updated: 0, skipped: 1, removed: 0 });
 
-    // Incoming wins same-id categories/custom entries; local-only kept.
-    expect(result.snapshot.categories.find((c) => c.id === 1)?.name).toBe('Meals');
-    expect(result.snapshot.categories.find((c) => c.id === 2)?.name).toBe('Travel');
+    // Incoming wins same-id tags/custom entries; local-only kept.
+    expect(result.snapshot.tags.find((c) => c.id === 1)?.name).toBe('Meals');
+    expect(result.snapshot.tags.find((c) => c.id === 2)?.name).toBe('Travel');
     expect(result.snapshot.customDictionaryEntries[0].definitions).toEqual(['updated test']);
-    expect(result.summary.categories).toEqual({ added: 1, updated: 1, skipped: 0, removed: 0 });
+    expect(result.summary.tags).toEqual({ added: 1, updated: 1, skipped: 0, removed: 0 });
     expect(result.summary.customDictionaryEntries).toEqual({
       added: 0,
       updated: 1,
@@ -263,18 +288,18 @@ describe('applyBackup merge/replace policies', () => {
   it('replaces local data entirely in replace mode and reports removals', () => {
     const local = snapshot();
     local.wordProgress['99'] = word(99, 'saved', '2026-01-05T00:00:00.000Z');
-    local.categories.push({ id: 99, name: 'Local only', createdAt: '2026-01-01T00:00:00.000Z' });
+    local.tags.push({ id: 99, name: 'Local only', createdAt: '2026-01-01T00:00:00.000Z' });
     const incoming = snapshot();
     incoming.wordProgress = { '7': word(7, 'learning', '2026-01-06T00:00:00.000Z') };
-    incoming.categories = [];
+    incoming.tags = [];
     incoming.customDictionaryEntries = [];
 
     const result = applyBackup(local, incoming, 'replace');
     expect(Object.keys(result.snapshot.wordProgress)).toEqual(['7']);
     expect(result.summary.wordProgress.added).toBe(1);
     expect(result.summary.wordProgress.removed).toBe(3);
-    expect(result.snapshot.categories).toEqual([]);
-    expect(result.summary.categories.removed).toBe(2);
+    expect(result.snapshot.tags).toEqual([]);
+    expect(result.summary.tags.removed).toBe(2);
     expect(result.snapshot.customDictionaryEntries).toEqual([]);
     expect(result.summary.customDictionaryEntries.removed).toBe(1);
   });
@@ -297,12 +322,12 @@ describe('applyBackup merge/replace policies', () => {
       lastScore: 30,
       lastMissedAt: '2026-01-01T00:00:00.000Z',
     };
-    local.categories.push({ id: 99, name: 'Local only', createdAt: '2026-01-01T00:00:00.000Z' });
+    local.tags.push({ id: 99, name: 'Local only', createdAt: '2026-01-01T00:00:00.000Z' });
     const incoming = snapshot();
     incoming.wordProgress = { '7': word(7, 'learning', '2026-01-06T00:00:00.000Z') };
     incoming.storyProgress = {};
     incoming.listeningMisses = {};
-    incoming.categories = [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' }];
+    incoming.tags = [{ id: 1, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' }];
     const localBefore = JSON.stringify(local);
     const incomingBefore = JSON.stringify(incoming);
 
@@ -310,7 +335,7 @@ describe('applyBackup merge/replace policies', () => {
     expect(result.removed.wordProgress.sort()).toEqual(['1', '2', '99']);
     expect(result.removed.storyProgress.sort()).toEqual(['10', '11']);
     expect(result.removed.listeningMisses.sort()).toEqual(['5', '6']);
-    expect(result.removed.categories).toEqual([99]);
+    expect(result.removed.tags).toEqual([99]);
     expect(JSON.stringify(local)).toBe(localBefore);
     expect(JSON.stringify(incoming)).toBe(incomingBefore);
 
@@ -319,7 +344,7 @@ describe('applyBackup merge/replace policies', () => {
       wordProgress: [],
       storyProgress: [],
       listeningMisses: [],
-      categories: [],
+      tags: [],
     });
   });
 });
@@ -332,5 +357,41 @@ describe('custom dictionary entry collision detection', () => {
       colliding,
     ]);
     expect(findCustomEntryIdCollisions(imported, [1, 2, 3])).toEqual([]);
+  });
+});
+
+
+describe('legacy categories backup compatibility', () => {
+  it('imports v2 backups containing categories and word categoryId into tags/tagIds', () => {
+    const legacy = {
+      app: 'bornfluent',
+      version: 2,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      data: {
+        settings: snapshot().settings,
+        categories: [
+          { id: 3, name: 'Travel', createdAt: '2026-01-01T00:00:00.000Z' },
+          { id: 4, name: 'Food', createdAt: '2026-01-01T00:00:00.000Z' },
+        ],
+        retention: snapshot().retention,
+        languages: {
+          zh: {
+            wordProgress: {
+              '7': word(7, 'learning', '2026-01-02T00:00:00.000Z', { tagIds: undefined, categoryId: 4 }),
+            },
+            storyProgress: {},
+            customDictionaryEntries: [],
+            listeningMisses: {},
+          },
+        },
+      },
+    };
+    const parsed = validateBackupEnvelope(legacy);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.envelope.data.tags.map((t) => t.name)).toEqual(['Travel', 'Food']);
+    expect(parsed.preview.tags).toBe(2);
+    const wp = parsed.envelope.data.languages.zh?.wordProgress['7'];
+    expect(wp?.tagIds).toEqual([4]);
   });
 });
