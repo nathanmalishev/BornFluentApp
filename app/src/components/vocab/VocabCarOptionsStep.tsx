@@ -119,6 +119,85 @@ function speedClose(a: number, b: number): boolean {
   return typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.001;
 }
 
+function PauseControls({
+  idPrefix,
+  controlsId,
+  labelText,
+  groupAriaLabel,
+  value,
+  custom,
+  inputAriaLabel,
+  onSelectPreset,
+  onSelectCustom,
+  onCommitValue,
+}: {
+  idPrefix: string;
+  controlsId: string;
+  labelText: string;
+  groupAriaLabel: string;
+  value: number;
+  custom: boolean;
+  inputAriaLabel: string;
+  onSelectPreset: (seconds: number) => void;
+  onSelectCustom: () => void;
+  onCommitValue: (seconds: number) => void;
+}) {
+  const isPresetActive = (seconds: number) => !custom && speedClose(value, seconds);
+  return (
+    <div id={controlsId} className="space-y-2 border-t border-base-300/60 pt-3">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={`${idPrefix}-seconds`} className="text-xs font-medium text-base-content/65">
+          {labelText}
+        </label>
+        <span id={`${idPrefix}-label`} className="text-xs font-semibold text-primary">
+          {formatPauseSeconds(value)}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={groupAriaLabel}>
+        {shadowPausePresets().map((seconds) => {
+          const active = isPresetActive(seconds);
+          return (
+            <button
+              key={seconds}
+              type="button"
+              id={`${idPrefix}-option-${vocabCarPauseId(seconds)}`}
+              onClick={() => onSelectPreset(seconds)}
+              aria-pressed={active}
+              className={pillClass(active)}
+            >
+              {formatSpeed(seconds)}s
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          id={`${idPrefix}-option-custom`}
+          onClick={onSelectCustom}
+          aria-pressed={custom}
+          className={pillClass(custom)}
+        >
+          Custom
+        </button>
+      </div>
+      {custom && (
+        <form
+          id={`${idPrefix}-form`}
+          onSubmit={(e) => {
+            e.preventDefault();
+          }}
+        >
+          <PauseNumberInput
+            id={`${idPrefix}-seconds`}
+            value={value}
+            ariaLabel={inputAriaLabel}
+            onCommit={onCommitValue}
+          />
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function VocabCarOptionsStep({
   options,
   selectedCount,
@@ -149,6 +228,44 @@ export function VocabCarOptionsStep({
         </p>
         <span className="text-xs font-semibold text-primary">Auto-play queue</span>
       </div>
+
+      <section
+        id="vocab-car-english-mode-section"
+        className="space-y-3 rounded-2xl border border-base-300/70 bg-base-100/50 p-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">English mode</h2>
+            <p className="text-xs leading-relaxed text-base-content/55">
+              Play each word in {targetLabel}, play the English meaning, then play {targetLabel}{' '}
+              again. Recall pause controls the pauses around the English segment.
+            </p>
+          </div>
+          <Toggle
+            id="vocab-car-english-mode-toggle"
+            checked={options.englishMode}
+            label="English mode"
+            onClick={() => onChange({ englishMode: !options.englishMode })}
+          />
+        </div>
+
+        {options.englishMode && (
+          <PauseControls
+            idPrefix="vocab-car-english-pause"
+            controlsId="vocab-car-english-pause-controls"
+            labelText="Pause before English"
+            groupAriaLabel="Pause before each English meaning"
+            value={options.englishPauseSeconds}
+            custom={options.englishPauseCustom}
+            inputAriaLabel="Custom English pause in seconds"
+            onSelectPreset={(seconds) =>
+              onChange({ englishPauseSeconds: seconds, englishPauseCustom: false })
+            }
+            onSelectCustom={() => onChange({ englishPauseCustom: true })}
+            onCommitValue={(seconds) => onChange({ englishPauseSeconds: seconds })}
+          />
+        )}
+      </section>
 
       <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-100/50 p-4">
         <div className="min-w-0">
@@ -216,7 +333,8 @@ export function VocabCarOptionsStep({
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">Repeat each word</h2>
             <p className="text-xs leading-relaxed text-base-content/55">
-              Play each {targetLabel} word twice before the recall pause.
+              Play each {targetLabel} word twice before the recall pause. In English mode this
+              plays once more after the {targetLabel} replay.
             </p>
           </div>
           <Toggle

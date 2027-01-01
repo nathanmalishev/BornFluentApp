@@ -9,6 +9,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -28,9 +30,13 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Capacitor plugin exposing the native Android audio queue to the JS
@@ -68,6 +74,16 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
     private boolean pluginDestroyed = false;
     private boolean notificationPermissionRequested = false;
 
+    // Text-to-speech synthesis for queue entries without a stored audio clip
+    // (e.g. vocab car mode's English meanings).
+    private TextToSpeech tts;
+    /** 0 = not initialised, 1 = initialising, 2 = ready, 3 = unavailable. */
+    private int ttsStatus = 0;
+    private final List<Runnable> ttsWaiters = new ArrayList<>();
+    private final Map<String, PluginCall> speechCalls = new HashMap<>();
+    private final Map<String, File> speechFiles = new HashMap<>();
+    private final Map<String, File> speechTargets = new HashMap<>();
+
     @Override
     public void load() {
         ensureAppContext();
@@ -93,6 +109,7 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
                         listenerAttached = false;
                     }
                     service = null;
+                    shutdownTts();
                     // Unbind only; playback intentionally continues in the
                     // started foreground service when the activity is gone.
                     if (bound && appContext != null && connection != null) {
@@ -298,6 +315,257 @@ public class BornFluentAudioPlugin extends Plugin implements AudioPlaybackServic
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Failed to update backup exclusion", e);
+        }
+    }
+
+    @PluginMethod
+    public void synthesizeSpeech(final PluginCall call) {
+        final String text = call.getString("text");
+        final String lang = call.getString("lang", "en-US");
+        if (text == null || text.trim().isEmpty()) {
+            call.reject("Missing speech text");
+            return;
+        }
+        ensureAppContext();
+        if (appContext == null) {
+            call.reject("Text-to-speech context unavailable");
+            return;
+        }
+        final String safeLang = lang != null && !lang.trim().isEmpty() ? lang.trim() : "en-US";
+        final File dir = new File(appContext.getCacheDir(), "speech");
+        if (!dir.exists() && !dir.mkdirs()) {
+            call.reject("Unable to create speech cache directory");
+            return;
+        }
+        String key = speechCacheKey(text.trim(), safeLang);
+        final File target = new File(dir, key + ".wav");
+        if (target.exists() && target.length() > 0) {
+            JSObject res = new JSObject();
+            res.put("url", Uri.fromFile(target).toString());
+            call.resolve(res);
+            return;
+        }
+        runOnMain(
+            new Runnable() {
+                @Override
+                public void run() {
+                    synthesizeSpeechOnMain(call, text.trim(), safeLang, target);
+                }
+            }
+        );
+    }
+
+    private static String speechCacheKey(String text, String lang) {
+        String raw = lang + "|" + text;
+        long hash = 1469598103934665603L;
+        for (int i = 0; i < raw.length(); i++) {
+            hash ^= raw.charAt(i);
+            hash *= 1099511628211L;
+        }
+        return Long.toHexString(hash);
+    }
+
+    private void synthesizeSpeechOnMain(
+        final PluginCall call,
+        final String text,
+        final String lang,
+        final File target
+    ) {
+        if (ttsStatus == 2 && tts != null) {
+            startSynthesis(call, text, lang, target);
+            return;
+        }
+        if (ttsStatus == 3) {
+            call.reject("Text-to-speech unavailable");
+            return;
+        }
+        final Runnable waiter =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (ttsStatus == 2 && tts != null) {
+                        startSynthesis(call, text, lang, target);
+                    } else {
+                        call.reject("Text-to-speech unavailable");
+                    }
+                }
+            };
+        ttsWaiters.add(waiter);
+        if (ttsStatus == 0) {
+            ttsStatus = 1;
+            tts =
+                new TextToSpeech(
+                    appContext,
+                    new TextToSpeech.OnInitListener() {
+                        @Override
+                        public void onInit(final int status) {
+                            runOnMain(
+                                new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (status == TextToSpeech.SUCCESS && tts != null) {
+                                            ttsStatus = 2;
+                                            tts.setOnUtteranceProgressListener(
+                                                new UtteranceProgressListener() {
+                                                    @Override
+                                                    public void onStart(String utteranceId) {}
+
+                                                    @Override
+                                                    public void onDone(String utteranceId) {
+                                                        finishSynthesis(utteranceId);
+                                                    }
+
+                                                    @Override
+                                                    public void onError(String utteranceId) {
+                                                        failSynthesis(utteranceId);
+                                                    }
+
+                                                    @Override
+                                                    public void onError(String utteranceId, int errorCode) {
+                                                        failSynthesis(utteranceId);
+                                                    }
+                                                }
+                                            );
+                                        } else {
+                                            ttsStatus = 3;
+                                        }
+                                        List<Runnable> waiters = new ArrayList<>(ttsWaiters);
+                                        ttsWaiters.clear();
+                                        for (Runnable r : waiters) r.run();
+                                    }
+                                }
+                            );
+                        }
+                    }
+                );
+        }
+    }
+
+    private void startSynthesis(
+        final PluginCall call,
+        final String text,
+        final String lang,
+        final File target
+    ) {
+        if (tts == null) {
+            call.reject("Text-to-speech unavailable");
+            return;
+        }
+        final String utteranceId = "speech-" + System.nanoTime();
+        File temp = new File(target.getParentFile(), target.getName() + "." + utteranceId + ".wav");
+        try {
+            Locale locale = Locale.forLanguageTag(lang);
+            int available = tts.isLanguageAvailable(locale);
+            if (available < TextToSpeech.LANG_AVAILABLE) {
+                locale = Locale.US;
+            }
+            tts.setLanguage(locale);
+            speechCalls.put(utteranceId, call);
+            speechFiles.put(utteranceId, temp);
+            speechTargets.put(utteranceId, target);
+            int result = tts.synthesizeToFile(text, null, temp, utteranceId);
+            if (result != TextToSpeech.SUCCESS) {
+                cleanupSynthesis(utteranceId, false);
+                call.reject("Failed to start speech synthesis");
+            }
+        } catch (Exception e) {
+            cleanupSynthesis(utteranceId, false);
+            call.reject(e.getMessage() != null ? e.getMessage() : "Speech synthesis failed");
+        }
+    }
+
+    private void finishSynthesis(String utteranceId) {
+        mainHandler.post(
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (utteranceId == null) return;
+                    PluginCall call = speechCalls.get(utteranceId);
+                    File temp = speechFiles.get(utteranceId);
+                    File target = speechTargets.get(utteranceId);
+                    speechCalls.remove(utteranceId);
+                    speechTargets.remove(utteranceId);
+                    speechFiles.remove(utteranceId);
+                    if (call == null || temp == null || target == null) {
+                        if (temp != null && temp.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            temp.delete();
+                        }
+                        return;
+                    }
+                    boolean ok = temp.exists() && temp.length() > 0;
+                    if (ok && target.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        target.delete();
+                    }
+                    if (ok && !temp.renameTo(target)) {
+                        target = temp;
+                    } else if (!ok) {
+                        try {
+                            call.reject("Speech synthesis produced no audio");
+                        } catch (Exception ignored) {}
+                        return;
+                    }
+                    try {
+                        JSObject res = new JSObject();
+                        res.put("url", Uri.fromFile(target).toString());
+                        call.resolve(res);
+                    } catch (Exception e) {
+                        try {
+                            call.reject("Speech synthesis failed");
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+        );
+    }
+
+    private void failSynthesis(String utteranceId) {
+        mainHandler.post(
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (utteranceId == null) return;
+                    PluginCall call = speechCalls.get(utteranceId);
+                    cleanupSynthesis(utteranceId, false);
+                    if (call == null) return;
+                    try {
+                        call.reject("Speech synthesis failed");
+                    } catch (Exception ignored) {}
+                }
+            }
+        );
+    }
+
+    private void cleanupSynthesis(String utteranceId, boolean rejectCall) {
+        PluginCall call = speechCalls.remove(utteranceId);
+        File temp = speechFiles.remove(utteranceId);
+        speechTargets.remove(utteranceId);
+        if (temp != null && temp.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+        }
+        if (rejectCall && call != null) {
+            try {
+                call.reject("Speech synthesis cancelled");
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void shutdownTts() {
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {}
+            tts = null;
+        }
+        ttsStatus = 0;
+        List<Runnable> waiters = new ArrayList<>(ttsWaiters);
+        ttsWaiters.clear();
+        for (Runnable r : waiters) r.run();
+        for (String id : new ArrayList<>(speechCalls.keySet())) {
+            failSynthesis(id);
         }
     }
 

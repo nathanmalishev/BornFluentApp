@@ -54,6 +54,9 @@ export function VocabCarPage() {
     return {
       pauseSeconds,
       pauseCustom: !pausePreset(pauseSeconds),
+      englishMode: false,
+      englishPauseSeconds: pauseSeconds,
+      englishPauseCustom: !pausePreset(pauseSeconds),
       repeatWord: false,
       shuffle: false,
       playbackSpeed,
@@ -142,6 +145,8 @@ export function VocabCarPage() {
     const drafts = buildVocabCarQueue(ordered, {
       pauseSeconds: options.pauseSeconds,
       repeatWord: options.repeatWord,
+      englishMode: options.englishMode,
+      englishPauseSeconds: options.englishPauseSeconds,
     });
     if (drafts.length === 0) {
       pushFlash('error', 'Those words have no audio to play in vocab car mode.');
@@ -156,10 +161,14 @@ export function VocabCarPage() {
 
     let startIndex = drafts.findIndex(
       (draft) =>
-        draft.meta.wordIndex === startWordIndex && draft.meta.repeatIndex === 0,
+        draft.meta.clip !== 'en' &&
+        draft.meta.wordIndex === startWordIndex &&
+        draft.meta.repeatIndex === 0,
     );
     if (startIndex < 0) {
-      startIndex = drafts.findIndex((draft) => draft.meta.repeatIndex === 0);
+      startIndex = drafts.findIndex(
+        (draft) => draft.meta.clip !== 'en' && draft.meta.repeatIndex === 0,
+      );
     }
     if (startIndex < 0) startIndex = 0;
 
@@ -300,7 +309,10 @@ export function VocabCarPage() {
     const active = activeEntriesRef.current;
     if (active.length > 0) {
       const index = findQueueIndex(
-        (meta) => meta.wordIndex === targetWordIndex && meta.repeatIndex === 0,
+        (meta) =>
+          meta.clip !== 'en' &&
+          meta.wordIndex === targetWordIndex &&
+          meta.repeatIndex === 0,
       );
       if (index < 0) return;
       const meta = active[index]?.meta;
@@ -313,7 +325,10 @@ export function VocabCarPage() {
     }
     const drafts = activeDraftsRef.current;
     const index = drafts.findIndex(
-      (draft) => draft.meta.wordIndex === targetWordIndex && draft.meta.repeatIndex === 0,
+      (draft) =>
+        draft.meta.clip !== 'en' &&
+        draft.meta.wordIndex === targetWordIndex &&
+        draft.meta.repeatIndex === 0,
     );
     if (index < 0) return;
     const token = queueTokenRef.current;
@@ -412,7 +427,9 @@ export function VocabCarPage() {
   const pauseStatus =
     gapActive && gapRemainingUi > 0
       ? `Next word in ${Math.max(1, Math.ceil(gapRemainingUi / 1000))}s`
-      : null;
+      : currentMeta?.clip === 'en' && playing
+        ? 'English'
+        : null;
 
   const title =
     step === 'select'
@@ -489,6 +506,9 @@ export function VocabCarPage() {
             canPrevWord={canPrevWord}
             canNextWord={canNextWord}
             pauseSeconds={options.pauseSeconds}
+            englishMode={options.englishMode}
+            englishPauseSeconds={options.englishPauseSeconds}
+            clip={currentMeta?.clip ?? 'word'}
             repeatWord={options.repeatWord}
             shuffle={options.shuffle}
             playbackSpeed={options.playbackSpeed}
