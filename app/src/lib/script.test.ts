@@ -109,3 +109,39 @@ describe('scriptCharMap', () => {
     expect(sentenceDisplay({ zhText: '猫好' }, dictionary, 'traditional')).toBe('猫好');
   });
 });
+
+describe('non-Chinese display (es/ru)', () => {
+  const spanishDictionary = [
+    entry(1, 'ser', null),
+    entry(2, 'casa', null),
+  ];
+
+  it('returns Spanish surface/target text unchanged in both scripts', () => {
+    expect(entryDisplay(spanishDictionary[0], 'traditional', 'es')).toBe('ser');
+    expect(entryDisplay(spanishDictionary[1], 'simplified', 'es')).toBe('casa');
+    expect(
+      tokenDisplay({ surface: 'Soy' }, spanishDictionary[0], 'traditional', 'es'),
+    ).toBe('Soy');
+    expect(
+      sentenceDisplay(
+        {
+          zhText: 'Soy una mujer.',
+          tokens: [
+            { surface: 'Soy', dictionaryEntryId: 1, charStart: 0, charEnd: 3 },
+          ],
+        },
+        spanishDictionary,
+        'traditional',
+        'es',
+      ),
+    ).toBe('Soy una mujer.');
+    expect(entryDisplay(null, 'traditional', 'es')).toBe('');
+  });
+
+  it('keeps Russian display unchanged', () => {
+    expect(entryDisplay(entry(9, 'дом', null), 'traditional', 'ru')).toBe('дом');
+    expect(
+      tokenDisplay({ surface: 'дом' }, entry(9, 'дом', null), 'traditional', 'ru'),
+    ).toBe('дом');
+  });
+});

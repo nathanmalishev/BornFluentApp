@@ -63,10 +63,75 @@ function similarityScore(referenceTokens, answerTokens) {
   return Math.max(0, Math.min(MAX_SCORE_WITHOUT_EXACT, Math.round(MAX_SCORE_WITHOUT_EXACT * similarity)));
 }
 
-export function gradeListening(sentence, rawAnswer) {
+function normalizeSpanishForCompare(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/\p{Mn}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/gu, ' ');
+}
+
+function spanishTokens(value) {
+  const normalized = normalizeSpanishForCompare(value);
+  return normalized ? normalized.split(' ') : [];
+}
+
+function gradeSpanishListening(sentence, answer) {
+  const spanishText = typeof sentence.zhText === 'string' ? sentence.zhText : '';
+  const englishText = typeof sentence.enText === 'string' ? sentence.enText : '';
+
+  const normalizedAnswer = normalizeSpanishForCompare(answer);
+  if (!normalizedAnswer) return { score: 0, passed: false };
+
+  const normalizedTarget = normalizeSpanishForCompare(spanishText);
+  if (normalizedTarget && normalizedAnswer === normalizedTarget) {
+    return { score: 100, passed: true };
+  }
+
+  const normalizedEnglish = normalizeSpanishForCompare(englishText);
+  if (normalizedEnglish && normalizedEnglish !== normalizedTarget && normalizedAnswer === normalizedEnglish) {
+    return { score: 90, passed: true };
+  }
+
+  const significantEnglishWords = [
+    ...new Set(englishWords(englishText).filter((word) => !ENGLISH_STOPWORDS.has(word))),
+  ];
+  const answerEnglishWords = new Set(englishWords(answer));
+  if (
+    significantEnglishWords.length > 0 &&
+    significantEnglishWords.every((word) => answerEnglishWords.has(word))
+  ) {
+    return { score: 90, passed: true };
+  }
+
+  const referenceTokens = spanishTokens(spanishText);
+  const answerTokens = spanishTokens(answer);
+  if (referenceTokens.length === 0 || answerTokens.length === 0) {
+    return { score: 0, passed: false };
+  }
+
+  const reference = tokenMultiset(referenceTokens);
+  const answerCounts = tokenMultiset(answerTokens);
+  let overlap = 0;
+  for (const [token, count] of answerCounts) {
+    const referenceCount = reference.get(token) || 0;
+    if (referenceCount > 0) overlap += Math.min(count, referenceCount);
+  }
+  const similarity = overlap / Math.max(referenceTokens.length, answerTokens.length);
+  const score = Math.max(0, Math.min(90, Math.round(90 * similarity)));
+  return { score, passed: score >= PASSING_SCORE };
+}
+
+export function gradeListening(sentence, rawAnswer, language = 'zh') {
   const answer = rawAnswer
     .replace(/[\p{Cc}]+/gu, ' ')
     .trim();
+
+  if (language === 'es') {
+    return gradeSpanishListening(sentence, answer);
+  }
 
   const zhText = typeof sentence.zhText === 'string' ? sentence.zhText : '';
   const pinyinText = typeof sentence.pinyin === 'string' ? sentence.pinyin : '';

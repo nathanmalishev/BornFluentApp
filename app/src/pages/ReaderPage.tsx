@@ -1192,7 +1192,7 @@ function ReaderScreen({ story }: { story: Story }) {
       const displaySurface = tokenDisplay(
         { surface: token.surface, entryId: token.entryId },
         entry,
-        language === 'ru' ? 'simplified' : settings.script,
+        language === 'zh' ? settings.script : 'simplified',
       );
       setWordSheet({
         tokenKey: token.key,

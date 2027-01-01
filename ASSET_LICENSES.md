@@ -71,6 +71,19 @@ CC BY-SA 4.0 / CC BY 4.0 / CC BY 2.5 / CC0 upstream candidates that must be
 attributed if the starter fixture is later replaced with production Russian
 dictionary data. No third-party non-free Russian assets are bundled.
 
+## Spanish learning content
+
+The bundled Spanish starter dataset (`content/es/`, `app/public/content/es/`,
+and `app/public/covers/es/`) is an **original, hand-curated development
+fixture** created for this repository; it is not a bulk export of a dictionary
+or frequency corpus. It is distributed under the project's BornFluent
+Source-Available License, Version 1.1. `frequency_rank` values are sequential
+ranks derived from the hermitdave/FrequencyWords Spanish list (`es_50k`, MIT);
+see `content/es/ATTRIBUTION.md` (copied to `app/public/content/es/ATTRIBUTION.md`)
+for the full notice and the license links for upstream candidates that must be
+attributed if the fixture is later replaced with production Spanish dictionary
+data. No third-party non-free Spanish assets are bundled.
+
 ## Story text, cover artwork, and audio
 
 - Story text, exercises, and vocabulary entries in `content/` and the generated
@@ -80,9 +93,9 @@ dictionary data. No third-party non-free Russian assets are bundled.
   Source-Available License, Version 1.1 (dictionary definitions remain under
   their upstream CC BY-SA 4.0 license as noted above).
 - Story cover images (`app/public/covers/**/*.svg`, `content/seed/covers/`,
-  `content/ru/seed/covers/`) are original SVG artwork generated for BornFluent
+  `content/ru/seed/covers/`, `content/es/seed/covers/`) are original SVG artwork generated for BornFluent
   and distributed under the BornFluent Source-Available License, Version 1.1.
-- Word and story audio (`content/seed/audio/`, `content/ru/seed/audio/`) was
+- Word and story audio (`content/seed/audio/`, `content/ru/seed/audio/`, `content/es/seed/audio/`) was
   synthesized for BornFluent with Azure AI Speech neural voices under the
   operator's Azure account, and is distributed under the BornFluent
   Source-Available License, Version 1.1. No third-party non-free recordings or

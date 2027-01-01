@@ -8,7 +8,7 @@
  * still-pending local record always wins.
  */
 
-import type { LanguageCode } from './languages';
+import { languageConfig, supportedLanguageCodes, type LanguageCode } from './languages';
 
 export const OUTBOX_KEY = 'bf:sync-outbox-v1';
 export const OUTBOX_KEY_V2 = 'bf:sync-outbox-v2';
@@ -32,13 +32,11 @@ export interface MultiLanguageOutbox {
 }
 
 export function createEmptyMultiOutbox(userId: number | null = null): MultiLanguageOutbox {
-  return {
-    version: 2,
-    languages: {
-      zh: createEmptyOutbox(userId),
-      ru: createEmptyOutbox(userId),
-    },
-  };
+  const languages = {} as Record<LanguageCode, SyncOutbox>;
+  for (const code of supportedLanguageCodes()) {
+    languages[code] = createEmptyOutbox(userId);
+  }
+  return { version: 2, languages };
 }
 
 export function normalizeMultiOutbox(raw: unknown): MultiLanguageOutbox {
@@ -47,20 +45,18 @@ export function normalizeMultiOutbox(raw: unknown): MultiLanguageOutbox {
   }
   const value = raw as any;
   if (value.version === 2 && value.languages && typeof value.languages === 'object') {
-    return {
-      version: 2,
-      languages: {
-        zh: normalizeOutbox(value.languages.zh),
-        ru: normalizeOutbox(value.languages.ru),
-      },
-    };
+    const languages = {} as Record<LanguageCode, SyncOutbox>;
+    for (const code of supportedLanguageCodes()) {
+      languages[code] = normalizeOutbox(value.languages[code]);
+    }
+    return { version: 2, languages };
   }
   // Legacy single-language (v1) outbox migrates to Chinese.
   return {
     version: 2,
     languages: {
+      ...createEmptyMultiOutbox().languages,
       zh: normalizeOutbox(value),
-      ru: createEmptyOutbox(),
     },
   };
 }
@@ -85,18 +81,19 @@ export function setOutboxForLanguage(
 }
 
 export function pendingOutboxCountAll(multi: MultiLanguageOutbox): number {
-  return pendingOutboxCount(multi.languages.zh) + pendingOutboxCount(multi.languages.ru);
+  let total = 0;
+  for (const code of supportedLanguageCodes()) {
+    total += pendingOutboxCount(multi.languages[code]);
+  }
+  return total;
 }
 
 export function hasAnyPendingOutbox(multi: MultiLanguageOutbox): boolean {
-  return hasPendingOutbox(multi.languages.zh) || hasPendingOutbox(multi.languages.ru);
+  return supportedLanguageCodes().some((code) => hasPendingOutbox(multi.languages[code]));
 }
 
 export function languagesWithPendingOutbox(multi: MultiLanguageOutbox): LanguageCode[] {
-  const out: LanguageCode[] = [];
-  if (hasPendingOutbox(multi.languages.zh)) out.push('zh');
-  if (hasPendingOutbox(multi.languages.ru)) out.push('ru');
-  return out;
+  return supportedLanguageCodes().filter((code) => hasPendingOutbox(multi.languages[code]));
 }
 
 export interface OutboxEntry<T = any> {
@@ -888,8 +885,10 @@ export function syncConflictSignature(conflict: SyncConflict): string {
 export function detectSyncConflicts(input: DetectConflictsInput): SyncConflict[] {
   const { outbox, language } = input;
   const conflicts: SyncConflict[] = [];
-  const conflictId = (recordType: string, key: string) =>
-    language === 'ru' ? `ru:${recordType}:${key}` : `${recordType}:${key}`;
+  const conflictId = (recordType: string, key: string) => {
+    const code = languageConfig(language).code;
+    return code === 'zh' ? `${recordType}:${key}` : `${code}:${recordType}:${key}`;
+  };
   const withLanguage = <T extends SyncConflict>(conflict: T): T =>
     language ? { ...conflict, language } : conflict;
 

@@ -4,6 +4,7 @@
  */
 import { openDB, type IDBPDatabase } from 'idb';
 import type { ActivityEvent } from './activity';
+import { isSupportedLanguage, type LanguageCode } from './languages';
 
 const DB_NAME = 'bornfluent';
 const DB_VERSION = 3;
@@ -234,7 +235,7 @@ export interface ActivityQuery {
   since?: string;
   until?: string;
   limit?: number;
-  language?: 'zh' | 'ru';
+  language?: LanguageCode;
 }
 
 /** Returns activity events oldest-first, optionally filtered by local date/ISO. */
@@ -265,12 +266,10 @@ export async function getActivityEvents(query: ActivityQuery = {}): Promise<Acti
   return out;
 }
 
-export async function getAllActivityEvents(language?: 'zh' | 'ru'): Promise<ActivityEvent[]> {
+export async function getAllActivityEvents(language?: LanguageCode): Promise<ActivityEvent[]> {
   const db = await getDB();
   const normalize = (event: ActivityEvent): ActivityEvent =>
-    event.language === 'ru' || event.language === 'zh'
-      ? event
-      : { ...event, language: 'zh' };
+    isSupportedLanguage(event.language) ? event : { ...event, language: 'zh' };
   const rows = db
     ? ((await db.getAll('activity')) as ActivityEvent[]).map(normalize)
     : Array.from(memoryActivity.values()).map(normalize);

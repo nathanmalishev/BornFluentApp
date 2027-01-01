@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setApiBaseUrl, setApiLanguage } from './api';
 import {
@@ -31,11 +33,13 @@ import {
   validateMediaManifest,
   validatePackDescriptor,
 } from './packs';
-import { clearAllData, getAllPackRecords, getPackRecord, kvSet } from './db';
+import { clearAllData, getAllPackRecords, getPackRecord, kvGet, kvSet } from './db';
 import { listNumberRounds } from './numbers';
 import { numberAudioKey } from './numberAudio';
-import { testStories } from '../test/fixtures';
+import { testEsCommunityStories, testStories } from '../test/fixtures';
 import type { CommunityStory } from './types';
+
+const repoRoot = path.resolve(process.cwd(), '..');
 
 const realFetch = globalThis.fetch?.bind(globalThis);
 let fetchCalls: string[] = [];
@@ -180,6 +184,21 @@ describe('pack catalog and manifests', () => {
     expect(descriptor.fileCount).toBe(keys.size);
     expect(descriptor.totalBytes).toBe(0);
     expect(validatePackDescriptor(descriptor)).toEqual([]);
+  });
+
+  it('derives Spanish number pack keys from the es/seed number audio namespace', () => {
+    setApiLanguage('es');
+    const keys = deriveNumberPackKeys('es');
+    expect(keys.length).toBe(369);
+    expect(keys.every((key) => key.startsWith('es/seed/audio/numbers/'))).toBe(true);
+    // Every derived key matches a pre-generated Spanish number clip.
+    for (const key of keys) {
+      const rel = key.replace(/^es\/seed\//, '');
+      expect(fs.existsSync(path.join(repoRoot, 'content/es/seed', rel))).toBe(true);
+    }
+    const descriptor = numberPackDescriptor(null, 'es');
+    expect(descriptor.packId).toBe('numbers-es');
+    expect(descriptor.meta?.language).toBe('es');
   });
 
   it('derives community story keys from story audio plus cover', () => {
@@ -455,6 +474,158 @@ describe('pack install / update / remove lifecycle', () => {
     const zh = await getMediaManifest({ fetcher: zhFetcher, now: 1_000_000, ttlMs: 1000 });
     expect(zhFetcher).toHaveBeenCalledTimes(1);
     expect(zh?.version).toBe('zh-v1');
+  });
+
+  it('scopes Spanish manifest cache and requests language=es', async () => {
+    setApiLanguage('es');
+    const manifestCalls: string[] = [];
+    (globalThis as any).fetch = vi.fn(async (input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      manifestCalls.push(url);
+      return new Response(
+        JSON.stringify({
+          version: 'es-v1',
+          keys: [
+            { key: 'es/seed/audio/es1-1/chapter-1.mp3', bytes: 100 },
+            { key: 'es/seed/covers/es1-1.svg', bytes: 50 },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: 'es-etag' },
+        },
+      );
+    });
+
+    const now = 1_000_000;
+    const esManifest = await getMediaManifest({ force: true, now, ttlMs: 1000 });
+    expect(esManifest?.version).toBe('es-v1');
+    expect(manifestCalls).toEqual(['http://api.test/api/v1/media-manifest?language=es']);
+    // Within TTL the es manifest is served from its own in-memory cache.
+    const cachedEs = await getMediaManifest({ now: now + 500, ttlMs: 1000 });
+    expect(cachedEs?.version).toBe('es-v1');
+    expect(manifestCalls).toHaveLength(1);
+
+    // A different language has its own manifest cache and KV slot.
+    setApiLanguage('zh');
+    const zhFetcher = vi.fn().mockResolvedValue({
+      manifest: { version: 'zh-v1', keys: [] },
+      etag: 'zh-etag',
+      notModified: false,
+    });
+    const zhManifest = await getMediaManifest({ fetcher: zhFetcher, now, ttlMs: 1000 });
+    expect(zhFetcher).toHaveBeenCalledTimes(1);
+    expect(zhManifest?.version).toBe('zh-v1');
+
+    // Switching back to es still has the es cache and does not fetch zh's entry.
+    setApiLanguage('es');
+    const failing = vi.fn().mockRejectedValue(new Error('offline'));
+    const fromEsCache = await getMediaManifest({ fetcher: failing, now: now + 100, ttlMs: 1000 });
+    expect(fromEsCache?.version).toBe('es-v1');
+    expect(failing).not.toHaveBeenCalled();
+
+    const esCached = (await kvGet('bf:media-manifest-v1:es')) as any;
+    expect(esCached?.manifest?.version).toBe('es-v1');
+    const zhCached = (await kvGet('bf:media-manifest-v1')) as any;
+    expect(zhCached?.manifest?.version).toBe('zh-v1');
+  });
+
+  it('uses the captured language for the default manifest fetch across a mid-flight switch', async () => {
+    const calls: string[] = [];
+    (globalThis as any).fetch = vi.fn(async (input: any) => {
+      const url = typeof input === 'string' ? input : input.url;
+      calls.push(url);
+      const version = url.includes('language=es') ? 'es-captured' : 'zh-captured';
+      return new Response(
+        JSON.stringify({ version, keys: [] }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: version },
+        },
+      );
+    });
+
+    const now = 2_000_000;
+    setApiLanguage('es');
+    // Let getMediaManifest enter its async KV lookup, then switch the global
+    // language before the default fetcher runs.
+    const esPending = getMediaManifest({ now, ttlMs: 1000 });
+    setApiLanguage('zh');
+    const esManifest = await esPending;
+    expect(esManifest?.version).toBe('es-captured');
+    expect(calls[0]).toBe('http://api.test/api/v1/media-manifest?language=es');
+    const esCached = (await kvGet('bf:media-manifest-v1:es')) as any;
+    expect(esCached?.manifest?.version).toBe('es-captured');
+
+    // Opposite direction: capture zh, switch to es before the fetch.
+    __resetPacksForTests();
+    setApiLanguage('zh');
+    const zhPending = getMediaManifest({ now, ttlMs: 1000 });
+    setApiLanguage('es');
+    const zhManifest = await zhPending;
+    expect(zhManifest?.version).toBe('zh-captured');
+    expect(calls[1]).toBe('http://api.test/api/v1/media-manifest');
+    const zhCached = (await kvGet('bf:media-manifest-v1')) as any;
+    expect(zhCached?.manifest?.version).toBe('zh-captured');
+  });
+
+  it('validates es/seed manifest entries and lists Spanish packs', async () => {
+    setApiLanguage('es');
+    const entry = testEsCommunityStories[0];
+    const story = entry.story;
+    const storyKeys = communityStoryPackKeys(story);
+    expect(storyKeys).toEqual(
+      expect.arrayContaining([
+        'es/seed/audio/es2-1/chapter-1.mp3',
+        'es/seed/covers/es2-1.svg',
+      ]),
+    );
+    const manifest = validateMediaManifest({
+      version: 'es-v1',
+      keys: [
+        ...storyKeys.map((key) => ({ key, bytes: 10, sha256: 'a'.repeat(64) })),
+        { key: storyKeys[0], bytes: 99 },
+        { key: 'es/../escape.mp3', bytes: 1 },
+        { key: '/es/seed/absolute.mp3', bytes: 1 },
+        { key: '', bytes: 1 },
+      ],
+    });
+    expect(manifest.keys.map((file) => file.key)).toEqual(storyKeys);
+    expect(manifest.keys.every((file) => file.key.startsWith('es/seed/'))).toBe(true);
+    expect(manifest.keys.every((file) => file.bytes === 10)).toBe(true);
+    expect(
+      resolvePackFiles(['es/seed/audio/es2-1/chapter-1.mp3', 'es/seed/missing.mp3'], manifest),
+    ).toEqual([
+      { key: 'es/seed/audio/es2-1/chapter-1.mp3', bytes: 10, sha256: 'a'.repeat(64) },
+    ]);
+
+    // Spanish enables number games, so a language-scoped numbers pack is offered for es.
+    expect(listAvailablePacks({ manifest: null, stories: [] }).map((pack) => pack.packId)).toEqual([
+      'numbers-es',
+    ]);
+    expect(
+      listAvailablePacks({ manifest: null, stories: [] })[0].meta?.language,
+    ).toBe('es');
+    expect(
+      listAvailablePacks({ manifest: null, stories: [] })[0].files.every((file) =>
+        file.key.startsWith('es/seed/audio/numbers/'),
+      ),
+    ).toBe(true);
+    expect(listAvailablePacks({ manifest, stories: [entry] }).map((pack) => pack.packId)).toEqual([
+      'numbers-es',
+      'community-story-es-9201',
+    ]);
+    const descriptor = communityStoryPackDescriptor(entry, manifest);
+    expect(descriptor.packId).toBe('community-story-es-9201');
+    expect(descriptor.title).toBe(story.titleEn || story.titleZh);
+    expect(descriptor.subtitle).toBe('Community story · A2');
+    expect(descriptor.files.every((file) => file.key.startsWith('es/seed/'))).toBe(true);
+    expect(descriptor.meta).toMatchObject({ storyId: 9201, language: 'es' });
+    expect(validatePackDescriptor(descriptor)).toEqual([]);
+
+    // Russian keeps number games disabled, so no numbers pack is offered.
+    setApiLanguage('ru');
+    expect(listAvailablePacks({ manifest: null, stories: [] })).toEqual([]);
   });
 
   it('resolves ru/seed keys without a language query and tolerates null cover/audio', async () => {

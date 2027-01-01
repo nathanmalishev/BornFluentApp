@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { languagePath } from '../lib/languages';
+import { languagePath, type LanguageCode } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -77,7 +77,7 @@ function clozeSentenceParts(
   dictionary: DictionaryIndex,
   script: 'simplified' | 'traditional',
   blankDisplay: string,
-  language: 'zh' | 'ru' = 'zh',
+  language: LanguageCode = 'zh',
 ): { before: string; blank: string; after: string } {
   const round = question.cloze;
   if (!round) return { before: '', blank: blankDisplay, after: '' };
@@ -94,7 +94,10 @@ function clozeSentenceParts(
   ) {
     range = { start: blank.charStart, end: blank.charEnd };
   } else {
-    range = graphemeIndexRange(round.sentence.zhText, blank.entry.simplified);
+    range = graphemeIndexRange(
+      round.sentence.zhText,
+      blank.surface ?? blank.entry.simplified,
+    );
   }
   if (!range) return { before: display, blank: blankDisplay, after: '' };
   return {
@@ -109,11 +112,15 @@ function chineseOptionDisplay(
   option: DailyOption,
   dictionary: DictionaryIndex,
   script: 'simplified' | 'traditional',
-  language: 'zh' | 'ru' = 'zh',
+  language: LanguageCode = 'zh',
 ): string {
   if (question.type === 'cloze' || question.type === 'listening') {
     const entryId = Number(option.id);
     const entry = Number.isInteger(entryId) ? dictionary.byId.get(entryId) : null;
+    if (question.type === 'cloze' && question.cloze?.blank.surface) {
+      const blank = question.cloze.blank;
+      if (option.id === String(blank.entry.id)) return blank.surface ?? option.label;
+    }
     if (entry && option.label === entry.simplified) return entryDisplay(entry, script, language);
   }
   return option.label;
@@ -169,7 +176,7 @@ export function DailyChallengePage() {
     return () => {
       cancelled = true;
     };
-  }, [userId, todayKey]);
+  }, [userId, todayKey, language]);
 
   const record = store
     ? store.records[`${userId}:${challenge.dateKey}`] ?? null
@@ -333,7 +340,7 @@ export function DailyChallengePage() {
     }
   };
 
-  const script = language === 'ru' ? 'simplified' : settings.script;
+  const script = language === 'zh' ? settings.script : 'simplified';
   const targetEntry: DictionaryEntry | null =
     question?.entry ??
     (question?.entryId != null ? dictionary.byId.get(question.entryId) ?? null : null);
@@ -377,9 +384,9 @@ export function DailyChallengePage() {
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-primary">Daily</p>
             <h1 className="text-2xl font-semibold tracking-tight">Daily challenge</h1>
             <p className="text-sm text-base-content/70">
-              {language === 'ru'
-                ? 'One short mixed challenge each day — a little reading and review.'
-                : 'One short mixed challenge each day — a little reading, listening, and review.'}
+              {language === 'zh'
+                ? 'One short mixed challenge each day — a little reading, listening, and review.'
+                : 'One short mixed challenge each day — a little reading and review.'}
             </p>
           </div>
           <Link
@@ -434,9 +441,9 @@ export function DailyChallengePage() {
                   )}
                   {status === 'not_started' && (
                     <p className="mt-1 text-xs text-base-content/60">
-                      {language === 'ru'
-                        ? 'Mixes cloze reading and meaning questions.'
-                        : 'Mixes cloze reading, tone, meaning, and listening where audio is available.'}
+                      {language === 'zh'
+                        ? 'Mixes cloze reading, tone, meaning, and listening where audio is available.'
+                        : 'Mixes cloze reading and meaning questions.'}
                     </p>
                   )}
                 </div>

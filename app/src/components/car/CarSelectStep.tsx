@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import type { CarStoryCard } from './carStories';
-import { levelLabel, type LanguageCode } from '../../lib/languages';
+import { languageConfig, levelLabel, type LanguageCode } from '../../lib/languages';
 import {
   chapterCountLabel,
   levelSelected,
@@ -150,7 +150,7 @@ export function CarSelectStep({
       </div>
 
       <p className="text-sm leading-relaxed text-base-content/65">
-        Choose whole {language === 'ru' ? 'CEFR' : 'HSK'} categories or pick individual stories to play automatically.
+        Choose whole {languageConfig(language).levelScheme === 'cefr' ? 'CEFR' : 'HSK'} categories or pick individual stories to play automatically.
       </p>
 
       {levels.length > 0 && (

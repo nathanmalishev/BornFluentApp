@@ -59,6 +59,25 @@ function pauseLabel(value: number | string): string {
   return `${formatted}s`;
 }
 
+function rulesLinkCopy(language: LanguageCode): { title: string; subtitle: string } {
+  if (language === 'ru') {
+    return {
+      title: 'Russian rules',
+      subtitle: 'Cases, verb aspect, spelling and stress traps.',
+    };
+  }
+  if (language === 'es') {
+    return {
+      title: 'Spanish rules',
+      subtitle: 'Pronunciation, gender, verbs and spelling traps.',
+    };
+  }
+  return {
+    title: 'Chinese rules',
+    subtitle: 'Tones, tone changes, pinyin, measure words and grammar.',
+  };
+}
+
 function SectionHeader({ title, description }: { title: string; description?: string }) {
   return (
     <div className="space-y-0.5 px-1">
@@ -356,7 +375,7 @@ export function SettingsPage() {
             <div
               role="group"
               aria-label="Study language"
-              className="grid grid-cols-2 gap-2.5"
+              className="grid grid-cols-3 gap-2 sm:gap-2.5"
             >
               {supportedLanguages().map((option) => {
                 const selected = language === option.code;
@@ -372,14 +391,14 @@ export function SettingsPage() {
                       navigate(languagePath(option.code, '/settings'), { replace: true });
                     }}
                     className={[
-                      'flex min-h-[6.5rem] flex-col items-start gap-1 rounded-2xl border p-3.5 text-left transition-all duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                      'flex min-h-[6.5rem] min-w-0 flex-col items-start gap-1 rounded-2xl border p-2.5 text-left transition-all duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:p-3.5',
                       selected
                         ? 'border-primary/60 bg-primary/10 shadow-sm'
                         : 'border-base-300/60 bg-base-200/45 hover:border-primary/35 hover:bg-base-200',
                     ].join(' ')}
                   >
                     <span className="flex w-full items-center justify-between gap-2">
-                      <span className="text-base font-semibold leading-tight">
+                      <span className="min-w-0 truncate text-sm font-semibold leading-tight sm:text-base">
                         {option.nativeName}
                       </span>
                       <span
@@ -393,10 +412,10 @@ export function SettingsPage() {
                         <Icon name="hero-check" className="size-3" />
                       </span>
                     </span>
-                    <span className="text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-base-content/45">
+                    <span className="text-[0.58rem] font-semibold uppercase tracking-[0.12em] text-base-content/45 sm:text-[0.62rem] sm:tracking-[0.16em]">
                       {option.name}
                     </span>
-                    <span className="text-xs leading-relaxed text-base-content/55">
+                    <span className="text-[0.68rem] leading-snug text-base-content/55 sm:text-xs sm:leading-relaxed">
                       {option.ui.languageCard.detail}
                     </span>
                   </button>
@@ -414,12 +433,10 @@ export function SettingsPage() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold tracking-tight">
-                    {language === 'ru' ? 'Russian rules' : 'Chinese rules'}
+                    {rulesLinkCopy(language).title}
                   </span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-base-content/55">
-                    {language === 'ru'
-                      ? 'Cases, verb aspect, spelling and stress traps.'
-                      : 'Tones, tone changes, pinyin, measure words and grammar.'}
+                    {rulesLinkCopy(language).subtitle}
                   </span>
                 </span>
               </span>
@@ -431,7 +448,7 @@ export function SettingsPage() {
           <section className="space-y-2.5">
             <SectionHeader
               title="Reading"
-              description={language === 'ru' ? 'How Russian text and translations appear in the reader.' : 'How Chinese text and translations appear in the reader.'}
+              description={`How ${config.name} text and translations appear in the reader.`}
             />
             <SettingsCard>
               <div className="space-y-3 px-4 py-3.5">
@@ -440,9 +457,9 @@ export function SettingsPage() {
                     {config.features.readingAidLabel} mode
                   </p>
                   <p className="text-xs leading-relaxed text-base-content/50">
-                    {language === 'ru'
-                      ? 'Show stress marks above words as you read.'
-                      : 'Show pronunciation above characters as you read.'}
+                    {config.features.tones
+                      ? 'Show pronunciation above characters as you read.'
+                      : 'Show stress marks above words as you read.'}
                   </p>
                 </div>
                 <div role="group" aria-labelledby="pinyin-mode-label">
@@ -1014,9 +1031,9 @@ export function SettingsPage() {
                     </button>
                   </div>
                   <p className="mt-2.5 text-xs leading-relaxed text-base-content/45">
-                    {language === 'ru'
-                      ? 'Vocabulary audio lets flashcards and reviews play every word offline. Cached stories keep their narration on device.'
-                      : 'Vocabulary audio lets flashcards and games play every word offline. Cached stories keep their narration on device.'}
+                    {config.features.numberGames
+                      ? 'Vocabulary audio lets flashcards and games play every word offline. Cached stories keep their narration on device.'
+                      : 'Vocabulary audio lets flashcards and reviews play every word offline. Cached stories keep their narration on device.'}
                   </p>
                 </div>
               </div>
@@ -1026,9 +1043,9 @@ export function SettingsPage() {
             <SectionHeader
               title="Offline packs"
               description={
-                language === 'ru'
-                  ? 'Extra offline downloads for community stories.'
-                  : 'Extra offline downloads for number audio and community stories.'
+                config.features.numberGames
+                  ? 'Extra offline downloads for number audio and community stories.'
+                  : 'Extra offline downloads for community stories.'
               }
             />
             <PackList />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ruleAnchorId, rulesForLanguage } from './index';
+import { esRules } from './spanish';
 
 describe('language rules data', () => {
   it('has complete, uniquely anchored sections for both languages', () => {
@@ -33,6 +34,54 @@ describe('language rules data', () => {
     expect(zh).toContain('nǚ');
     expect(zh).toContain('两个人');
     expect(zh).toContain('二 vs 两');
+  });
+
+  it('covers Spanish rules with CEFR-oriented sections and quick facts', () => {
+    const doc = rulesForLanguage('es');
+    expect(doc.code).toBe('es');
+    expect(doc.title).toBe('Spanish rules');
+    expect(doc.subtitle.length).toBeGreaterThan(0);
+    expect(doc.nativeTagline.length).toBeGreaterThan(0);
+    expect(doc.quickFacts).toHaveLength(5);
+    expect(doc.sections.length).toBeGreaterThanOrEqual(6);
+    const ids = doc.sections.map((section) => section.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const section of doc.sections) {
+      expect(section.title.length).toBeGreaterThan(0);
+      expect(section.shortTitle.length).toBeGreaterThan(0);
+      expect(section.summary.length).toBeGreaterThan(0);
+      expect(section.blocks.length).toBeGreaterThan(0);
+      expect(ruleAnchorId(section.id)).toBe(`rule-${section.id}`);
+    }
+    const es = JSON.stringify(doc);
+    expect(es).toContain('niño');
+    expect(es).toContain('¿Cómo estás?');
+    expect(es).toContain('tengo');
+    expect(es).toContain('preterite');
+    expect(es).toContain('imperfect');
+    expect(es).toContain('CEFR');
+    expect(es).not.toContain('HSK');
+  });
+
+  it('keeps Spanish stress readings free of known misspellings and accented monosyllables', () => {
+    const es = JSON.stringify(rulesForLanguage('es'));
+    for (const bad of ['Españá', 'léé', 'difísil', 'soluzión', 'fásil', 'la pared']) {
+      expect(es).not.toContain(bad);
+    }
+    const readings: string[] = [];
+    for (const section of esRules.sections) {
+      for (const block of section.blocks) {
+        if (block.kind === 'examples') {
+          for (const item of block.items) {
+            if (item.reading) readings.push(item.reading);
+          }
+        }
+      }
+    }
+    expect(readings.length).toBeGreaterThan(10);
+    for (const reading of readings) {
+      expect(reading).not.toMatch(/\b(?:Lá|Ún|Múy|Óy|fuí|pán|Él|és|sú|Mí|dós|háy|tán)\b/u);
+    }
   });
 
   it('covers the headline rules for Russian', () => {

@@ -50,7 +50,7 @@ function statusForRecord(record: Awaited<ReturnType<typeof getAllPackRecords>>[n
 }
 
 export function PackList() {
-  const { online, mediaVersion, bumpMediaVersion, pushFlash, language } = useApp();
+  const { online, mediaVersion, bumpMediaVersion, pushFlash, language, features } = useApp();
   const [statuses, setStatuses] = useState<PackStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [installing, setInstalling] = useState<Record<string, PackInstallProgress>>({});
@@ -90,9 +90,25 @@ export function PackList() {
       const visible = [...available, ...extra]
         .filter((status) => status.installed || status.descriptor.fileCount > 0)
         .filter((status) => {
-          if (language !== 'ru') return true;
-          if (status.descriptor.type === 'numbers') return false;
-          return (status.descriptor.meta?.language ?? 'ru') === 'ru';
+          if (status.descriptor.type === 'numbers') {
+            const metaLanguage =
+              typeof status.descriptor.meta?.language === 'string' &&
+              status.descriptor.meta.language !== ''
+                ? status.descriptor.meta.language
+                : null;
+            const packLanguage =
+              metaLanguage ??
+              (status.packId === 'numbers'
+                ? 'zh'
+                : status.packId.startsWith('numbers-')
+                  ? status.packId.slice('numbers-'.length)
+                  : language);
+            return features.numberGames && packLanguage === language;
+          }
+          if (status.descriptor.type === 'community-story') {
+            return (status.descriptor.meta?.language ?? language) === language;
+          }
+          return true;
         });
       if (!cancelled) setStatuses(visible);
       if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
@@ -114,7 +130,7 @@ export function PackList() {
     return () => {
       cancelled = true;
     };
-  }, [online, language]);
+  }, [online, language, features.numberGames]);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -226,9 +242,9 @@ export function PackList() {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="text-sm font-medium">Optional offline packs</p>
             <p className="text-xs leading-relaxed text-base-content/55">
-              {language === 'ru'
-                ? 'Download community stories explicitly. Packs are never downloaded automatically, including when Offline mode is on.'
-                : 'Download number audio or community stories explicitly. Packs are never downloaded automatically, including when Offline mode is on.'}
+              {features.numberGames
+                ? 'Download number audio or community stories explicitly. Packs are never downloaded automatically, including when Offline mode is on.'
+                : 'Download community stories explicitly. Packs are never downloaded automatically, including when Offline mode is on.'}
             </p>
             <p id="pack-storage-info" className="text-[0.68rem] leading-relaxed text-base-content/50">
               {storageInfo && storageInfo.quota > 0

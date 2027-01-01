@@ -691,7 +691,7 @@ export function ProgressPage() {
 
         <section className="space-y-2.5">
           <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-base-content/60">
-            {language === 'ru' ? 'Vocabulary by CEFR level' : 'Vocabulary by HSK level'}
+            {config.levelScheme === 'cefr' ? 'Vocabulary by CEFR level' : 'Vocabulary by HSK level'}
           </h2>
           <div className="rounded-2xl border border-base-300/70 bg-base-200/50 p-4 shadow-sm">
             {hskWordStats.length === 0 ? (

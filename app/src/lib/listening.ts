@@ -136,6 +136,8 @@ export const HSK_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 // ---------------------------------------------------------------------------
 
 const MAX_SCORE_WITHOUT_EXACT = 79;
+/** Backend caps non-Spanish answers (English translations) at 90 for Spanish. */
+const MAX_SPANISH_WITHOUT_EXACT = 90;
 
 const ENGLISH_STOPWORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'am', 'was', 'were', 'be', 'been', 'being',
@@ -209,19 +211,121 @@ export interface GradableSentence {
 }
 
 /**
- * Grades a listening answer locally, mirroring `POST /api/v1/listening/grade`
- * (exact Chinese 100, pinyin 85, exact English 82, otherwise token overlap
- * capped at 79). Used when offline mode is enabled so the listening game
- * works without a network connection.
+ * Mirrors `ListeningGrader.normalize_spanish_for_compare/1`: strip accents /
+ * combining marks (including ñ's tilde) via NFD, lowercase, replace every
+ * non-letter/non-digit run with a single space, then trim/collapse spaces.
+ * `si` and `sí` compare equal, matching the online Spanish grader.
+ */
+function normalizeSpanishForCompare(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Mn}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function spanishWords(value: string): string[] {
+  const normalized = normalizeSpanishForCompare(value);
+  return normalized === '' ? [] : normalized.split(' ');
+}
+
+/**
+ * Offline Spanish listening grader.
+ *
+ * Mirrors the online Spanish contract (`ListeningGrader` + the Spanish
+ * listening game copy): only a correct Spanish sentence can score 100; any
+ * English answer is capped at 90; passing is still >= 80.
+ *
+ * 1. Normalized Spanish answer equal to the normalized target -> 100.
+ * 2. Normalized answer equal to the normalized English translation (and not
+ *    the target) -> 90 (backend `apply_spanish_translation_score_cap`).
+ * 3. Answer containing every significant English word -> 90.
+ * 4. Otherwise Spanish word-token overlap similarity, capped at 90 so a
+ *    non-exact answer can never reach 100.
+ */
+function gradeSpanishListening(
+  zhText: string,
+  enText: string,
+  answer: string,
+): { score: number; passed: boolean } {
+  const normalizedAnswer = normalizeSpanishForCompare(answer);
+  const normalizedTarget = normalizeSpanishForCompare(zhText);
+  const normalizedEnglish = normalizeSpanishForCompare(enText);
+
+  if (normalizedAnswer === '') return { score: 0, passed: false };
+
+  if (normalizedTarget !== '' && normalizedAnswer === normalizedTarget) {
+    return { score: 100, passed: true };
+  }
+
+  const capped = (score: number) => {
+    const clamped = Math.max(0, Math.min(MAX_SPANISH_WITHOUT_EXACT, Math.round(score)));
+    return { score: clamped, passed: clamped >= PASSING_SCORE };
+  };
+
+  if (
+    normalizedEnglish !== '' &&
+    normalizedEnglish !== normalizedTarget &&
+    normalizedAnswer === normalizedEnglish
+  ) {
+    return capped(MAX_SPANISH_WITHOUT_EXACT);
+  }
+
+  const referenceEnglishWords = englishWords(enText);
+  const significantReferenceWords = [
+    ...new Set(referenceEnglishWords.filter((word) => !ENGLISH_STOPWORDS.has(word))),
+  ];
+  const answerEnglishWords = new Set(englishWords(answer));
+  if (
+    significantReferenceWords.length > 0 &&
+    significantReferenceWords.every((word) => answerEnglishWords.has(word))
+  ) {
+    return capped(MAX_SPANISH_WITHOUT_EXACT);
+  }
+
+  const referenceTokens = spanishWords(zhText);
+  const answerTokens = spanishWords(answer);
+  if (referenceTokens.length === 0 || answerTokens.length === 0) {
+    return { score: 0, passed: false };
+  }
+  const reference = tokenMultiset(referenceTokens);
+  const answerTokensSet = tokenMultiset(answerTokens);
+  let overlap = 0;
+  for (const [token, count] of answerTokensSet) {
+    const referenceCount = reference.get(token) || 0;
+    if (referenceCount > 0) overlap += Math.min(count, referenceCount);
+  }
+  if (overlap === 0) return { score: 0, passed: false };
+  const denominator = Math.max(referenceTokens.length, answerTokens.length);
+  const similarity = overlap / denominator;
+  return capped(MAX_SPANISH_WITHOUT_EXACT * similarity);
+}
+
+/**
+ * Grades a listening answer locally, mirroring `POST /api/v1/listening/grade`.
+ *
+ * Chinese (default): exact Chinese 100, pinyin 85, exact English 82, otherwise
+ * token overlap capped at 79. Russian keeps the legacy Chinese-branch compare
+ * (the listening game is disabled for Russian). Spanish: exact normalized
+ * Spanish 100, English answers / Spanish overlap capped at 90 (never 100
+ * without a correct Spanish sentence). Used when offline mode is enabled so
+ * the listening game works without a network connection.
  */
 export function gradeListening(
   sentence: GradableSentence,
   rawAnswer: string,
+  language: LanguageCode = 'zh',
 ): { score: number; passed: boolean } {
   const answer = rawAnswer.replace(/[\p{Cc}]+/gu, ' ').trim();
   const zhText = typeof sentence.zhText === 'string' ? sentence.zhText : '';
   const pinyinText = typeof sentence.pinyin === 'string' ? sentence.pinyin : '';
   const enText = typeof sentence.enText === 'string' ? sentence.enText : '';
+
+  if (language === 'es') {
+    return gradeSpanishListening(zhText, enText, answer);
+  }
 
   const normalizedChineseAnswer = stripChinesePunctuation(answer);
   const normalizedChineseReference = stripChinesePunctuation(zhText);
@@ -339,7 +443,7 @@ function normalizeHskLevel(
   }
   if (typeof level === "string") {
     const trimmed = level.trim();
-    if (/^\d+$/.test(trimmed) || language === "ru") {
+    if (/^\d+$/.test(trimmed) || language !== "zh") {
       return parseLevel(language, trimmed);
     }
   }

@@ -1,8 +1,8 @@
 # BornFluent — iOS, Android & mobile-web app
 
-A mobile clone of [BornFluent](../language_app/language_app) (the Phoenix LiveView Mandarin graded
-reader) built as one shared, local-first React app shipped to **iOS**, **Android**, and **mobile
-web** via Capacitor 7.
+A mobile clone of [BornFluent](../language_app/language_app) (the Phoenix LiveView graded reader
+for Mandarin Chinese, Russian, and Spanish) built as one shared, local-first React app shipped to
+**iOS**, **Android**, and **mobile web** via Capacitor 7.
 
 **Screenshot parity report:** [screenshots/REPORT.md](screenshots/REPORT.md) · **gallery:** [screenshots/index.html](screenshots/index.html)
 
@@ -27,11 +27,13 @@ app/                      Capacitor + React 19 + Vite + TypeScript app (the mobi
                           BornFluentAudio plugin + AudioPlaybackService (Java, MediaPlayer + foreground service
                           + MediaSession)
 api-mock/                 local reference implementation of the mobile API (docs/MOBILE_API_PLAN.md)
-content/                  seed content copied from the reference app (stories.json, hsk_words.json, seed media ~326 MB total)
+content/                  seed content copied from the reference app for Chinese, Russian and Spanish (~365 MB total)
 docs/
   MOBILE_API_PLAN.md      contract + implementation plan for the Phoenix backend agent
   PORTING_GUIDE.md        conventions used to port LiveView screens to React
   VERIFICATION.md         test matrix + native offline/background-audio verification log
+  RUSSIAN_LANGUAGE_SUPPORT.md  Russian (`ru`) routes, content pipeline, feature matrix, state/sync/backup
+  SPANISH_LANGUAGE_SUPPORT.md  Spanish (`es`) routes, content pipeline, feature matrix, state/sync/backup
 screenshots/              captured screenshots (web / ios / android), pixel diffs, REPORT.md, index.html gallery
 scripts/
   build-content.mjs       builds app/public/content/* from content/
@@ -43,9 +45,10 @@ scripts/
 - **One shared UI bundle, three targets**: Capacitor 7 + React + Vite + Tailwind v4 (same theme
   tokens, fonts and markup classes as the reference app). Because mobile web, iOS WKWebView and
   Android WebView render the **same DOM/CSS**, parity is structural, not a re-implementation.
-- **Local-first**: reading content (156 stories / 310 chapters / 2,400 sentences), the 11,008-entry
-  HSK dictionary, user vocabulary + SRS, reading progress, settings and offline media all work with
-  no network. State lives in IndexedDB (plus Capacitor Filesystem for media on native).
+- **Local-first**: reading content (Chinese 156 stories / 310 chapters / 2,400 sentences; Russian
+  9 bundled stories; Spanish 37 stories / 111 chapters / 573 sentences), the dictionaries (11,008 HSK
+  entries, 317 Russian entries, 549 Spanish entries), user vocabulary + SRS, reading progress,
+  settings and offline media all work with no network. State lives in IndexedDB (plus Capacitor Filesystem for media on native).
 - **Background audio**: a global queue player drives the reader and car mode. On native it uses the
   custom **BornFluentAudio** Capacitor plugin:
   - iOS (`native/ios/BornFluentAudio/Sources/BornFluentAudioPlugin.swift`): AVPlayer queue, AVAudioSession
@@ -78,7 +81,7 @@ scripts/
 
 ## Screens
 
-All reference routes are implemented (plus `/zh` and `/ru` language prefixes): Library `/`, Reader
+All reference routes are implemented (plus `/zh`, `/ru`, and `/es` language prefixes): Library `/`, Reader
 `/stories/:id`, Vocab `/vocab`, Tags `/vocab/tags`, Flashcards `/vocab/review`, Tone guess
 `/vocab/tone-guess`, Listening game `/vocab/listen`, Number listening `/vocab/listen/numbers`, Spot
 Your Number `/vocab/listen/numbers/spot`, Cloze `/vocab/cloze`, Daily `/vocab/daily`, Speaking practice
@@ -285,3 +288,7 @@ Because this is not an FSF/OSI free-software license, the app is **not eligible 
 ## Russian language support
 
 Chinese (`zh`, default) and Russian (`ru`) are supported. Russian content is bundled under `app/public/content/ru/` and `app/public/covers/ru/`; audio lives in `content/ru/seed/` (`ru/seed/...` keys). Build with `node scripts/build-content.mjs --language ru|all` and validate with `node scripts/validate-content.mjs`. See [docs/RUSSIAN_LANGUAGE_SUPPORT.md](docs/RUSSIAN_LANGUAGE_SUPPORT.md) for routes/onboarding, feature matrix, state/sync/backup v2 semantics, content counts/known gaps, screenshot baselines, and intentional copy deviations.
+
+## Spanish language support
+
+Spanish (`es`, CEFR A1–C2) is the third study language alongside Chinese (`zh`, default) and Russian (`ru`). Spanish content is bundled under `app/public/content/es/` and `app/public/covers/es/`; source content lives in `content/es/` (549 dictionary entries, 3,971 forms, 37 stories, 2,212 seed media files) and audio uses `es/seed/...` keys. Build with `node scripts/build-content.mjs --language es|all` and validate with `node scripts/validate-content.mjs`. Spanish enables the listening game and number games (with Spanish number words/audio) and gates tone guesser + pronunciation practice; reading aid is `Stress marks`. See [docs/SPANISH_LANGUAGE_SUPPORT.md](docs/SPANISH_LANGUAGE_SUPPORT.md) for routes/onboarding, content counts, feature matrix, state/sync/backup semantics, rules/attribution, and verification.

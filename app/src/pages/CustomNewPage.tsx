@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath, maxLevel } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -41,7 +41,7 @@ export function CustomNewPage() {
     for (const progress of entries) {
       if (!progress || progress.status === 'new') continue;
       const entry = dictionary.byId.get(progress.dictionaryEntryId);
-      if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= (language === 'ru' ? 6 : 9)) count += 1;
+      if (entry && typeof entry.hskLevel === 'number' && entry.hskLevel <= maxLevel(language)) count += 1;
     }
     return count;
   }, [wordProgress, dictionary, language]);
@@ -113,9 +113,7 @@ export function CustomNewPage() {
                       Custom Word List
                     </span>
                     <span className="text-xs leading-relaxed text-base-content/55">
-                      {language === 'ru'
-                        ? 'Give us your own Russian words or phrases as a pool.'
-                        : 'Give us your own Chinese words or phrases as a pool.'}
+                      {`Give us your own ${languageConfig(language).name} words or phrases as a pool.`}
                     </span>
                   </Link>
 

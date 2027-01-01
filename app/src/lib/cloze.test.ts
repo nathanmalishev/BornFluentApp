@@ -4,6 +4,7 @@ import {
   buildClozeRounds,
   buildClozeSessionParams,
   clozeIsLast,
+  clozeLevels,
   clozeProgressPercent,
   clozeQuestionNumber,
   encodeClozeAnswers,
@@ -192,5 +193,124 @@ describe('session + URL helpers', () => {
     expect(clozeProgressPercent(0, 0)).toBe(0);
     expect(clozeIsLast(4, 5)).toBe(true);
     expect(clozeIsLast(3, 5)).toBe(false);
+  });
+});
+
+describe('Spanish cloze', () => {
+  const spanishEntries = [
+    {
+      id: 7,
+      simplified: 'ser',
+      traditional: null,
+      pinyin: 'ser',
+      definitions: ['to be'],
+      hskLevel: 1,
+      pos: 'verb',
+      frequencyRank: 7,
+      audioKey: null,
+    },
+    {
+      id: 9,
+      simplified: 'uno',
+      traditional: null,
+      pinyin: 'uno',
+      definitions: ['one'],
+      hskLevel: 1,
+      pos: 'article',
+      frequencyRank: 9,
+      audioKey: null,
+    },
+    {
+      id: 107,
+      simplified: 'mujer',
+      traditional: null,
+      pinyin: 'mujer',
+      definitions: ['woman'],
+      hskLevel: 1,
+      pos: 'noun',
+      frequencyRank: 107,
+      audioKey: null,
+    },
+  ];
+
+  it('uses CEFR levels 1..6 for Spanish', () => {
+    expect(clozeLevels('es')).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(parseClozeLevel('B2', 'es')).toBe(4);
+    expect(parseClozeLevel('7', 'es')).toBeNull();
+    expect(parseClozeLevel('9')).toBe(9);
+  });
+
+  it('accepts Spanish tokens whose inflected surface maps to a lemma entry id', () => {
+    const story = {
+      id: 1,
+      slug: 'es-cloze',
+      titleZh: 'Soy',
+      titleEn: 'Soy',
+      description: '',
+      hskLevel: 1,
+      source: 'seed',
+      status: 'published',
+      publishedAt: null,
+      cast: null,
+      coverKey: null,
+      coverUrl: null,
+      chapters: [
+        {
+          id: 1,
+          position: 0,
+          titleZh: null,
+          titleEn: null,
+          audioKey: null,
+          audioDurationMs: null,
+          sentences: [
+            {
+              id: 1,
+              position: 0,
+              zhText: 'Soy una mujer.',
+              pinyin: 'Soy úna mujér.',
+              enText: 'I am a woman.',
+              speaker: 'narrator',
+              audioKey: null,
+              englishAudioKey: null,
+              audioStartMs: 0,
+              audioEndMs: 0,
+              tokens: [
+                { position: 0, surface: 'Soy', pinyin: 'soy', hskLevel: 1, charStart: 0, charEnd: 3, startMs: 0, endMs: 1, dictionaryEntryId: 7 },
+                { position: 1, surface: 'una', pinyin: 'úna', hskLevel: 1, charStart: 4, charEnd: 7, startMs: 1, endMs: 2, dictionaryEntryId: 9 },
+                { position: 2, surface: 'mujer', pinyin: 'mujér', hskLevel: 1, charStart: 8, charEnd: 13, startMs: 2, endMs: 3, dictionaryEntryId: 107 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const rounds = buildClozeRounds({
+      stories: [story] as any,
+      entries: spanishEntries as any,
+      level: 1,
+      seed: 3,
+      limit: 10,
+      language: 'es',
+    });
+    expect(rounds).toHaveLength(1);
+    expect([7, 9, 107]).toContain(rounds[0].blank.entry.id);
+    const token = rounds[0].sentence.tokens.find(
+      (t) => t.dictionaryEntryId === rounds[0].blank.entry.id,
+    );
+    expect(token).toBeDefined();
+    expect(rounds[0].blank.charStart).toBe(token!.charStart);
+    expect(rounds[0].blank.charEnd).toBe(token!.charEnd);
+
+    const saved = buildClozeRounds({
+      stories: [story] as any,
+      entries: spanishEntries as any,
+      level: 1,
+      seed: 3,
+      source: 'my',
+      savedEntryIds: [7],
+      language: 'es',
+    });
+    expect(saved).toHaveLength(1);
+    expect(saved[0].blank.entry.simplified).toBe('ser');
   });
 });

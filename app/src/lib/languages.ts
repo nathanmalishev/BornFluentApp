@@ -2,13 +2,14 @@
  * Study-language registry and configuration.
  *
  * Mirrors `LanguageApp.Languages` from the reference app: Chinese (`zh`) is
- * the default and keeps all existing IDs/copy; Russian (`ru`) uses CEFR levels
- * (1 = A1 … 6 = C2), stress-mark reading aids, and Russian content/audio
- * namespaces. Unprefixed routes are Chinese; Russian routes are under `/ru`.
+ * the default and keeps all existing IDs/copy; Russian (`ru`) and Spanish
+ * (`es`) use CEFR levels (1 = A1 … 6 = C2), stress-mark reading aids, and
+ * their own content/audio namespaces. Unprefixed routes are Chinese; Russian
+ * routes are under `/ru` and Spanish routes under `/es`.
  */
 
-export type LanguageCode = 'zh' | 'ru';
-export type ScriptCode = 'zh' | 'ru';
+export type LanguageCode = 'zh' | 'ru' | 'es';
+export type ScriptCode = 'zh' | 'ru' | 'es';
 
 export const DEFAULT_LANGUAGE: LanguageCode = 'zh';
 
@@ -121,6 +122,9 @@ const ZH_MALE_VOICES = [
 const RU_FEMALE_VOICES = ['ru-RU-SvetlanaNeural', 'ru-RU-DariyaNeural'] as const;
 const RU_MALE_VOICES = ['ru-RU-DmitryNeural'] as const;
 
+const ES_FEMALE_VOICES = ['es-ES-ElviraNeural', 'es-ES-XimenaNeural'] as const;
+const ES_MALE_VOICES = ['es-ES-AlvaroNeural'] as const;
+
 function voiceLabel(id: string): string {
   const labels: Record<string, string> = {
     'zh-CN-XiaoxiaoNeural': 'Xiaoxiao · warm female',
@@ -138,6 +142,9 @@ function voiceLabel(id: string): string {
     'ru-RU-SvetlanaNeural': 'Svetlana · warm female',
     'ru-RU-DariyaNeural': 'Dariya · clear female',
     'ru-RU-DmitryNeural': 'Dmitry · male',
+    'es-ES-ElviraNeural': 'Elvira · warm female',
+    'es-ES-XimenaNeural': 'Ximena · clear female',
+    'es-ES-AlvaroNeural': 'Álvaro · friendly male',
   };
   return labels[id] || id;
 }
@@ -148,6 +155,41 @@ function voices(list: readonly string[]): LanguageSpeechVoice[] {
 
 const ZH_VOICE_IDS = [...ZH_FEMALE_VOICES, ...ZH_MALE_VOICES];
 const RU_VOICE_IDS = [...RU_FEMALE_VOICES, ...RU_MALE_VOICES];
+const ES_VOICE_IDS = [...ES_FEMALE_VOICES, ...ES_MALE_VOICES];
+
+const CEFR_LABELS: Record<number, string> = {
+  1: 'A1',
+  2: 'A2',
+  3: 'B1',
+  4: 'B2',
+  5: 'C1',
+  6: 'C2',
+};
+
+function cefrLevelLabel(level: number): string {
+  return CEFR_LABELS[level] ?? `A${level}`;
+}
+
+function parseCefrLevel(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 1 && value <= 6 ? value : null;
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().toUpperCase();
+  if (/^\d+$/.test(trimmed)) {
+    const n = Number.parseInt(trimmed, 10);
+    return n >= 1 && n <= 6 ? n : null;
+  }
+  const labels: Record<string, number> = {
+    A1: 1,
+    A2: 2,
+    B1: 3,
+    B2: 4,
+    C1: 5,
+    C2: 6,
+  };
+  return labels[trimmed] ?? null;
+}
 
 const chineseConfig: LanguageConfig = {
   code: 'zh',
@@ -238,37 +280,8 @@ const russianConfig: LanguageConfig = {
   locale: 'ru-RU',
   levelScheme: 'cefr',
   levelRange: { min: 1, max: 6 },
-  levelLabel: (level: number) => {
-    const labels: Record<number, string> = {
-      1: 'A1',
-      2: 'A2',
-      3: 'B1',
-      4: 'B2',
-      5: 'C1',
-      6: 'C2',
-    };
-    return labels[level] ?? `A${level}`;
-  },
-  parseLevel: (value: unknown) => {
-    if (typeof value === 'number') {
-      return Number.isInteger(value) && value >= 1 && value <= 6 ? value : null;
-    }
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim().toUpperCase();
-    if (/^\d+$/.test(trimmed)) {
-      const n = Number.parseInt(trimmed, 10);
-      return n >= 1 && n <= 6 ? n : null;
-    }
-    const labels: Record<string, number> = {
-      A1: 1,
-      A2: 2,
-      B1: 3,
-      B2: 4,
-      C1: 5,
-      C2: 6,
-    };
-    return labels[trimmed] ?? null;
-  },
+  levelLabel: cefrLevelLabel,
+  parseLevel: parseCefrLevel,
   features: {
     readingAid: true,
     readingAidLabel: 'Stress marks',
@@ -328,9 +341,78 @@ const russianConfig: LanguageConfig = {
   },
 };
 
+const spanishConfig: LanguageConfig = {
+  code: 'es',
+  name: 'Spanish',
+  nativeName: 'Español',
+  locale: 'es-ES',
+  levelScheme: 'cefr',
+  levelRange: { min: 1, max: 6 },
+  levelLabel: cefrLevelLabel,
+  parseLevel: parseCefrLevel,
+  features: {
+    readingAid: true,
+    readingAidLabel: 'Stress marks',
+    readingAidModes: ['off', 'smart', 'full'],
+    tones: false,
+    toneColors: false,
+    toneGuesser: false,
+    numberGames: true,
+    listeningGame: true,
+    customStories: true,
+    carMode: true,
+    assessment: false,
+  },
+  speech: {
+    locale: 'es-ES',
+    defaultWordVoice: 'es-ES-ElviraNeural',
+    femaleVoices: ES_FEMALE_VOICES,
+    maleVoices: ES_MALE_VOICES,
+    voices: voices(ES_VOICE_IDS),
+    englishVoice: 'en-US-AriaNeural',
+  },
+  paths: {
+    contentBase: '/content/es',
+    catalogPath: '/content/es/catalog.json',
+    dictionaryPath: '/content/es/dictionary.json',
+    formsPath: '/content/es/forms.json',
+    coversPath: '/covers/es',
+    seedPrefix: 'es/seed',
+  },
+  ui: {
+    greeting: 'Hola',
+    greetingSeparator: ', ',
+    targetLanguageName: 'Spanish',
+    brandTagline: 'Spanish Graded Reader',
+    footerTagline: 'Spanish graded reader',
+    languageCard: {
+      code: 'es',
+      native: 'Español',
+      name: 'SPANISH',
+      detail: 'CEFR A1–C2 · Listening games, Spanish audio',
+    },
+    readingAidLabel: 'Stress marks',
+    readingAidModeLabels: {
+      off: 'No stress marks',
+      smart: 'Smart',
+      full: 'Full stress marks',
+    },
+    readingAidOptionSubtitles: {
+      off: 'No stress marks',
+      smart: 'Tap to reveal',
+      full: 'Always shown',
+    },
+    searchPlaceholder: 'Search English, stress marks, or Spanish words…',
+    searchHint:
+      'Find stories by meaning, stress marks, or Spanish words — ranked by how often the word appears.',
+    carModeTargetLabel: 'Spanish',
+  },
+};
+
 const CONFIGS: Record<LanguageCode, LanguageConfig> = {
   zh: chineseConfig,
   ru: russianConfig,
+  es: spanishConfig,
 };
 
 const ALIASES: Record<string, LanguageCode> = {
@@ -341,6 +423,12 @@ const ALIASES: Record<string, LanguageCode> = {
   ru: 'ru',
   'ru-ru': 'ru',
   russian: 'ru',
+  es: 'es',
+  'es-es': 'es',
+  spanish: 'es',
+  espanol: 'es',
+  español: 'es',
+  castellano: 'es',
 };
 
 /** Normalizes a language code/alias, returning `null` for unsupported values. */
@@ -350,7 +438,12 @@ export function normalizeLanguage(value: unknown): LanguageCode | null {
 }
 
 export function supportedLanguages(): LanguageConfig[] {
-  return [CONFIGS.zh, CONFIGS.ru];
+  return [CONFIGS.zh, CONFIGS.ru, CONFIGS.es];
+}
+
+/** All supported language codes in registry order (`zh` first/default). */
+export function supportedLanguageCodes(): LanguageCode[] {
+  return supportedLanguages().map((config) => config.code);
 }
 
 export function isSupportedLanguage(value: unknown): boolean {
@@ -394,26 +487,30 @@ export function minLevel(code: unknown): number {
   return languageConfig(code).levelRange.min;
 }
 
-/** Prefix segment: `''` for Chinese, `'/ru'` for Russian. */
+/** Prefix segment: `''` for Chinese, `'/ru'`/`'/es'` otherwise. */
 export function languagePrefix(code: unknown): string {
-  return languageConfig(code).code === 'ru' ? '/ru' : '';
+  const cfg = languageConfig(code);
+  return cfg.code === 'zh' ? '' : `/${cfg.code}`;
 }
 
-/** Removes a leading `/ru` or `/zh` language prefix from a path. */
+/** Removes a leading language prefix (`/ru`, `/zh`, `/es`) from a path. */
 export function stripLanguagePrefix(path: string): string {
   if (!path) return '/';
-  if (path === '/ru' || path === '/ru/' || path === '/zh' || path === '/zh/') return '/';
-  if (path.startsWith('/ru/')) return path.slice(3) || '/';
-  if (path.startsWith('/ru?') || path.startsWith('/ru#')) return `/${path.slice(3)}`;
-  if (path.startsWith('/zh/')) return path.slice(3) || '/';
-  if (path.startsWith('/zh?') || path.startsWith('/zh#')) return `/${path.slice(3)}`;
+  for (const code of supportedLanguageCodes()) {
+    const prefix = `/${code}`;
+    if (path === prefix || path === `${prefix}/`) return '/';
+    if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length) || '/';
+    if (path.startsWith(`${prefix}?`) || path.startsWith(`${prefix}#`)) {
+      return `/${path.slice(prefix.length)}`;
+    }
+  }
   return path;
 }
 
 /**
  * Prefixes `path` for a language. Chinese stays unprefixed; Russian gets
- * `/ru`. A path that already carries `/ru`/`/zh` is normalized first so links
- * never double-prefix.
+ * `/ru` and Spanish `/es`. A path that already carries a language prefix is
+ * normalized first so links never double-prefix.
  */
 export function languagePath(code: unknown, path: string): string {
   const cfg = languageConfig(code);
@@ -421,8 +518,8 @@ export function languagePath(code: unknown, path: string): string {
   const stripped = stripLanguagePrefix(raw);
   const normalized = stripped.startsWith('/') ? stripped : `/${stripped}`;
   if (cfg.code === 'zh') return normalized;
-  if (normalized === '/') return '/ru';
-  return `/ru${normalized}`;
+  if (normalized === '/') return `/${cfg.code}`;
+  return `/${cfg.code}${normalized}`;
 }
 
 export function languageHomePath(code: unknown): string {
@@ -435,12 +532,16 @@ export function languageSwitchPath(target: unknown, currentPath = '/'): string {
 }
 
 /**
- * Language implied by a route pathname: `/ru` or `/ru/...` → Russian; `/zh`,
- * unprefixed routes, and unknown paths fall back to Chinese.
+ * Language implied by a route pathname: `/ru` or `/ru/...` → Russian; `/es`
+ * or `/es/...` → Spanish; `/zh`, unprefixed routes, and unknown paths fall
+ * back to Chinese.
  */
 export function languageFromPath(pathname: string): LanguageCode {
   const clean = (pathname || '/').split(/[?#]/)[0] || '/';
-  if (clean === '/ru' || clean.startsWith('/ru/')) return 'ru';
+  for (const code of supportedLanguageCodes()) {
+    if (code === 'zh') continue;
+    if (clean === `/${code}` || clean.startsWith(`/${code}/`)) return code;
+  }
   return 'zh';
 }
 
@@ -456,7 +557,7 @@ export function invalidLanguageSegment(pathname: string): string | null {
   const match = /^\/([A-Za-z]{2})(?:\/|$)/.exec(clean);
   if (!match) return null;
   const segment = match[1].toLowerCase();
-  if (segment === 'ru' || segment === 'zh') return null;
+  if (supportedLanguageCodes().includes(segment as LanguageCode)) return null;
   return segment;
 }
 

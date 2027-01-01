@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { languagePath, levelLabel, languageConfig } from '../lib/languages';
+import { languagePath, levelLabel, languageConfig, maxLevel } from '../lib/languages';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Brand } from '../components/Brand';
@@ -80,10 +80,10 @@ export function CommunityPage() {
           }
         }
       }
-      const maxLevel = language === 'ru' ? 6 : 9;
+      const highestLevel = maxLevel(language);
       setLevels(
         Array.from(levelSet)
-          .filter((l) => l >= 1 && l <= maxLevel)
+          .filter((l) => l >= 1 && l <= highestLevel)
           .sort((a, b) => a - b),
       );
     } catch (err) {
@@ -311,7 +311,7 @@ export function CommunityPage() {
 
         <nav
           id="community-hsk-filters"
-          aria-label={language === 'ru' ? 'Filter community stories by level' : 'Filter community stories by HSK level'}
+          aria-label={language === 'zh' ? 'Filter community stories by HSK level' : 'Filter community stories by level'}
           className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <button

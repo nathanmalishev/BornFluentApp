@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { languageConfig, languagePath, levelLabel } from '../lib/languages';
+import { languageConfig, languagePath, levelLabel, type LanguageCode } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -67,7 +67,7 @@ function modeButtonClass(active: boolean): string {
 
 import { speakText } from '../components/games/speech';
 
-function speak(text: string, language: 'zh' | 'ru' = 'zh') {
+function speak(text: string, language: LanguageCode = 'zh') {
   speakText(text, language);
 }
 
@@ -105,7 +105,7 @@ function FlashcardModeSelector({
 }: {
   mode: FlashcardMode;
   prefix: string;
-  language?: 'zh' | 'ru';
+  language?: LanguageCode;
   onSetMode: (mode: FlashcardMode) => void;
 }) {
   const options = modeOptions(language);
@@ -163,7 +163,7 @@ function FlashcardFilterFields({
   levels: number[];
   selectedLevel: number | null;
   levelCounts: LevelCounts;
-  language?: 'zh' | 'ru';
+  language?: LanguageCode;
   stacked?: boolean;
   onSetTag: (value: 'all' | 'untagged' | number) => void;
   onSetTagMatch: (match: TagMatch) => void;
@@ -421,7 +421,7 @@ export function FlashcardsPage() {
     ? catalog.sentenceStory.get(current.referenceSentenceId) ?? null
     : null;
   const cardKey = current ? `${current.dictionaryEntryId}-${session.reviewedCount}` : '';
-  const script = language === 'ru' ? 'simplified' : settings.script;
+  const script = language === 'zh' ? settings.script : 'simplified';
   const displayWord = currentEntry ? entryDisplay(currentEntry, script, language) : '';
   const currentTagIdSet = new Set(current?.tagIds ?? []);
   const cardTags = current
@@ -1042,7 +1042,7 @@ export function FlashcardsPage() {
                       <p className="mt-2 max-w-md text-base leading-relaxed text-base-content/80">
                         {formatDefinitions(currentEntry.definitions, 3)}
                       </p>
-                      {languageConfig(language).features.tones && (
+                      {language === 'zh' && languageConfig(language).features.tones && (
                         <PlecoLink
                           id="flashcard-pleco"
                           word={currentEntry.simplified}

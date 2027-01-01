@@ -38,6 +38,7 @@ import {
   languageConfig,
   languageFromPath,
   normalizeLanguage,
+  supportedLanguageCodes,
   type LanguageCode,
   type LanguageConfig,
 } from './languages';
@@ -408,7 +409,21 @@ function normalizeBucket(raw: any): LanguageBucket {
 }
 
 function emptyLanguageBuckets(): Record<LanguageCode, LanguageBucket> {
-  return { zh: emptyBucket(), ru: emptyBucket() };
+  const buckets = {} as Record<LanguageCode, LanguageBucket>;
+  for (const code of supportedLanguageCodes()) buckets[code] = emptyBucket();
+  return buckets;
+}
+
+/** Rebuilds a per-language outbox map for every supported language. */
+function prepareOutboxForAllLanguages(
+  multi: MultiLanguageOutbox,
+  userId: number | null,
+): MultiLanguageOutbox {
+  const languages = {} as Record<LanguageCode, ReturnType<typeof prepareOutbox>>;
+  for (const code of supportedLanguageCodes()) {
+    languages[code] = prepareOutbox(outboxForLanguage(multi, code), userId);
+  }
+  return { version: 2, languages };
 }
 
 /** Copies the active-language top-level view into its bucket. */
@@ -493,8 +508,11 @@ export function loadPersisted(raw: any): PersistedState {
     dailyChallenge: {},
   };
   const zhBucket = hasBuckets ? normalizeBucket(raw.languages?.zh) : normalizeBucket(legacyZh);
-  const ruBucket = hasBuckets ? normalizeBucket(raw.languages?.ru) : emptyBucket();
-  const languages: Record<LanguageCode, LanguageBucket> = { zh: zhBucket, ru: ruBucket };
+  const languages = {} as Record<LanguageCode, LanguageBucket>;
+  for (const code of supportedLanguageCodes()) {
+    languages[code] = hasBuckets ? normalizeBucket(raw.languages?.[code]) : emptyBucket();
+  }
+  languages.zh = zhBucket;
   const preferredLanguage =
     normalizeLanguage(raw.preferredLanguage ?? raw.chosenLanguage ?? raw.defaultLanguage) ??
     DEFAULT_LANGUAGE;
@@ -809,17 +827,26 @@ function remapMultiOutboxTagIds(
   idMap: Map<number, number>,
 ): MultiLanguageOutbox {
   if (idMap.size === 0) return multi;
-  const zh = remapOutboxTagIds(outboxForLanguage(multi, 'zh'), idMap);
-  const ru = remapOutboxTagIds(outboxForLanguage(multi, 'ru'), idMap);
-  if (zh === multi.languages.zh && ru === multi.languages.ru) return multi;
-  return { ...multi, languages: { ...multi.languages, zh, ru } };
+  const languages = { ...multi.languages };
+  let changed = false;
+  for (const code of supportedLanguageCodes()) {
+    const current = outboxForLanguage(multi, code);
+    const next = remapOutboxTagIds(current, idMap);
+    if (next !== current) {
+      languages[code] = next;
+      changed = true;
+    }
+  }
+  return changed ? { ...multi, languages } : multi;
 }
 function withGlobalTagTombstones(outbox: SyncOutbox, multi: MultiLanguageOutbox): SyncOutbox {
-  const suppressedTags = {
-    ...(outboxForLanguage(multi, 'zh').suppressedTags ?? {}),
-    ...(outboxForLanguage(multi, 'ru').suppressedTags ?? {}),
+  const suppressedTags: NonNullable<SyncOutbox['suppressedTags']> = {
     ...(outbox.suppressedTags ?? {}),
   };
+  for (const code of supportedLanguageCodes()) {
+    Object.assign(suppressedTags, outboxForLanguage(multi, code).suppressedTags ?? {});
+  }
+  Object.assign(suppressedTags, outbox.suppressedTags ?? {});
   if (Object.keys(suppressedTags).length === 0) return outbox;
   return { ...outbox, suppressedTags };
 }
@@ -985,7 +1012,7 @@ export function applyServerSyncToState(
       }
       let languagesChanged = false;
       const nextLanguages = { ...current.languages };
-      for (const code of ['zh', 'ru'] as const) {
+      for (const code of supportedLanguageCodes()) {
         const bucket = current.languages[code];
         if (!bucket) continue;
         const nextBucketWords = remapWordProgressTagIds(bucket.wordProgress, resolvedMap);
@@ -1039,6 +1066,43 @@ export function applyServerSyncToState(
   return next;
 }
 
+/**
+ * Older pull responses may still enrich their captured language bucket, but
+ * they must not overwrite newer shared settings/tags after concurrent pulls
+ * for different languages complete out of order. Responses without a numeric
+ * revision keep the previous behavior.
+ */
+export function sanitizeStaleServerResponse(
+  sync: SyncState | null | undefined,
+  me:
+    | { user?: ApiUser; settings?: Record<string, unknown> | null }
+    | null
+    | undefined,
+  currentRevision: number,
+): {
+  sync: SyncState | null | undefined;
+  me: { user?: ApiUser; settings?: Record<string, unknown> | null } | null | undefined;
+} {
+  if (!sync) return { sync, me };
+  const responseRevision =
+    typeof sync.revision === 'number' && Number.isFinite(sync.revision)
+      ? sync.revision
+      : null;
+  if (responseRevision === null || responseRevision >= (currentRevision || 0)) {
+    return { sync, me };
+  }
+  const strippedSync: SyncState = {
+    ...sync,
+    settings: null,
+    tags: undefined,
+    categories: undefined,
+  };
+  return {
+    sync: strippedSync,
+    me: me ? { ...me, settings: null } : me,
+  };
+}
+
 function applyServerSyncForLanguage(
   current: PersistedState,
   language: LanguageCode,
@@ -1047,9 +1111,15 @@ function applyServerSyncForLanguage(
   outbox: SyncOutbox,
   opts: MergeServerOptions = {},
 ): PersistedState {
-  const mergeOpts = { ...opts, language };
+  const sanitized = sanitizeStaleServerResponse(
+    sync,
+    opts.me ?? null,
+    current.serverRevision ?? 0,
+  );
+  const appliedSync = sanitized.sync;
+  const mergeOpts = { ...opts, me: sanitized.me, language };
   if (language === activeLanguage) {
-    return applyServerSyncToState(current, sync, outbox, mergeOpts);
+    return applyServerSyncToState(current, appliedSync, outbox, mergeOpts);
   }
   const bucket = current.languages[language];
   const view: PersistedState = {
@@ -1061,7 +1131,7 @@ function applyServerSyncForLanguage(
     activity: bucket.activity,
   };
   const tagIdMap = new Map<number, number>();
-  const merged = applyServerSyncToState(view, sync, outbox, {
+  const merged = applyServerSyncToState(view, appliedSync, outbox, {
     ...mergeOpts,
     onTagIdMap: (map) => {
       for (const [from, to] of map.entries()) tagIdMap.set(from, to);
@@ -1281,6 +1351,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const flushOutboxRef = useRef<() => Promise<void>>(async () => {});
   const retryDelayRef = useRef(1000);
   const pullInFlightRef = useRef<Promise<void> | null>(null);
+  const pullInFlightLanguageRef = useRef<LanguageCode | null>(null);
   const unmountedRef = useRef(false);
   const activityDedupeRef = useRef<Map<string, number>>(new Map());
   const [clockTick, setClockTick] = useState(0);
@@ -1477,13 +1548,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const restoredOutbox = normalizeMultiOutbox(savedOutboxV2 ?? savedOutboxV1);
         outboxRef.current =
           loaded.user && typeof loaded.user.id === 'number'
-            ? {
-                version: 2,
-                languages: {
-                  zh: prepareOutbox(restoredOutbox.languages.zh, loaded.user.id),
-                  ru: prepareOutbox(restoredOutbox.languages.ru, loaded.user.id),
-                },
-              }
+            ? prepareOutboxForAllLanguages(restoredOutbox, loaded.user.id)
             : restoredOutbox;
         // Persist the migrated v2 outbox (legacy v1 migrates to zh).
         if (!savedOutboxV2) {
@@ -1720,7 +1785,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let multi = outboxRef.current;
       let changed = false;
       const languages = { ...multi.languages };
-      for (const code of ['zh', 'ru'] as const) {
+      for (const code of supportedLanguageCodes()) {
         const current = outboxForLanguage(multi, code);
         const next = clearSuppressedTags(current, target);
         if (next !== current) {
@@ -1799,12 +1864,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!batch) continue;
         const s = stateRef.current;
         if (!s.sessionToken || !s.user) return;
-        setApiLanguage(language);
         try {
-          const res = await api.postSync({
-            baseRevision: s.serverRevision ?? 0,
-            ...batch.payload,
-          });
+          const res = await api.postSync(
+            {
+              baseRevision: s.serverRevision ?? 0,
+              ...batch.payload,
+            },
+            { language },
+          );
           if (unmountedRef.current) return;
           if (
             stateRef.current.sessionToken !== s.sessionToken ||
@@ -1868,8 +1935,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           hadError = err;
           break;
-        } finally {
-          setApiLanguage(activeLanguageRef.current);
         }
       }
 
@@ -1912,7 +1977,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (pending) scheduleFlush(50);
     } finally {
       flushInFlightRef.current = false;
-      setApiLanguage(activeLanguageRef.current);
     }
   }, [
     applyTagSyncSideEffects,
@@ -1941,10 +2005,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const hydrateFromServer = useCallback(
     async (opts: { adoptSettings?: boolean } = {}) => {
+      const requestLanguage = activeLanguageRef.current;
       try {
         const [me, sync] = await Promise.all([
-          api.me().catch(() => null),
-          api.getSync().catch(() => null),
+          api.me({ language: requestLanguage }).catch(() => null),
+          api.getSync({ language: requestLanguage }).catch(() => null),
         ]);
         if (!me && !sync) return;
         const nowMs = Date.now();
@@ -1956,11 +2021,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const prevState = stateRef.current;
         const nextState = mutate((s) => {
           const sameUser = s.user && me?.user && s.user.id === me.user.id;
-          const language = activeLanguageRef.current;
+          const language = requestLanguage;
           const merged = applyServerSyncForLanguage(
             s,
             language,
-            language,
+            activeLanguageRef.current,
             sync,
             withGlobalTagTombstones(
               outboxForLanguage(outboxRef.current, language),
@@ -2009,17 +2074,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [applyTagSyncSideEffects, applyTheme, mutate, patchSyncStatus, reportSyncConflicts],
   );
 
-  /** Background pull: fetch the latest server state and merge it locally. */
+  /**
+   * Background pull: fetch the latest server state and merge it locally.
+   * The request language is captured up front so a mid-flight language switch
+   * cannot merge stale data into the wrong bucket or block the new pull.
+   */
   const refreshFromServer = useCallback(async () => {
     const s = stateRef.current;
     if (!s.sessionToken || !s.user) return;
     if (!onlineRef.current) return;
-    if (pullInFlightRef.current) return pullInFlightRef.current;
+    const requestLanguage = activeLanguageRef.current;
+    if (
+      pullInFlightRef.current &&
+      pullInFlightLanguageRef.current === requestLanguage
+    ) {
+      return pullInFlightRef.current;
+    }
     const run = (async () => {
       try {
         const [me, sync] = await Promise.all([
-          api.me().catch(() => null),
-          api.getSync().catch(() => null),
+          api.me({ language: requestLanguage }).catch(() => null),
+          api.getSync({ language: requestLanguage }).catch(() => null),
         ]);
         if (!me && !sync) return;
         if (unmountedRef.current) return;
@@ -2031,11 +2106,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const suppressedTags: Array<{ id: number; name: string }> = [];
         const prevState = stateRef.current;
         const nextState = mutate((current) => {
-          const language = activeLanguageRef.current;
+          const language = requestLanguage;
           const merged = applyServerSyncForLanguage(
             current,
             language,
-            language,
+            activeLanguageRef.current,
             sync,
             withGlobalTagTombstones(
               outboxForLanguage(outboxRef.current, language),
@@ -2081,10 +2156,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     })();
     pullInFlightRef.current = run;
+    pullInFlightLanguageRef.current = requestLanguage;
     try {
       await run;
     } finally {
-      if (pullInFlightRef.current === run) pullInFlightRef.current = null;
+      if (pullInFlightRef.current === run) {
+        pullInFlightRef.current = null;
+        pullInFlightLanguageRef.current = null;
+      }
     }
   }, [applyTagSyncSideEffects, applyTheme, mutate, patchSyncStatus, reportSyncConflicts]);
 
@@ -2333,13 +2412,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string) => {
       const res = await api.login({ username, password });
       setAuthToken(res.token);
-      persistOutbox({
-        version: 2,
-        languages: {
-          zh: prepareOutbox(outboxRef.current.languages.zh, res.user.id ?? null),
-          ru: prepareOutbox(outboxRef.current.languages.ru, res.user.id ?? null),
-        },
-      });
+      persistOutbox(prepareOutboxForAllLanguages(outboxRef.current, res.user.id ?? null));
       setSyncConflicts([]);
       resolvedConflictSignaturesRef.current.clear();
       patchSyncStatus({
@@ -2368,13 +2441,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         password_confirmation: passwordConfirmation,
       });
       setAuthToken(res.token);
-      persistOutbox({
-        version: 2,
-        languages: {
-          zh: prepareOutbox(outboxRef.current.languages.zh, res.user.id ?? null),
-          ru: prepareOutbox(outboxRef.current.languages.ru, res.user.id ?? null),
-        },
-      });
+      persistOutbox(prepareOutboxForAllLanguages(outboxRef.current, res.user.id ?? null));
       setSyncConflicts([]);
       resolvedConflictSignaturesRef.current.clear();
       patchSyncStatus({
@@ -2415,16 +2482,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     fresh.preferredLanguage = stateRef.current.preferredLanguage;
     fresh.languageChosen = stateRef.current.languageChosen;
     fresh.offline = stateRef.current.offline;
-    fresh.languages = {
-      zh: {
-        ...fresh.languages.zh,
-        customDictionaryEntries: stateRef.current.languages.zh?.customDictionaryEntries ?? [],
-      },
-      ru: {
-        ...fresh.languages.ru,
-        customDictionaryEntries: stateRef.current.languages.ru?.customDictionaryEntries ?? [],
-      },
-    };
+    const preservedLanguages = fresh.languages;
+    for (const code of supportedLanguageCodes()) {
+      preservedLanguages[code] = {
+        ...fresh.languages[code],
+        customDictionaryEntries: stateRef.current.languages[code]?.customDictionaryEntries ?? [],
+      };
+    }
+    fresh.languages = preservedLanguages;
     const activeBucket = fresh.languages[activeLanguageRef.current];
     fresh.customDictionaryEntries = activeBucket.customDictionaryEntries;
     persist(fresh);
@@ -2517,10 +2582,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       settings: s.settings,
       tags: s.tags,
       retention: s.retention,
-      languages: {
-        zh: bucket('zh'),
-        ru: bucket('ru'),
-      },
+      languages: Object.fromEntries(
+        supportedLanguageCodes().map((code) => [code, bucket(code)]),
+      ) as Partial<Record<LanguageCode, ReturnType<typeof bucket>>>,
     };
   }, []);
 
@@ -2557,7 +2621,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const sanitizedLanguages: Partial<Record<LanguageCode, any>> = {};
       const collisionCounts: Partial<Record<LanguageCode, number>> = {};
       let totalCollisions = 0;
-      for (const code of ['zh', 'ru'] as const) {
+      for (const code of supportedLanguageCodes()) {
         const bucket = incomingLanguages[code];
         if (!bucket) continue;
         const reserved = code === activeLanguage ? activeReservedIds : null;
@@ -2591,26 +2655,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
             settings: s.settings,
             tags: s.tags,
             retention: s.retention,
-            languages: {
-              zh: {
-                wordProgress: s.languages.zh.wordProgress,
-                storyProgress: s.languages.zh.storyProgress,
-                customDictionaryEntries: s.languages.zh.customDictionaryEntries,
-                listeningMisses: s.languages.zh.listeningMisses,
-              },
-              ru: {
-                wordProgress: s.languages.ru.wordProgress,
-                storyProgress: s.languages.ru.storyProgress,
-                customDictionaryEntries: s.languages.ru.customDictionaryEntries,
-                listeningMisses: s.languages.ru.listeningMisses,
-              },
-            },
+            languages: Object.fromEntries(
+              supportedLanguageCodes().map((code) => [
+                code,
+                {
+                  wordProgress: s.languages[code].wordProgress,
+                  storyProgress: s.languages[code].storyProgress,
+                  customDictionaryEntries: s.languages[code].customDictionaryEntries,
+                  listeningMisses: s.languages[code].listeningMisses,
+                },
+              ]),
+            ) as Record<LanguageCode, any>,
           },
           sanitizedIncoming,
           mode,
         );
         const nextLanguages = { ...s.languages };
-        for (const code of ['zh', 'ru'] as const) {
+        for (const code of supportedLanguageCodes()) {
           const bucket = result.snapshot.languages?.[code];
           if (!bucket) continue;
           nextLanguages[code] = {
@@ -2647,7 +2708,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         };
       }
       const applied = result as ReturnType<typeof applyBackup>;
-      for (const code of ['zh', 'ru'] as const) {
+      for (const code of supportedLanguageCodes()) {
         const count = collisionCounts[code] ?? 0;
         if (count > 0) {
           const langSummary = applied.summary.languages?.[code];
@@ -2728,10 +2789,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
 
         // Per-language progress/misses enqueued into each language's outbox.
-        for (const code of ['zh', 'ru'] as const) {
-          const resultBucket = stateAfter.languages[code];
+        // Merge and replace only touch languages present in the backup.
+        for (const code of supportedLanguageCodes()) {
           const included = !!sanitizedLanguages[code];
-          if (mode === 'replace' && !included) continue;
+          if (!included) continue;
+          const resultBucket = stateAfter.languages[code];
           const changedForLang = applied.changed.languages?.[code] ?? applied.changed;
           const removedForLang = applied.removed.languages?.[code] ?? applied.removed;
           let langOutbox = outboxForLanguage(multiOutbox, code);
@@ -3017,14 +3079,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const deleteTag = useCallback(
     (tagId: number): Tag => {
       let removed: Tag | null = null;
-      const changedByLanguage: Record<LanguageCode, WordProgress[]> = { zh: [], ru: [] };
+      const changedByLanguage = Object.fromEntries(
+        supportedLanguageCodes().map((code) => [code, [] as WordProgress[]]),
+      ) as Record<LanguageCode, WordProgress[]>;
       const nowIso = new Date().toISOString();
       mutate((s) => {
         const target = s.tags.find((tag) => tag.id === tagId);
         if (!target) return s;
         removed = target;
         const nextLanguages = { ...s.languages };
-        for (const code of ['zh', 'ru'] as const) {
+        for (const code of supportedLanguageCodes()) {
           const bucket = s.languages[code];
           const wp = { ...bucket.wordProgress };
           for (const [key, progress] of Object.entries(wp)) {
@@ -3056,7 +3120,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const userId = current.user.id ?? null;
         let multiOutbox = outboxRef.current;
         let any = false;
-        for (const code of ['zh', 'ru'] as const) {
+        for (const code of supportedLanguageCodes()) {
           if (changedByLanguage[code].length === 0) continue;
           let languageOutbox = outboxForLanguage(outboxRef.current, code);
           for (const changed of changedByLanguage[code]) {
@@ -3212,7 +3276,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             dict?.bySimplified.get(token)?.[0] ||
             customEntries.find((item) => item.simplified === token) ||
             null;
-          if (!entry && language === 'ru') {
+          if (!entry && languageConfig(language).paths.formsPath) {
             const formId = formsRef.current?.lookup(token) ?? null;
             if (formId != null) entry = dict?.byId.get(formId) ?? null;
           }

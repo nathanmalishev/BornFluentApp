@@ -1,11 +1,13 @@
 import { Icon } from '../Icon';
 import { toneClass, toneOf } from '../../lib/readerHelpers';
+import type { LanguageCode } from '../../lib/languages';
 import type { PracticeCharacter, PracticeResult, PracticeSyllable } from './practiceTypes';
 
 export interface PracticeResultViewProps {
   result: PracticeResult;
   hasNext: boolean;
   settings?: { toneColors?: boolean } | null;
+  language?: LanguageCode;
   detailsOpen: boolean;
   onToggleDetails: () => void;
   onRetry: () => void;
@@ -150,10 +152,14 @@ export function toneChipCompact(syllable: PracticeSyllable | undefined): string 
   return `${expected}→${heard}`;
 }
 
-export function pinyinClass(pinyin: string | null | undefined, toneColors: boolean): string | null {
+export function pinyinClass(
+  pinyin: string | null | undefined,
+  toneColors: boolean,
+  language: LanguageCode = 'zh',
+): string | null {
   if (!toneColors) return null;
   if (typeof pinyin !== 'string' || pinyin === '') return null;
-  return toneClass(toneOf(pinyin));
+  return toneClass(toneOf(pinyin, language), language);
 }
 
 export type SentenceDisplaySegment =
@@ -219,6 +225,7 @@ export function PracticeResultView({
   result,
   hasNext,
   settings,
+  language = 'zh',
   detailsOpen,
   onToggleDetails,
   onRetry,
@@ -416,7 +423,7 @@ export function PracticeResultView({
               {syllables.map((syllable, syllableIndex) => {
                 const index = syllable.index ?? syllableIndex;
                 const surfacePinyin = syllable.surface_pinyin || syllable.pinyin || '—';
-                const pinyinToneClass = pinyinClass(surfacePinyin, toneColors);
+                const pinyinToneClass = pinyinClass(surfacePinyin, toneColors, language);
                 const outcome = syllableOutcome(syllable);
                 const showSandhi = syllable.surface_tone != null && syllable.citation_tone != null && syllable.surface_tone !== syllable.citation_tone;
                 return (

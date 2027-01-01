@@ -121,6 +121,7 @@ function buildTokenView(
   sentenceStartMs: number,
   tokenIndex: number,
   dictionary: DictionaryIndex,
+  language: LanguageCode = 'zh',
 ): TokenView {
   const record = raw as unknown as Record<string, unknown>;
   const entryFromRaw =
@@ -176,7 +177,7 @@ function buildTokenView(
     sentenceId,
     surface,
     pinyin: tokenPinyinValue,
-    tone: toneOf(tokenPinyinValue),
+    tone: toneOf(tokenPinyinValue, language),
     hskLevel,
     charStart: intOrNull(record.charStart) ?? intOrNull(record.char_start),
     charEnd: intOrNull(record.charEnd) ?? intOrNull(record.char_end),
@@ -225,7 +226,15 @@ function buildSentenceBase(
   const pausePoints = pauseSegments.map((segment) => segment.end_ms);
 
   const tokens = rawTokens.map((token, index) =>
-    buildTokenView(token, rawSentence, rawSentence.id, sentenceStartMs, index, dictionary),
+    buildTokenView(
+      token,
+      rawSentence,
+      rawSentence.id,
+      sentenceStartMs,
+      index,
+      dictionary,
+      language,
+    ),
   );
 
   return {

@@ -21,6 +21,7 @@ import {
 import type { DictionaryEntry, WordProgress } from "./types";
 import type { Tag, TagCounts, TagScope } from "./store";
 import {
+  languageConfig,
   levelLabel as languageLabel,
   maxLevel,
   minLevel,
@@ -88,8 +89,11 @@ const RATING_CLASSES: Record<Rating, string> = {
 };
 
 function modeOptionList(language: LanguageCode = "zh") {
-  const target = language === "ru" ? "Russian" : "Mandarin";
-  const scriptNoun = language === "ru" ? "text" : "characters";
+  const config = languageConfig(language);
+  // Chinese keeps its existing "Mandarin characters" copy; Russian/Spanish
+  // use the language name and "text" (CEFR languages are not characters).
+  const target = config.code === "zh" ? "Mandarin" : config.name;
+  const scriptNoun = config.code === "zh" ? "characters" : "text";
   return [
     {
       key: "read" as FlashcardMode,
@@ -295,8 +299,9 @@ export function normalizeLevel(
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (/^\d+$/.test(trimmed)) return parseLanguageLevel(language, trimmed);
-    if (language === "ru") return parseLanguageLevel(language, trimmed);
+    if (/^\d+$/.test(trimmed) || language !== "zh") {
+      return parseLanguageLevel(language, trimmed);
+    }
   }
   return null;
 }
@@ -491,7 +496,7 @@ export function emptyStateTitle(
       ? "Untagged"
       : (tagOrCategory ?? null);
   const levelName = (value: number) =>
-    language === "ru" ? languageLabel(language, value) : `HSK ${value}`;
+    language !== "zh" ? languageLabel(language, value) : `HSK ${value}`;
   const hasLevel = typeof level === "number" && Number.isInteger(level);
   const hasLabel = typeof label === "string" && label !== "";
   if (reviewAll) {

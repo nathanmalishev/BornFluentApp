@@ -495,4 +495,79 @@ describe("offline listening grader", () => {
     expect(partial.passed).toBe(false);
     expect(gradeListening(sentence, "完全不对")).toEqual({ score: 0, passed: false });
   });
+
+  const spanishSentence = {
+    zhText: "Soy una mujer y vivo en una casa pequeña.",
+    pinyin: "Soy úna mujér y vívo en úna cása pequéña.",
+    enText: "I am a woman and I live in a small house.",
+  };
+
+  it("grades Spanish exactly 100 only for a correct Spanish sentence", () => {
+    expect(gradeListening(spanishSentence, spanishSentence.zhText, "es")).toEqual({
+      score: 100,
+      passed: true,
+    });
+    expect(
+      gradeListening(spanishSentence, "soy una mujer y vivo en una casa pequena", "es"),
+    ).toEqual({ score: 100, passed: true });
+    expect(gradeListening(spanishSentence, spanishSentence.enText, "es")).toEqual({
+      score: 90,
+      passed: true,
+    });
+    expect(gradeListening(spanishSentence, "A woman, a small house, I live.", "es")).toEqual({
+      score: 90,
+      passed: true,
+    });
+    const partial = gradeListening(spanishSentence, "Soy una mujer", "es");
+    expect(partial.score).toBeLessThan(PASSING_SCORE);
+    expect(partial.passed).toBe(false);
+    expect(
+      gradeListening(spanishSentence, "Soy una mujer y vivo en una casa", "es").score,
+    ).toBeLessThanOrEqual(90);
+    expect(gradeListening(spanishSentence, "El gato duerme.", "es")).toEqual({
+      score: 0,
+      passed: false,
+    });
+  });
+
+  it("keeps Russian exact-target grading on the legacy branch", () => {
+    const ru = {
+      zhText: "Вчера вечером я шла домой.",
+      pinyin: "",
+      enText: "Yesterday evening I walked home.",
+    };
+    expect(gradeListening(ru, ru.zhText, "ru")).toEqual({ score: 100, passed: true });
+  });
+});
+
+describe("Spanish listening rounds", () => {
+  it("accepts CEFR labels/numbers and 1..6 bounds for Spanish", () => {
+    const levelThree = createSentences(3, 12);
+    const stories = [levelThree.story];
+    const byLabel = listListeningRounds(stories, {
+      hskLevel: "B1",
+      seed: 42,
+      limit: 10,
+      language: "es",
+    });
+    expect(byLabel).toHaveLength(10);
+    expect(
+      listListeningRounds(stories, {
+        hskLevel: 3,
+        seed: 42,
+        limit: 10,
+        language: "es",
+      }).map((round) => round.sentence.id),
+    ).toEqual(byLabel.map((round) => round.sentence.id));
+    expect(listListeningRounds(stories, { hskLevel: 7, language: "es" })).toEqual([]);
+    expect(listListeningRounds(stories, { hskLevel: "C2", language: "es" })).toEqual([]);
+    expect(Object.keys(availableListeningCounts(stories, "es"))).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+    ]);
+  });
 });

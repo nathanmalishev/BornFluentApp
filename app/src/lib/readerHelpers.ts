@@ -195,8 +195,15 @@ export function buildSegments<TToken extends ReaderToken = ReaderToken>(
   return segments;
 }
 
+/**
+ * Closing punctuation that must stay attached to the preceding segment.
+ * Includes Chinese punctuation plus Latin/Spanish closers (`.!?…,;:)]}` and
+ * quotes/guillemets `”’»`). Spanish opening marks `¿¡«` are intentionally
+ * absent so they lead their own text gap instead of sticking to the previous
+ * word.
+ */
 const CLOSING_PUNCTUATION = new Set(
-  graphemes("，。！？；：、）》】」』”’…—·,.!?;:)]}"),
+  graphemes("，。！？；：、）》】」』”’»…—·,.!?;:)]}"),
 );
 
 function attachToPrevious(segment: ReaderSegment): boolean {
@@ -298,8 +305,19 @@ const TONE_MAP: Readonly<Record<string, 1 | 2 | 3 | 4>> = {
   Ǜ: 4,
 };
 
-/** Returns the tone number (1..4) of the first marked syllable, or null. */
-export function toneOf(pinyin: unknown): 1 | 2 | 3 | 4 | null {
+/**
+ * Returns the tone number (1..4) of the first marked syllable, or null.
+ *
+ * Only Chinese (`features.tones`) has tones. Spanish reading aids use acute
+ * accents for stress (á/é/í/ó/ú), which look like pinyin tone marks but are
+ * not tones; passing `language` returns null for non-tonal languages. The
+ * default stays `zh` for backward compatibility.
+ */
+export function toneOf(
+  pinyin: unknown,
+  language: LanguageCode = 'zh',
+): 1 | 2 | 3 | 4 | null {
+  if (!languageConfig(language).features.tones) return null;
   if (typeof pinyin !== "string") return null;
   for (const char of graphemes(pinyin)) {
     const tone = TONE_MAP[char];
@@ -308,8 +326,15 @@ export function toneOf(pinyin: unknown): 1 | 2 | 3 | 4 | null {
   return null;
 }
 
-/** Tailwind color class for a tone class (null when neutral/unknown). */
-export function toneClass(tone: unknown): string | null {
+/**
+ * Tailwind color class for a tone class (null when neutral/unknown or when
+ * the language has no tone colors). Defaults to Chinese for legacy callers.
+ */
+export function toneClass(
+  tone: unknown,
+  language: LanguageCode = 'zh',
+): string | null {
+  if (!languageConfig(language).features.tones) return null;
   switch (tone) {
     case 1:
       return "text-sky-600 dark:text-sky-400";

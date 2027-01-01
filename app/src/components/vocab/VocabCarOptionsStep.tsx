@@ -7,7 +7,7 @@ import {
   parseSpeed,
   shadowPausePresets,
 } from '../../lib/readerHelpers';
-import type { LanguageCode } from '../../lib/languages';
+import { languageConfig, type LanguageCode } from '../../lib/languages';
 import {
   VOCAB_CAR_SPEED_PRESETS,
   vocabCarPauseId,
@@ -206,7 +206,7 @@ export function VocabCarOptionsStep({
   onStart,
   language = 'zh',
 }: VocabCarOptionsStepProps) {
-  const targetLabel = language === 'ru' ? 'Russian' : 'Chinese';
+  const targetLabel = languageConfig(language).ui.carModeTargetLabel;
   const isPresetActive = (seconds: number) =>
     !options.pauseCustom && speedClose(options.pauseSeconds, seconds);
 

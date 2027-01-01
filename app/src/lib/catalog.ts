@@ -26,7 +26,7 @@ export interface DictionaryIndex {
 
 export interface FormsIndex {
   language: LanguageCode;
-  /** Normalized surface form → dictionary entry id (Russian). */
+  /** Normalized surface form → dictionary entry id (Russian/Spanish). */
   forms: Map<string, number>;
   lookup: (form: string) => number | null;
 }
@@ -192,42 +192,69 @@ export function loadDictionaryJson(language: LanguageCode = 'zh'): Promise<Dicti
   return promise;
 }
 
-function normalizeFormKey(value: string): string {
-  return value.trim().toLowerCase().replace(/ё/g, 'е');
+/**
+ * Normalizes a surface form for the forms lookup:
+ * - Russian: trim, lowercase, `ё` → `е` (legacy behavior).
+ * - Spanish: trim, lowercase, NFC — accents preserved (`si` ≠ `sí`,
+ *   matching `Content.Tokenizer.Spanish.normalize_form/1`).
+ * - Chinese: trim, lowercase (forms.json is unused for zh).
+ */
+export function normalizeFormKey(
+  value: string,
+  language: LanguageCode = 'ru',
+): string {
+  const trimmed = value.trim().toLowerCase();
+  if (language === 'ru') return trimmed.replace(/ё/g, 'е');
+  if (language === 'es') return trimmed.normalize('NFC');
+  return trimmed;
 }
 
-/** Loads the Russian normalized form → entry id lookup (empty for zh). */
+/** Builds the normalized form → entry id index for a language. */
+export function buildFormsIndex(
+  forms: Record<string, number | string> | null | undefined,
+  language: LanguageCode = 'zh',
+): FormsIndex {
+  const lang = languageConfig(language).code;
+  const map = new Map<string, number>();
+  if (forms && typeof forms === 'object') {
+    for (const [key, value] of Object.entries(forms)) {
+      const id = typeof value === 'number' ? value : Number(value);
+      if (typeof key === 'string' && Number.isInteger(id)) {
+        map.set(normalizeFormKey(key, lang), id);
+      }
+    }
+  }
+  return {
+    language: lang,
+    forms: map,
+    lookup: (form: string) => map.get(normalizeFormKey(form, lang)) ?? null,
+  };
+}
+
+/**
+ * Loads the normalized form → entry id lookup for a language (formsPath is
+ * null for zh, so that resolves to an empty index). No-arg calls default to
+ * Russian for backward compatibility. Spanish `forms.json` is
+ * `{forms: {normalized: entryId}}` with NFC/accent-preserving keys.
+ */
 export async function loadFormsIndex(language: LanguageCode = 'ru'): Promise<FormsIndex> {
   const lang = languageConfig(language).code;
   let promise = formsPromises.get(lang);
   if (!promise) {
     promise = (async () => {
       const path = languagePaths(lang).formsPath;
-      const map = new Map<string, number>();
-      if (path) {
-        try {
-          const res = await fetch(path);
-          if (res.ok) {
-            const data = await res.json();
-            const forms = data && typeof data === 'object' ? data.forms || data : {};
-            if (forms && typeof forms === 'object') {
-              for (const [key, value] of Object.entries(forms)) {
-                const id = typeof value === 'number' ? value : Number(value);
-                if (typeof key === 'string' && Number.isInteger(id)) {
-                  map.set(normalizeFormKey(key), id);
-                }
-              }
-            }
-          }
-        } catch {
-          /* forms lookup is optional; fall back to dictionary matching */
+      if (!path) return buildFormsIndex(null, lang);
+      try {
+        const res = await fetch(path);
+        if (res.ok) {
+          const data = await res.json();
+          const forms = data && typeof data === 'object' ? data.forms || data : {};
+          return buildFormsIndex(forms, lang);
         }
+      } catch {
+        /* forms lookup is optional; fall back to dictionary matching */
       }
-      return {
-        language: lang,
-        forms: map,
-        lookup: (form: string) => map.get(normalizeFormKey(form)) ?? null,
-      };
+      return buildFormsIndex(null, lang);
     })();
     formsPromises.set(lang, promise);
     promise.catch(() => formsPromises.delete(lang));

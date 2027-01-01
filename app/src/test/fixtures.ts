@@ -447,3 +447,346 @@ export const testRuCommunityStories = [
     created_at: '2026-01-04T10:00:00Z',
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Spanish test fixtures (language-scoped IDs collide with Chinese/Russian on
+// purpose; stress-marked readings live in the legacy `pinyin` field).
+// ---------------------------------------------------------------------------
+
+function esEntry(
+  id: number,
+  simplified: string,
+  pinyin: string,
+  definitions: string[],
+  hskLevel: number,
+  pos: string | null = null,
+  audioKey: string | null = null,
+): DictionaryEntry {
+  return {
+    id,
+    simplified,
+    traditional: null,
+    pinyin,
+    definitions,
+    hskLevel,
+    pos,
+    frequencyRank: id,
+    audioKey,
+  };
+}
+
+export const testEsDictionary: DictionaryEntry[] = [
+  esEntry(1, 'hola', 'hóla', ['hello', 'hi'], 1, 'interjection', 'es/seed/audio/words/test-hola.mp3'),
+  esEntry(2, 'ser', 'ser', ['to be (essential characteristic)'], 1, 'verb', 'es/seed/audio/words/test-ser.mp3'),
+  esEntry(3, 'casa', 'cása', ['house', 'home'], 1, 'noun', 'es/seed/audio/words/test-casa.mp3'),
+  esEntry(4, 'niño', 'níño', ['child', 'boy'], 1, 'noun', null),
+  esEntry(5, 'escuela', 'escuéla', ['school'], 1, 'noun', 'es/seed/audio/words/test-escuela.mp3'),
+  esEntry(6, 'viaje', 'viáje', ['trip', 'journey'], 2, 'noun', null),
+  esEntry(7, 'historia', 'história', ['history', 'story'], 2, 'noun', 'es/seed/audio/words/test-historia.mp3'),
+  esEntry(8, 'decisión', 'decisión', ['decision'], 3, 'noun', null),
+  esEntry(9, 'biblioteca', 'bibliotéca', ['library'], 4, 'noun', null),
+  esEntry(10, 'atención', 'atención', ['attention'], 5, 'noun', null),
+  esEntry(11, 'faro', 'fáro', ['lighthouse'], 6, 'noun', null),
+];
+
+export const testEsDictionaryFile: DictionaryFile = {
+  schemaVersion: 1,
+  language: 'es',
+  entries: testEsDictionary,
+};
+
+export const testEsForms = {
+  schemaVersion: 1,
+  language: 'es',
+  forms: {
+    'hola': 1,
+    'ser': 2,
+    'soy': 2,
+    'eres': 2,
+    'es': 2,
+    'somos': 2,
+    'sois': 2,
+    'son': 2,
+    'era': 2,
+    'fui': 2,
+    'sido': 2,
+    'sé': 2,
+    'casa': 3,
+    'casas': 3,
+    'niño': 4,
+    'niña': 4,
+    'niños': 4,
+    'niñas': 4,
+    'escuela': 5,
+    'escuelas': 5,
+    'viaje': 6,
+    'viajes': 6,
+    'historia': 7,
+    'historias': 7,
+    'decisión': 8,
+    'decisiones': 8,
+    'biblioteca': 9,
+    'bibliotecas': 9,
+    'atención': 10,
+    'atenciones': 10,
+    'faro': 11,
+    'faros': 11,
+  },
+};
+
+interface EsTokenSpec {
+  surface: string;
+  pinyin: string;
+  entryId: number | null;
+}
+
+interface EsSentenceSpec {
+  zh: string;
+  pinyin: string;
+  en: string;
+  speaker?: string;
+  tokens: EsTokenSpec[];
+}
+
+function esSentence(
+  id: number,
+  position: number,
+  spec: EsSentenceSpec,
+  slug: string,
+): Sentence {
+  let cursor = 0;
+  const tokens = spec.tokens.map((token, idx) => {
+    const found = spec.zh.indexOf(token.surface, cursor);
+    const charStart = found >= 0 ? found : cursor;
+    const charEnd = charStart + token.surface.length;
+    cursor = charEnd;
+    const entry =
+      token.entryId != null
+        ? testEsDictionary.find((item) => item.id === token.entryId) ?? null
+        : null;
+    return {
+      position: idx,
+      surface: token.surface,
+      pinyin: token.pinyin,
+      hskLevel: entry?.hskLevel ?? null,
+      charStart,
+      charEnd,
+      startMs: 100 + position * 1200 + idx * 300,
+      endMs: 100 + position * 1200 + idx * 300 + 280,
+      dictionaryEntryId: token.entryId,
+    };
+  });
+  return {
+    id,
+    position,
+    zhText: spec.zh,
+    pinyin: spec.pinyin,
+    enText: spec.en,
+    speaker: spec.speaker ?? 'narrator',
+    audioKey: `es/seed/audio/${slug}/chapter-1/sentence-${position + 1}.mp3`,
+    englishAudioKey: `es/seed/audio/${slug}/chapter-1/sentence-${position + 1}-en.mp3`,
+    audioStartMs: position * 1200,
+    audioEndMs: position * 1200 + 900,
+    tokens,
+  };
+}
+
+interface EsStorySpec {
+  id: number;
+  slug: string;
+  titleZh: string;
+  titleEn: string;
+  description: string;
+  hskLevel: number;
+  cast: NonNullable<Story['cast']>;
+  chapterTitleZh: string;
+  chapterTitleEn: string;
+  sentences: EsSentenceSpec[];
+}
+
+function makeEsStory(spec: EsStorySpec): Story {
+  const chapterId = spec.id * 100 + 1;
+  return {
+    id: spec.id,
+    slug: spec.slug,
+    titleZh: spec.titleZh,
+    titleEn: spec.titleEn,
+    description: spec.description,
+    hskLevel: spec.hskLevel,
+    source: 'seed',
+    status: 'published',
+    publishedAt: '2026-01-15T12:00:00Z',
+    cast: spec.cast,
+    coverKey: `es/seed/covers/${spec.slug}.svg`,
+    coverUrl: `/covers/es/${spec.slug}.svg`,
+    language: 'es',
+    chapters: [
+      {
+        id: chapterId,
+        position: 0,
+        titleZh: spec.chapterTitleZh,
+        titleEn: spec.chapterTitleEn,
+        audioKey: `es/seed/audio/${spec.slug}/chapter-1.mp3`,
+        audioDurationMs: 6000 + spec.sentences.length * 1200,
+        sentences: spec.sentences.map((sentence, index) =>
+          esSentence(chapterId * 1000 + index + 1, index, sentence, spec.slug),
+        ),
+      },
+    ],
+  };
+}
+
+export const testEsStories: Story[] = [
+  makeEsStory({
+    id: 1,
+    slug: 'es1-1',
+    titleZh: 'Mi familia',
+    titleEn: 'My Family',
+    description: 'A simple story about a family and their home.',
+    hskLevel: 1,
+    cast: {
+      characters: ['madre', 'hija'],
+      genders: { narrator: 'female', madre: 'female', hija: 'female' },
+      voices: {
+        narrator: 'es-ES-ElviraNeural',
+        madre: 'es-ES-XimenaNeural',
+        hija: 'es-ES-XimenaNeural',
+      },
+    },
+    chapterTitleZh: 'La mañana',
+    chapterTitleEn: 'Morning',
+    sentences: [
+      {
+        zh: 'Hola, soy una niña.',
+        pinyin: 'Hóla, soy úna níña.',
+        en: 'Hello, I am a girl.',
+        speaker: 'narrator',
+        tokens: [
+          { surface: 'Hola', pinyin: 'Hóla', entryId: 1 },
+          { surface: 'soy', pinyin: 'soy', entryId: 2 },
+          { surface: 'una', pinyin: 'úna', entryId: null },
+          { surface: 'niña', pinyin: 'níña', entryId: 4 },
+        ],
+      },
+      {
+        zh: 'Vivo en una casa.',
+        pinyin: 'Vívo en úna cása.',
+        en: 'I live in a house.',
+        speaker: 'narrator',
+        tokens: [
+          { surface: 'Vivo', pinyin: 'Vívo', entryId: null },
+          { surface: 'en', pinyin: 'en', entryId: null },
+          { surface: 'una', pinyin: 'úna', entryId: null },
+          { surface: 'casa', pinyin: 'cása', entryId: 3 },
+        ],
+      },
+    ],
+  }),
+  makeEsStory({
+    id: 2,
+    slug: 'es1-2',
+    titleZh: 'Un día en la escuela',
+    titleEn: 'A Day at School',
+    description: 'A teacher and a student share a simple day at school.',
+    hskLevel: 1,
+    cast: {
+      characters: ['profesor', 'estudiante'],
+      genders: { narrator: 'female', profesor: 'male', estudiante: 'female' },
+      voices: {
+        narrator: 'es-ES-ElviraNeural',
+        profesor: 'es-ES-AlvaroNeural',
+        estudiante: 'es-ES-XimenaNeural',
+      },
+    },
+    chapterTitleZh: 'En la clase',
+    chapterTitleEn: 'In Class',
+    sentences: [
+      {
+        zh: 'Hola, soy una estudiante.',
+        pinyin: 'Hóla, soy úna estudiánte.',
+        en: 'Hello, I am a student.',
+        speaker: 'estudiante',
+        tokens: [
+          { surface: 'Hola', pinyin: 'Hóla', entryId: 1 },
+          { surface: 'soy', pinyin: 'soy', entryId: 2 },
+          { surface: 'una', pinyin: 'úna', entryId: null },
+          { surface: 'estudiante', pinyin: 'estudiánte', entryId: null },
+        ],
+      },
+      {
+        zh: 'Hola, soy el profesor.',
+        pinyin: 'Hóla, soy el profesór.',
+        en: 'Hello, I am the teacher.',
+        speaker: 'profesor',
+        tokens: [
+          { surface: 'Hola', pinyin: 'Hóla', entryId: 1 },
+          { surface: 'soy', pinyin: 'soy', entryId: 2 },
+          { surface: 'el', pinyin: 'el', entryId: null },
+          { surface: 'profesor', pinyin: 'profesór', entryId: null },
+        ],
+      },
+    ],
+  }),
+  makeEsStory({
+    id: 3,
+    slug: 'es2-1',
+    titleZh: 'Un viaje a la escuela',
+    titleEn: 'A Trip to School',
+    description: 'A level two story about a trip and a story at home.',
+    hskLevel: 2,
+    cast: {
+      characters: ['narrator', 'amigo'],
+      genders: { narrator: 'female', amigo: 'male' },
+      voices: { narrator: 'es-ES-XimenaNeural', amigo: 'es-ES-AlvaroNeural' },
+    },
+    chapterTitleZh: 'El viaje',
+    chapterTitleEn: 'The Trip',
+    sentences: [
+      {
+        zh: 'Un viaje a la escuela nueva.',
+        pinyin: 'Un viáje a la escuéla nuéva.',
+        en: 'A trip to the new school.',
+        speaker: 'narrator',
+        tokens: [
+          { surface: 'Un', pinyin: 'Un', entryId: null },
+          { surface: 'viaje', pinyin: 'viáje', entryId: 6 },
+          { surface: 'a', pinyin: 'a', entryId: null },
+          { surface: 'la', pinyin: 'la', entryId: null },
+          { surface: 'escuela', pinyin: 'escuéla', entryId: 5 },
+          { surface: 'nueva', pinyin: 'nuéva', entryId: null },
+        ],
+      },
+      {
+        zh: 'La historia de la casa.',
+        pinyin: 'La história de la cása.',
+        en: 'The story of the house.',
+        speaker: 'amigo',
+        tokens: [
+          { surface: 'La', pinyin: 'La', entryId: null },
+          { surface: 'historia', pinyin: 'história', entryId: 7 },
+          { surface: 'de', pinyin: 'de', entryId: null },
+          { surface: 'la', pinyin: 'la', entryId: null },
+          { surface: 'casa', pinyin: 'cása', entryId: 3 },
+        ],
+      },
+    ],
+  }),
+];
+
+export const testEsCatalog: Catalog = {
+  schemaVersion: 1,
+  language: 'es',
+  generatedAt: '2026-01-15T12:00:00Z',
+  stories: testEsStories,
+};
+
+export const testEsCommunityStories = [
+  {
+    story: { ...testEsStories[2], id: 9201, source: 'custom' },
+    author_username: 'es_author',
+    word_list: ['hola', 'casa'],
+    upvotes_count: 3,
+    upvoted: false,
+    created_at: '2026-01-05T10:00:00Z',
+  },
+];

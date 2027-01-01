@@ -137,9 +137,9 @@ export function filterStories(
       card.titleZh,
       card.authorUsername,
       storyKindLabel(card),
-      language === 'ru'
-        ? levelLabel(language, card.hskLevel)
-        : `hsk ${card.hskLevel}`,
+      language === 'zh'
+        ? `hsk ${card.hskLevel}`
+        : levelLabel(language, card.hskLevel),
     ]
       .filter((part) => part != null && part !== '')
       .join(' ')

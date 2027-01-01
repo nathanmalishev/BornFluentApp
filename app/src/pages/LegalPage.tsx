@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../lib/store';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath, type LanguageCode } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { DATA_DELETION_URL, SUPPORT_EMAIL } from '../lib/support';
 
@@ -90,6 +90,17 @@ function Attribution({ date }: { date: string }) {
           4.0, Leeds CC BY 2.5, DetCorpus CC0). Morphology tooling: pymorphy3 and Natasha
           (MIT); accentuation: RUAccent (MIT). Full notices are bundled in
           content/ru/ATTRIBUTION.md.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">
+          Spanish vocabulary and stories
+        </h2>
+        <p id="attribution-spanish">
+          The bundled Spanish starter dictionary and seed stories are original curated
+          development content; frequency ranks are derived from the hermitdave/FrequencyWords
+          Spanish list (MIT). Audio is synthesized with Azure AI{' '}
+          <span className="whitespace-nowrap">Speech Spanish neural voices</span>. Full notices
+          live in priv/data/es/ATTRIBUTION.md; the bundled copy is content/es/ATTRIBUTION.md.
         </p>
 
         <h2 className="text-base font-semibold text-base-content">
@@ -250,9 +261,14 @@ function SourceLicense({ date }: { date: string }) {
   );
 }
 
+function appLanguageName(language: LanguageCode): string {
+  if (language === 'zh') return 'Mandarin Chinese';
+  return languageConfig(language).name;
+}
+
 function Privacy({ date }: { date: string }) {
   const { language } = useApp();
-  const levelName = language === 'ru' ? 'CEFR level' : 'HSK level';
+  const levelName = language === 'zh' ? 'HSK level' : 'CEFR level';
   return (
     <article id="privacy-page" className="space-y-6 py-2">
       <header className="space-y-1">
@@ -263,9 +279,7 @@ function Privacy({ date }: { date: string }) {
 
       <section className="space-y-3 rounded-2xl border border-base-300/70 bg-base-200/50 p-4 text-sm leading-relaxed text-base-content/80">
         <p>
-          {language === 'ru'
-            ? 'BornFluent is a Russian graded-reading app for general and adult learners. It is not directed to children under 13.'
-            : 'BornFluent is a Mandarin Chinese graded-reading app for general and adult learners. It is not directed to children under 13.'}
+          {`BornFluent is a ${appLanguageName(language)} graded-reading app for general and adult learners. It is not directed to children under 13.`}
         </p>
       </section>
 
@@ -456,9 +470,9 @@ function Terms({ date }: { date: string }) {
       <section className="space-y-3 text-sm leading-relaxed text-base-content/80">
         <h2 className="text-base font-semibold text-base-content">Using BornFluent</h2>
         <p>
-          {language === 'ru'
-            ? 'BornFluent is a Russian graded reader for personal study. By creating an account or using the app, you agree to these terms and to keep your login credentials private.'
-            : 'BornFluent is a Mandarin graded reader for personal study. By creating an account or using the app, you agree to these terms and to keep your login credentials private.'}
+          {`BornFluent is a ${
+            language === 'zh' ? 'Mandarin' : languageConfig(language).name
+          } graded reader for personal study. By creating an account or using the app, you agree to these terms and to keep your login credentials private.`}
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Accounts</h2>
@@ -547,7 +561,9 @@ function Terms({ date }: { date: string }) {
         <p>
           {language === 'ru'
             ? 'Russian vocabulary data includes the bundled starter fixture and derived open dictionary data (CC BY-SA 4.0), with permissive frequency lists; see the Attribution page for details. Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'
-            : 'Vocabulary data includes CC-CEDICT (CC BY-SA) and HSK word lists (MIT). Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'}
+            : language === 'es'
+              ? 'Spanish vocabulary data includes the bundled starter dictionary and seed stories with frequency ranks derived from the hermitdave/FrequencyWords Spanish list (MIT); see the Attribution page for details. Any redistribution of derived vocabulary data must preserve the applicable attribution terms.'
+              : 'Vocabulary data includes CC-CEDICT (CC BY-SA) and HSK word lists (MIT). Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'}
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Changes and termination</h2>

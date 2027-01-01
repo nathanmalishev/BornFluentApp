@@ -84,7 +84,7 @@ export function VocabCarPage() {
           entry,
           displayWord: entryDisplay(
             entry,
-            language === 'ru' ? 'simplified' : settings.script,
+            language === 'zh' ? settings.script : 'simplified',
             language,
           ),
           pinyin: entry.pinyin || '',
@@ -393,7 +393,7 @@ export function VocabCarPage() {
       entry,
       displayWord: entryDisplay(
         entry,
-        language === 'ru' ? 'simplified' : settings.script,
+        language === 'zh' ? settings.script : 'simplified',
         language,
       ),
       pinyin: entry.pinyin || '',

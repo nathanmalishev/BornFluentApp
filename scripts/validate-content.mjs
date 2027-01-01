@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Validates the bundled Chinese/Russian content counts and required metadata.
+ * Validates the bundled Chinese/Russian/Spanish content counts and metadata.
  * Run after `node scripts/build-content.mjs --language all`.
  */
 import fs from 'node:fs';
@@ -16,6 +16,8 @@ const assert = (cond, message) => {
 const zhStories = readJson('content/stories.json').stories;
 const ruStories = readJson('content/ru/stories.json').stories;
 const ruWords = readJson('content/ru/words.json');
+const esStories = readJson('content/es/stories.json').stories;
+const esWords = readJson('content/es/words.json');
 const zhChapters = zhStories.reduce((n, s) => n + (s.chapters || []).length, 0);
 const zhSentences = zhStories.reduce(
   (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
@@ -57,6 +59,44 @@ const covers = countFiles(path.join(root, 'content/ru/seed/covers'));
 const seedFiles = countFiles(path.join(root, 'content/ru/seed'));
 const zhCovers = countFiles(path.join(root, 'content/seed/covers'));
 const zhSeedFiles = countFiles(path.join(root, 'content/seed'));
+
+
+const esChapters = esStories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const esSentences = esStories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const esTokens = esStories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) => m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
+const esForms = esWords.reduce((n, w) => n + (w.forms || []).length, 0);
+const esCovers = countFiles(path.join(root, 'content/es/seed/covers'));
+const esSeedFiles = countFiles(path.join(root, 'content/es/seed'));
+
+assert(esStories.length === 37, `Expected 37 ES stories, got ${esStories.length}`);
+assert(esChapters === 111, `Expected 111 ES chapters, got ${esChapters}`);
+assert(esSentences === 573, `Expected 573 ES sentences, got ${esSentences}`);
+assert(esTokens === 4967, `Expected 4967 ES tokens, got ${esTokens}`);
+assert(esWords.length === 549, `Expected 549 ES dictionary entries, got ${esWords.length}`);
+assert(esForms === 3971, `Expected 3971 ES forms, got ${esForms}`);
+assert(esCovers === 37, `Expected 37 ES covers, got ${esCovers}`);
+assert(esSeedFiles === 2212, `Expected 2212 ES seed files, got ${esSeedFiles}`);
+assert(fs.existsSync(path.join(root, 'content/es/ATTRIBUTION.md')), 'Missing content/es/ATTRIBUTION.md');
+assert(
+  fs.existsSync(path.join(root, 'app/public/content/es/ATTRIBUTION.md')),
+  'Missing app/public/content/es/ATTRIBUTION.md',
+);
+assert(
+  fs.readFileSync(path.join(root, 'app/public/content/es/ATTRIBUTION.md'), 'utf8') ===
+    fs.readFileSync(path.join(root, 'content/es/ATTRIBUTION.md'), 'utf8'),
+  'Bundled ES ATTRIBUTION.md must match content/es/ATTRIBUTION.md',
+);
 
 assert(zhStories.length === 156, `Expected 156 ZH stories, got ${zhStories.length}`);
 assert(zhChapters === 310, `Expected 310 ZH chapters, got ${zhChapters}`);
@@ -252,6 +292,161 @@ assert(
   'RU dictionary audio keys must use ru/seed/',
 );
 
+
+const esCatalog = readJson('app/public/content/es/catalog.json');
+const esDictionary = readJson('app/public/content/es/dictionary.json');
+const esFormsFile = readJson('app/public/content/es/forms.json');
+assert(esCatalog.language === 'es', 'Built ES catalog must be marked language es');
+assert(esCatalog.stories.length === 37, 'Built ES catalog must contain 37 stories');
+assert(
+  esCatalog.stories.every((story, index) => story.id === index + 1),
+  'Built ES catalog story IDs must be sequential from 1',
+);
+assert(
+  esCatalog.stories.map((story) => story.slug).join(',') ===
+    esStories.map((story) => story.slug).join(','),
+  'Built ES catalog story order must match the source manifest',
+);
+const esBuiltChapters = esCatalog.stories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const esBuiltSentences = esCatalog.stories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const esBuiltTokens = esCatalog.stories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) => m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
+assert(esBuiltChapters === 111, `Expected 111 bundled ES chapters, got ${esBuiltChapters}`);
+assert(esBuiltSentences === 573, `Expected 573 bundled ES sentences, got ${esBuiltSentences}`);
+assert(esBuiltTokens === 4967, `Expected 4967 bundled ES tokens, got ${esBuiltTokens}`);
+const ES_VOICE_GENDERS = {
+  'es-ES-ElviraNeural': 'female',
+  'es-ES-XimenaNeural': 'female',
+  'es-ES-AlvaroNeural': 'male',
+};
+const esVoiceGender = (voice) => ES_VOICE_GENDERS[String(voice || '')] ?? null;
+for (const story of esCatalog.stories) {
+  assert(
+    story.language === 'es' && story.coverUrl && story.coverKey,
+    `ES story ${story.slug}: every bundled story must have a cover`,
+  );
+  const builtCover = path.join(root, 'app/public', String(story.coverUrl).replace(/^\//, ''));
+  assert(fs.existsSync(builtCover), `ES story ${story.slug}: missing built cover ${story.coverUrl}`);
+  assert(String(story.coverKey).startsWith('es/seed/'), `ES story ${story.slug}: coverKey must use es/seed/`);
+  const sourceCover = String(story.coverKey).replace(/^es\/seed\//, '');
+  assert(
+    fs.existsSync(path.join(root, 'content/es/seed', sourceCover)),
+    `ES story ${story.slug}: missing source cover ${story.coverKey}`,
+  );
+  const audioKeys = [];
+  for (const chapter of story.chapters || []) {
+    assert(
+      typeof chapter.audioKey === 'string' && chapter.audioKey.startsWith('es/seed/'),
+      `ES story ${story.slug}: every chapter must have an es/seed audioKey`,
+    );
+    audioKeys.push(chapter.audioKey);
+    for (const sentence of chapter.sentences || []) {
+      assert(
+        typeof sentence.audioKey === 'string' && sentence.audioKey.startsWith('es/seed/'),
+        `ES story ${story.slug}: every sentence must have an es/seed audioKey`,
+      );
+      assert(
+        typeof sentence.englishAudioKey === 'string' &&
+          sentence.englishAudioKey.startsWith('es/seed/'),
+        `ES story ${story.slug}: every sentence must have an es/seed englishAudioKey`,
+      );
+      audioKeys.push(sentence.audioKey, sentence.englishAudioKey);
+      assert(
+        sentence.tokens.every((token) => typeof token.dictionaryEntryId === 'number'),
+        `ES story ${story.slug}: every token must map to a dictionary entry`,
+      );
+      assert(sentence.pinyin && sentence.enText, `ES story ${story.slug}: sentence needs reading + English`);
+    }
+  }
+  assert(audioKeys.length > 0, `ES story ${story.slug}: every bundled story must have audio`);
+  for (const key of audioKeys) {
+    assert(key.startsWith('es/seed/'), `ES story ${story.slug}: audio key must use es/seed/: ${key}`);
+    const rel = key.replace(/^es\/seed\//, '');
+    assert(
+      fs.existsSync(path.join(root, 'content/es/seed', rel)),
+      `ES story ${story.slug}: missing audio file ${key}`,
+    );
+  }
+  const cast = story.cast || {};
+  const voices = cast.voices || {};
+  const genders = cast.genders || {};
+  const speakers = new Set();
+  for (const chapter of story.chapters || []) {
+    for (const sentence of chapter.sentences || []) {
+      speakers.add(sentence.speaker || 'narrator');
+    }
+  }
+  for (const speaker of speakers) {
+    assert(
+      speaker === 'narrator' || (cast.characters || []).includes(speaker),
+      `ES story ${story.slug}: invalid speaker ${speaker}`,
+    );
+    const voice = voices[speaker];
+    assert(voice, `ES story ${story.slug}: speaker ${speaker} has no voice`);
+    const expected = genders[speaker];
+    const actual = esVoiceGender(voice);
+    assert(
+      actual !== null,
+      `ES story ${story.slug}: voice ${voice} is not an allowed Spanish voice`,
+    );
+    assert(
+      !expected || expected === actual,
+      `ES story ${story.slug}: voice gender mismatch for ${speaker}`,
+    );
+  }
+  assert(
+    new Set([...speakers].map((speaker) => voices[speaker])).size === speakers.size,
+    `ES story ${story.slug}: speakers share a voice`,
+  );
+}
+assert(esDictionary.language === 'es', 'Built ES dictionary must be marked language es');
+assert(esDictionary.entries.length === 549, 'Built ES dictionary must contain 549 entries');
+assert(
+  esDictionary.entries.every(
+    (entry) => typeof entry.audioKey === 'string' && entry.audioKey.startsWith('es/seed/audio/words/'),
+  ),
+  'ES dictionary audio keys must use es/seed/audio/words/',
+);
+for (const entry of esDictionary.entries) {
+  const rel = entry.audioKey.replace(/^es\/seed\//, '');
+  assert(
+    fs.existsSync(path.join(root, 'content/es/seed', rel)),
+    `ES dictionary entry ${entry.simplified}: missing audio file ${entry.audioKey}`,
+  );
+  assert(entry.hskLevel >= 1 && entry.hskLevel <= 6, `ES dictionary entry ${entry.simplified}: CEFR level must be 1..6`);
+}
+assert(Object.keys(esFormsFile.forms).length === 3939, 'Built ES forms lookup must contain 3939 keys');
+const normalizeEsForm = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFC');
+for (const entry of esDictionary.entries) {
+  assert(
+    esFormsFile.forms[normalizeEsForm(entry.simplified)] === entry.id,
+    `ES forms lookup must resolve headword ${entry.simplified} to ${entry.id}`,
+  );
+}
+const esEntryIds = new Set(esDictionary.entries.map((entry) => entry.id));
+for (const [form, entryId] of Object.entries(esFormsFile.forms)) {
+  assert(
+    Number.isInteger(entryId) && esEntryIds.has(entryId),
+    `ES forms lookup ${form} must map to a valid dictionary entry id`,
+  );
+}
+const esBuiltCovers = countFiles(path.join(root, 'app/public/covers/es'));
+assert(esBuiltCovers === 37, `Expected 37 bundled ES covers, got ${esBuiltCovers}`);
+
 console.log(
   JSON.stringify(
     {
@@ -269,6 +464,14 @@ console.log(
       forms: 2135,
       covers,
       seedFiles,
+      esStories: esStories.length,
+      esChapters: esBuiltChapters,
+      esSentences: esBuiltSentences,
+      esTokens: esBuiltTokens,
+      esDictionary: esDictionary.entries.length,
+      esForms: 3939,
+      esCovers,
+      esSeedFiles,
     },
     null,
     2,

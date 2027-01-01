@@ -9,7 +9,7 @@ import { localDateKey } from './activity';
 import type { DictionaryEntry, Story } from './types';
 import { buildClozeRounds, type ClozeRound } from './cloze';
 import { kvGet, kvSet } from './db';
-import type { LanguageCode } from './languages';
+import { languageConfig, type LanguageCode } from './languages';
 
 export type DailyQuestionType = 'cloze' | 'meaning' | 'tone' | 'listening';
 
@@ -24,7 +24,8 @@ export const DAILY_CHALLENGE_KEY = 'bf:daily-challenge-v1';
 export const DAILY_CHALLENGE_VERSION = 1;
 
 export function dailyChallengeKey(language: LanguageCode = 'zh'): string {
-  return language === 'ru' ? `${DAILY_CHALLENGE_KEY}:ru` : DAILY_CHALLENGE_KEY;
+  const lang = languageConfig(language).code;
+  return lang === 'zh' ? DAILY_CHALLENGE_KEY : `${DAILY_CHALLENGE_KEY}:${lang}`;
 }
 
 export interface DailyOption {
@@ -79,7 +80,8 @@ export function dailySeed(
   userId: number | string,
   language: LanguageCode = 'zh',
 ): number {
-  const input = language === 'ru' ? `${dateKey}:${userId}:ru` : `${dateKey}:${userId}`;
+  const lang = languageConfig(language).code;
+  const input = lang === 'zh' ? `${dateKey}:${userId}` : `${dateKey}:${userId}:${lang}`;
   let hash = 2166136261;
   for (let index = 0; index < input.length; index += 1) {
     hash ^= input.charCodeAt(index);
@@ -265,6 +267,8 @@ function buildOptions({
 // ---------------------------------------------------------------------------
 
 function clozeQuestionFromRound(round: ClozeRound): DailyQuestion {
+  const surface = round.blank.surface;
+  const reading = round.blank.reading;
   return {
     key: `cloze:${round.questionKey}`,
     type: 'cloze',
@@ -272,11 +276,14 @@ function clozeQuestionFromRound(round: ClozeRound): DailyQuestion {
     entryId: round.blank.entry.id,
     entry: round.blank.entry,
     cloze: round,
-    options: round.blank.options.map((option) => ({
-      id: String(option.id),
-      label: option.simplified,
-      sublabel: option.pinyin,
-    })),
+    options: round.blank.options.map((option) => {
+      const isCorrect = option.id === round.blank.entry.id;
+      return {
+        id: String(option.id),
+        label: isCorrect && surface ? surface : option.simplified,
+        sublabel: isCorrect && reading ? reading : option.pinyin,
+      };
+    }),
     correctOptionId: String(round.blank.entry.id),
   };
 }
@@ -371,10 +378,10 @@ export function todayChallenge(opts: TodayChallengeOptions): DailyChallenge {
   }
   let clozeCursor = 0;
 
-  // Balanced type sequence, shuffled deterministically. Russian uses a
-  // cloze + meaning mix only (no tone/listening questions).
+  // Balanced type sequence, shuffled deterministically. Non-Chinese
+  // languages use a cloze + meaning mix only (no tone/listening questions).
   const typePool: readonly DailyQuestionType[] =
-    language === 'ru' ? ['cloze', 'meaning'] : DAILY_QUESTION_TYPES;
+    languageConfig(language).code === 'zh' ? DAILY_QUESTION_TYPES : ['cloze', 'meaning'];
   const typeSequence: DailyQuestionType[] = [];
   for (let index = 0; index < total; index += 1) {
     typeSequence.push(typePool[index % typePool.length]);
@@ -535,7 +542,8 @@ export function dailyRecordKey(
   dateKey: string,
   language: LanguageCode = 'zh',
 ): string {
-  return language === 'ru' ? `${userId}:${dateKey}:ru` : `${userId}:${dateKey}`;
+  const lang = languageConfig(language).code;
+  return lang === 'zh' ? `${userId}:${dateKey}` : `${userId}:${dateKey}:${lang}`;
 }
 
 function clampScore(value: unknown): number {

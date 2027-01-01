@@ -44,6 +44,27 @@ export const SCREENS = [
   { name: '39-categories-ru', route: '/ru/vocab/tags', auth: true, language: 'ru' }, // tags manager (legacy screen id)
   { name: '40-attribution', route: '/attribution', auth: false, language: 'ru' },
   { name: '41-unsupported-route-redirect', route: '/ru/vocab/tone-guess', auth: true, language: 'ru' },
+
+  // Spanish language screens (routes under /es; zh/ru entries above remain unchanged).
+  { name: '42-welcome-es', route: '/welcome', auth: false, freshInstall: true, language: 'es' },
+  { name: '43-library-es-anon', route: '/es', auth: false, language: 'es' },
+  { name: '44-library-es', route: '/es', auth: true, language: 'es' },
+  { name: '45-reader-es', route: '/es/stories/1', auth: true, language: 'es' },
+  { name: '46-reader-es-settings', route: '/es/stories/1', auth: true, language: 'es', actions: ['open-reader-settings'] },
+  { name: '47-reader-es-word-sheet', route: '/es/stories/1', auth: true, language: 'es', actions: ['open-word-sheet'] },
+  { name: '48-vocab-es', route: '/es/vocab', auth: true, language: 'es' },
+  { name: '49-vocab-es-import', route: '/es/vocab', auth: true, language: 'es', actions: ['open-vocab-import'] },
+  { name: '50-flashcards-es', route: '/es/vocab/review', auth: true, language: 'es' },
+  { name: '51-flashcards-es-revealed', route: '/es/vocab/review', auth: true, language: 'es', actions: ['reveal-flashcard'] },
+  { name: '52-settings-es', route: '/es/settings', auth: true, language: 'es' },
+  { name: '53-custom-es-step1', route: '/es/custom', auth: true, language: 'es' },
+  { name: '54-custom-es-wordlist', route: '/es/custom/new/word_list', auth: true, language: 'es' },
+  { name: '55-community-es', route: '/es/community', auth: true, language: 'es' },
+  { name: '56-car-mode-es-select', route: '/es/car-mode/stories', auth: true, language: 'es' },
+  { name: '57-account-es', route: '/es/account', auth: true, language: 'es' },
+  { name: '58-tags-es', route: '/es/vocab/tags', auth: true, language: 'es' },
+  { name: '59-attribution-es', route: '/attribution', auth: false, language: 'es' },
+  { name: '60-unsupported-route-redirect-es', route: '/es/vocab/tone-guess', auth: true, language: 'es' },
 ];
 
 export const VIEWPORT = { width: 393, height: 852, dpr: 3 };

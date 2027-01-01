@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -54,7 +54,8 @@ interface CarCheckpoint {
 }
 
 function checkpointKey(language: string): string {
-  return language === 'ru' ? `${CHECKPOINT_KEY}:ru` : CHECKPOINT_KEY;
+  const code = languageConfig(language).code;
+  return code === 'zh' ? CHECKPOINT_KEY : `${CHECKPOINT_KEY}:${code}`;
 }
 
 function readCarCheckpoint(language: string = 'zh'): CarCheckpoint | null {

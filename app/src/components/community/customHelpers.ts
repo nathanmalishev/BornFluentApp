@@ -110,6 +110,7 @@ export interface NormalizedCustomOptions {
 
 export const DEFAULT_VOICE = 'zh-CN-XiaoxiaoNeural';
 export const RU_DEFAULT_VOICE = 'ru-RU-SvetlanaNeural';
+export const ES_DEFAULT_VOICE = 'es-ES-ElviraNeural';
 
 export const FALLBACK_CUSTOM_OPTIONS: NormalizedCustomOptions = {
   voices: [{ id: DEFAULT_VOICE, label: 'Xiaoxiao · warm female' }],
@@ -124,17 +125,31 @@ export function defaultVoiceForLanguage(language: LanguageCode = 'zh'): string {
 export function fallbackCustomOptions(
   language: LanguageCode = 'zh',
 ): NormalizedCustomOptions {
-  if (language === 'ru') {
-    return {
-      voices: languageConfig('ru').speech.voices.map((voice) => ({
-        id: voice.id,
-        label: voice.label,
-      })),
-      maxStoryTokens: { min: 30, max: 500, default: 90 },
-      creditCostPerToken: 1,
-    };
-  }
-  return FALLBACK_CUSTOM_OPTIONS;
+  if (language === 'zh') return FALLBACK_CUSTOM_OPTIONS;
+  const speech = languageConfig(language).speech;
+  const voices = speech.voices.map((voice) => ({ id: voice.id, label: voice.label }));
+  const defaultVoice = speech.defaultWordVoice;
+  // Keep the configured default voice first so the selector defaults to it.
+  const ordered = voices.sort((a, b) => {
+    if (a.id === defaultVoice) return -1;
+    if (b.id === defaultVoice) return 1;
+    return 0;
+  });
+  return {
+    voices: ordered.length > 0 ? ordered : [{ id: defaultVoice, label: defaultVoice }],
+    maxStoryTokens: { min: 30, max: 500, default: 90 },
+    creditCostPerToken: 1,
+  };
+}
+
+/** `CEFR` for Russian/Spanish, `HSK` for Chinese. */
+export function levelSchemeName(language: LanguageCode = 'zh'): 'HSK' | 'CEFR' {
+  return languageConfig(language).levelScheme === 'cefr' ? 'CEFR' : 'HSK';
+}
+
+/** Target-language name for custom-story copy (`Chinese`, `Russian`, `Spanish`). */
+export function targetLanguageName(language: LanguageCode = 'zh'): string {
+  return languageConfig(language).name;
 }
 
 /** The API payload uses snake_case in places while the TS types say camelCase. */
@@ -213,7 +228,7 @@ export function detailsHeading(kind: CustomStoryKind): string {
 }
 
 export function detailsSubheading(kind: CustomStoryKind, language: LanguageCode = 'zh'): string {
-  const target = language === 'ru' ? 'Russian' : 'Chinese';
+  const target = targetLanguageName(language);
   switch (kind) {
     case 'prompt':
       return `Shape the scenario, then pick a format, voice, and length for your ${target} story.`;
@@ -228,11 +243,11 @@ export function vocabLabel(pref: string, language: LanguageCode = 'zh'): string 
   if (pref === 'my_words' || pref === 'known' || pref === 'learning') {
     return 'Prefers my word list';
   }
-  return language === 'ru' ? 'Level vocabulary' : 'HSK level vocabulary';
+  return language === 'zh' ? 'HSK level vocabulary' : 'Level vocabulary';
 }
 
 export function levelPreferenceLabel(language: LanguageCode = 'zh'): string {
-  return language === 'ru' ? 'CEFR level' : 'HSK level preference';
+  return language === 'zh' ? 'HSK level preference' : 'CEFR level';
 }
 
 export function levelOptionLabel(level: number, language: LanguageCode = 'zh'): string {

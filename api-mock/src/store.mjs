@@ -30,16 +30,51 @@ export const RU_VOICES = [
 export const RU_VOICE_IDS = new Set(RU_VOICES.map((voice) => voice.id));
 export const RU_DEFAULT_VOICE = 'ru-RU-SvetlanaNeural';
 
+export const ES_VOICES = [
+  { id: 'es-ES-ElviraNeural', label: 'Elvira · warm female' },
+  { id: 'es-ES-XimenaNeural', label: 'Ximena · clear female' },
+  { id: 'es-ES-AlvaroNeural', label: 'Álvaro · friendly male' },
+];
+
+export const ES_VOICE_IDS = new Set(ES_VOICES.map((voice) => voice.id));
+export const ES_DEFAULT_VOICE = 'es-ES-ElviraNeural';
+
+const VOICES_BY_LANGUAGE = {
+  zh: VOICES,
+  ru: RU_VOICES,
+  es: ES_VOICES,
+};
+
+const VOICE_IDS_BY_LANGUAGE = {
+  zh: VOICE_IDS,
+  ru: RU_VOICE_IDS,
+  es: ES_VOICE_IDS,
+};
+
+const DEFAULT_VOICE_BY_LANGUAGE = {
+  zh: DEFAULT_VOICE,
+  ru: RU_DEFAULT_VOICE,
+  es: ES_DEFAULT_VOICE,
+};
+
 export function voicesForLanguage(language) {
-  return language === 'ru' ? RU_VOICES : VOICES;
+  return VOICES_BY_LANGUAGE[language] || VOICES;
 }
 
 export function voiceIdsForLanguage(language) {
-  return language === 'ru' ? RU_VOICE_IDS : VOICE_IDS;
+  return VOICE_IDS_BY_LANGUAGE[language] || VOICE_IDS;
 }
 
 export function defaultVoiceForLanguage(language) {
-  return language === 'ru' ? RU_DEFAULT_VOICE : DEFAULT_VOICE;
+  return DEFAULT_VOICE_BY_LANGUAGE[language] || DEFAULT_VOICE;
+}
+
+export function voiceLabel(languageOrId, maybeVoiceId) {
+  const voiceId = maybeVoiceId === undefined ? languageOrId : maybeVoiceId;
+  const pool =
+    maybeVoiceId === undefined ? [...VOICES, ...RU_VOICES, ...ES_VOICES] : voicesForLanguage(languageOrId);
+  const match = pool.find((voice) => voice.id === voiceId);
+  return match ? match.label : String(voiceId ?? '');
 }
 
 export const WIRE_SETTINGS_KEYS = Object.freeze([
@@ -133,7 +168,7 @@ function normalizeStore(raw) {
           .filter((entry) => entry && Number.isInteger(entry.storyId))
           .map((entry) => ({
             storyId: entry.storyId,
-            language: entry.language === 'ru' ? 'ru' : 'zh',
+            language: ['zh', 'ru', 'es'].includes(entry.language) ? entry.language : 'zh',
             deletedAt: typeof entry.deletedAt === 'string' ? entry.deletedAt : null,
           }))
       : [],

@@ -16,7 +16,7 @@ import {
   type RetentionPreferences,
 } from './activity';
 import { kvDelete, kvGet, kvSet } from './db';
-import type { LanguageCode } from './languages';
+import { languagePath, type LanguageCode } from './languages';
 
 export const REMINDER_ID = 1001;
 export const DAILY_REVIEW_CHANNEL_ID = 'daily_review';
@@ -24,7 +24,7 @@ export const REMINDER_META_KEY = 'bf:reminder-meta-v1';
 export const REMINDER_ROUTE = '/vocab/review';
 
 export function reminderRoute(language: LanguageCode = 'zh'): string {
-  return language === 'ru' ? '/ru/vocab/review' : REMINDER_ROUTE;
+  return languagePath(language, REMINDER_ROUTE);
 }
 
 export type ReminderPermission =

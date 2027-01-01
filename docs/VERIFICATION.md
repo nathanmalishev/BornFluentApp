@@ -87,6 +87,23 @@ The same React bundle and CSS render on all platforms. Remaining pixel differenc
 Russian tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.test.tsx`, `app/src/lib/russianDomain.test.ts`, `app/src/pages/russianUi.test.tsx`, `api-mock/test/russian.test.mjs`, `app/e2e/russian.spec.ts`. Content validation: `node scripts/validate-content.mjs`. Screenshot/reference comparison: `app/scripts/screenshots/compare-reference.mjs` + `screenshots/ru-intentional-deviations.json`.
 
 
+## Spanish verification
+
+Spanish tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.test.tsx`, `app/src/lib/spanishDomain.test.ts`, `app/src/lib/spanishPersistence.test.ts`, `app/src/pages/spanishUiA.test.tsx`, `app/src/pages/spanishUiB.test.tsx`, `app/src/pages/NumberListeningPage.spanish.test.tsx`, `app/src/pages/NumberSpotPage.spanish.test.tsx`, `app/src/components/offline/PackList.spanish.test.tsx`, `app/src/pages/syncLanguages.test.tsx`, `app/src/lib/api.test.ts`, `app/src/lib/api.contract.test.ts`, `app/src/lib/packs.test.ts`, `api-mock/test/spanish.test.mjs`, `app/e2e/spanish.spec.ts`. Content validation: `node scripts/validate-content.mjs`. Docs: [docs/SPANISH_LANGUAGE_SUPPORT.md](SPANISH_LANGUAGE_SUPPORT.md).
+
+| Suite | Command | Result |
+|---|---|---|
+| Content validation (zh + ru + es) | `node scripts/validate-content.mjs` | PASS (156 zh stories / 310 chapters / 2,400 sentences / 21,526 tokens; ru 19 source / 9 bundled; es 37 stories / 111 chapters / 573 sentences / 4,967 tokens / 549 dictionary entries / 3,939 form keys / 37 covers / 2,212 seed files) |
+| Mock API | `cd api-mock && npm test` | 34 passed (incl. 7 Spanish tests) |
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 84 files passed, 1 skipped; 743 passed, 15 skipped |
+| API contract vs fresh mock | `PERSIST=0 PORT=8795 node api-mock/src/server.mjs` + `RUN_API_CONTRACT=1 API_BASE_URL=http://127.0.0.1:8795 npx vitest run src/lib/api.contract.test.ts` | 15 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E (web mobile) | `cd app && npx playwright test` | 40 passed (incl. 11 `e2e/spanish.spec.ts`, 4 `e2e/russian.spec.ts`, 25 existing zh/tags/sync/offline/packs/retention) |
+
+Spanish coverage added: language registry/aliases/CEFR helpers/routing (`languages.test.ts`, `languageRouting.test.tsx`), Spanish domain logic (number words/parsing/audio keys, listening grader, cloze inflected-token resolution, Latin vocab import, forms index, stress-mark reader helpers, CEFR flashcards) in `spanishDomain.test.ts` + updated domain test files, persistence isolation/backup v2/outbox/activity/daily/reminders in `spanishPersistence.test.ts`, UI parity in `spanishUiA/B.test.tsx`, number-game page flows in `NumberListeningPage.spanish.test.tsx`/`NumberSpotPage.spanish.test.tsx`, offline pack filtering in `PackList.spanish.test.tsx`, API client/contract/pack coverage in `api.test.ts`/`api.contract.test.ts`/`packs.test.ts` (incl. 369-key Spanish numbers pack `numbers-es`), api-mock endpoints/contracts in `api-mock/test/spanish.test.mjs`, and the full Spanish user journey in `e2e/spanish.spec.ts`.
+
+
 ## Vocabulary tags migration verification (categories → tags)
 
 Backend reference: `language_app` branch `categories` @ `8418da99` (tags schemas, multi-tag filters, sync legacy aliases, `/vocab/tags`). Device changes mirror that contract with dual read/write compatibility.
@@ -150,3 +167,71 @@ Coverage added/updated:
 - `README.md` test/screens lists updated; historical parity matrix in this file labelled historical.
 - `docs/MOBILE_API_PLAN.md` status and endpoint tables updated (DELETE /me, report, block/unblock, delete community story); `docs/BACKEND_LISTING_ENDPOINTS.md` documents the owner-delete endpoint requirement.
 - Canonical public/API URLs aligned to `https://bornfluent.app`; tracked `app/node_modules` symlink removed and ignored; `LICENSE`/`TRADEMARK.md` synced with backend `main`.
+
+
+## Spanish review fixes verification
+
+Fixes from the Spanish review findings F1–F10 and pre-existing language-race findings P1–P4 were implemented and verified. zh/ru built content outputs were hash-compared before/after `--language all` and stayed byte-identical.
+
+| Suite | Command | Result |
+|---|---|---|
+| Content rebuild + validation (zh + ru + es) | `node scripts/build-content.mjs --language all` then `node scripts/validate-content.mjs` | PASS (all built content byte-identical; es forms still 3,939 keys; new voice/audio/forms/attribution checks pass) |
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 84 files passed, 1 skipped; 743 passed, 15 skipped |
+| Mock API | `cd api-mock && npm test` | 34 passed (incl. 7 Spanish tests) |
+| API contract vs fresh mock | `PERSIST=0 PORT=8795 node api-mock/src/server.mjs` + `RUN_API_CONTRACT=1 API_BASE_URL=http://127.0.0.1:8795 npx vitest run src/lib/api.contract.test.ts` | 15 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E (web mobile) | `cd app && npx playwright test` | 40 passed (incl. 11 `e2e/spanish.spec.ts`, 4 `e2e/russian.spec.ts`, 25 existing zh/tags/sync/offline/packs/retention) |
+| Perf script syntax | `node --check app/scripts/perf-bottom-nav.mjs` | PASS |
+
+Review-fix coverage added:
+- F1 Spanish cloze/daily inflected token surfaces (`spanishDomain.test.ts`, `spanishUiB.test.tsx`, `e2e/spanish.spec.ts`) including `Soy` blank/option display and no regression in zh/ru tests.
+- F2 forms headword precedence + mock level shadowing (`spanishDomain.test.ts`, `api-mock/test/spanish.test.mjs`, `spanishUiA.test.tsx` import `Como` → entry 27), regenerated `app/public/content/es/forms.json` (9 collisions fixed, counts unchanged).
+- F3 rules content corrections + reading guard test (`rules.test.ts`).
+- F4 language-scoped number packs in offline Settings (`PackList.spanish.test.tsx`, `e2e/spanish.spec.ts`).
+- F5/F9 api-mock Spanish custom request `hsk_level` validation and word-list alias/hint contract (`api-mock/test/spanish.test.mjs`).
+- F6 reader token `toneOf` language threading (`spanishDomain.test.ts`, `spanishUiA.test.tsx`).
+- F7 Spanish number result deduped variants row (`NumberListeningPage.spanish.test.tsx`, `e2e/spanish.spec.ts`).
+- F8 perf script caps effective words to bundled dictionary ids and validates numeric ids (`node --check` only; full `npm run perf:nav` not run in this environment).
+- F10 stricter validator/contract/number accent/snake-case normalization assertions (`validate-content.mjs`, `api.contract.test.ts`, `NumberListeningPage.spanish.test.tsx`, `spanishDomain.test.ts`).
+- P1–P4 sync/backup/manifest language races (`api.test.ts`, `packs.test.ts`, `syncLanguages.test.tsx`): explicit per-request language on outbox flush, captured-language pulls merged into requested buckets with per-language in-flight pulls, backup merge/replace skipping omitted languages, manifest fetch using captured language.
+
+Not run in this pass: full `npm run perf:nav` runtime benchmark, live Phoenix backend contract, native builds, screenshot parity recapture. Residual known limitations: offline grader remains an approximation and ru perf scenarios are capped to its 317 dictionary ids like es (now capped to 549) instead of emitting out-of-range ids.
+
+
+## Spanish review follow-ups verification
+
+Follow-up fixes for the two findings from the post-implementation review:
+
+| Suite | Command | Result |
+|---|---|---|
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Targeted unit/component | `cd app && npx vitest run src/pages/syncLanguages.test.tsx src/pages/NumberListeningPage.test.tsx src/pages/NumberListeningPage.spanish.test.tsx src/lib/api.test.ts src/lib/packs.test.ts` | 5 files passed; 51 passed |
+| Unit/component | `cd app && npm test` | 84 files passed, 1 skipped; 746 passed, 15 skipped |
+| Mock API | `cd api-mock && npm test` | 34 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E targeted (Spanish + features) | `cd app && npx playwright test e2e/spanish.spec.ts e2e/features.spec.ts` | 21 passed (fresh mock on :8787) |
+
+Coverage added:
+- Stale concurrent pull guard (`sanitizeStaleServerResponse` in `store.tsx` + `syncLanguages.test.tsx`): an older language response still merges into its captured bucket but cannot revert newer shared settings/tags/revision; equal/newer revisions still apply shared metadata.
+- Variants row scoping (`NumberListeningPage.tsx` + `NumberListeningPage.test.tsx`): Chinese single-digit rounds keep showing `#numbers-correct-variants`, while Spanish duplicate variants remain suppressed.
+
+Not run in this follow-up: full Playwright suite, `npm run perf:nav`, native builds, screenshot parity.
+
+
+## Spanish sync stale push guard verification
+
+Closed the remaining stale-response path found in review: the stale-revision shared-metadata guard now lives inside `applyServerSyncForLanguage`, covering hydrate, background pulls, and outbox push (`POST /sync`) responses.
+
+| Suite | Command | Result |
+|---|---|---|
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Targeted unit/component | `cd app && npx vitest run src/pages/syncLanguages.test.tsx src/lib/api.test.ts src/lib/packs.test.ts src/lib/syncQueue.test.ts src/pages/backgroundSync.test.tsx src/pages/syncUx.test.tsx` | 6 files passed; 70 passed |
+| Unit/component | `cd app && npm test` | 84 files passed, 1 skipped; 747 passed, 15 skipped |
+| Mock API | `cd api-mock && npm test` | 34 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E targeted (sync + Spanish + features) | `cd app && npx playwright test e2e/sync.spec.ts e2e/spanish.spec.ts e2e/features.spec.ts` | 23 passed (fresh mock on :8787) |
+
+Coverage added: deferred outbox push + concurrent newer zh pull test in `syncLanguages.test.tsx` asserts an older push `serverState` still merges its captured es record and acks the batch, while newer global settings/theme/tags/revision survive.
+
+Not run in this pass: full Playwright suite, `npm run perf:nav`, native builds, screenshot parity, live Phoenix contract.

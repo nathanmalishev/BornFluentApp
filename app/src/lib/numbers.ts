@@ -1,17 +1,21 @@
 /**
- * Mandarin number utilities for the listening-game number modes.
+ * Number utilities for the listening-game number modes.
  *
  * Exact TypeScript port of `lib/language_app/numbers.ex`:
- * number→Chinese conversion (standard, colloquial 两/shorthand, digit-by-digit),
- * learner answer parsing/matching (digits, Chinese characters, tone-less pinyin),
- * deterministic number-round generation, and deterministic sequence/hit-window
- * validation for the Spot Your Number game.
+ * Mandarin number→Chinese conversion (standard, colloquial 两/shorthand,
+ * digit-by-digit), Spanish cardinal number words (0..99,999), learner answer
+ * parsing/matching (digits, Chinese characters, tone-less pinyin, or accent/
+ * punctuation-insensitive Spanish words), deterministic number-round
+ * generation, and deterministic sequence/hit-window validation for the Spot
+ * Your Number game.
  *
  * Seeded randomness uses the exact Erlang/OTP exsss PRNG, and `phash2` used for
  * catalog sampling / spoken-variant selection / target positions is ported from
  * OTP's `make_hash2` for the small-integer/atom/tuple terms used here, so seeded
  * sessions match the web reference.
  */
+
+import { normalizeLanguage, type LanguageCode } from './languages';
 
 export const NUMBER_LEVELS = ['easy', 'medium', 'hard'] as const;
 export type NumberLevel = (typeof NUMBER_LEVELS)[number];
@@ -326,7 +330,276 @@ export function colloquial(number: number): string {
   return shortenTrailing(text, number);
 }
 
-export function numberVariants(number: number): string[] {
+type NumberLanguage = 'zh' | 'es';
+
+/** Mirrors `Numbers.normalize_language/1`: Spanish (`es`) or Chinese fallback. */
+export function normalizeNumberLanguage(language: unknown): NumberLanguage {
+  return normalizeLanguage(language) === 'es' ? 'es' : 'zh';
+}
+
+// ---------------------------------------------------------------------------
+// Spanish number words 0..99,999
+// ---------------------------------------------------------------------------
+
+const ES_UNITS: Record<number, string> = {
+  0: 'cero',
+  1: 'uno',
+  2: 'dos',
+  3: 'tres',
+  4: 'cuatro',
+  5: 'cinco',
+  6: 'seis',
+  7: 'siete',
+  8: 'ocho',
+  9: 'nueve',
+};
+
+const ES_TEENS: Record<number, string> = {
+  10: 'diez',
+  11: 'once',
+  12: 'doce',
+  13: 'trece',
+  14: 'catorce',
+  15: 'quince',
+  16: 'dieciséis',
+  17: 'diecisiete',
+  18: 'dieciocho',
+  19: 'diecinueve',
+};
+
+const ES_TWENTIES: Record<number, string> = {
+  20: 'veinte',
+  21: 'veintiuno',
+  22: 'veintidós',
+  23: 'veintitrés',
+  24: 'veinticuatro',
+  25: 'veinticinco',
+  26: 'veintiséis',
+  27: 'veintisiete',
+  28: 'veintiocho',
+  29: 'veintinueve',
+};
+
+const ES_TENS: Record<number, string> = {
+  30: 'treinta',
+  40: 'cuarenta',
+  50: 'cincuenta',
+  60: 'sesenta',
+  70: 'setenta',
+  80: 'ochenta',
+  90: 'noventa',
+};
+
+const ES_HUNDREDS: Record<number, string> = {
+  1: 'ciento',
+  2: 'doscientos',
+  3: 'trescientos',
+  4: 'cuatrocientos',
+  5: 'quinientos',
+  6: 'seiscientos',
+  7: 'setecientos',
+  8: 'ochocientos',
+  9: 'novecientos',
+};
+
+const ES_UNDER_30: Record<string, number> = {
+  cero: 0,
+  uno: 1,
+  un: 1,
+  dos: 2,
+  tres: 3,
+  cuatro: 4,
+  cinco: 5,
+  seis: 6,
+  siete: 7,
+  ocho: 8,
+  nueve: 9,
+  diez: 10,
+  once: 11,
+  doce: 12,
+  trece: 13,
+  catorce: 14,
+  quince: 15,
+  dieciseis: 16,
+  diecisiete: 17,
+  dieciocho: 18,
+  diecinueve: 19,
+  veinte: 20,
+  veintiuno: 21,
+  veintiun: 21,
+  veintidos: 22,
+  veintitres: 23,
+  veinticuatro: 24,
+  veinticinco: 25,
+  veintiseis: 26,
+  veintisiete: 27,
+  veintiocho: 28,
+  veintinueve: 29,
+};
+
+const ES_TENS_WORDS: Record<string, number> = {
+  treinta: 30,
+  cuarenta: 40,
+  cincuenta: 50,
+  sesenta: 60,
+  setenta: 70,
+  ochenta: 80,
+  noventa: 90,
+};
+
+const ES_HUNDRED_WORDS: Record<string, number> = {
+  cien: 100,
+  ciento: 100,
+  doscientos: 200,
+  trescientos: 300,
+  cuatrocientos: 400,
+  quinientos: 500,
+  seiscientos: 600,
+  setecientos: 700,
+  ochocientos: 800,
+  novecientos: 900,
+};
+
+function spanishUnder100(number: number): string {
+  if (number < 10) return ES_UNITS[number];
+  if (number < 20) return ES_TEENS[number];
+  if (number < 30) return ES_TWENTIES[number];
+  const tens = Math.floor(number / 10) * 10;
+  const units = number % 10;
+  const base = ES_TENS[tens];
+  return units === 0 ? base : `${base} y ${ES_UNITS[units]}`;
+}
+
+function apocopateBeforeMil(phrase: string): string {
+  if (phrase.endsWith('veintiuno')) {
+    return `${phrase.slice(0, -'veintiuno'.length)}veintiún`;
+  }
+  if (phrase.endsWith('uno')) {
+    return `${phrase.slice(0, -'uno'.length)}un`;
+  }
+  return phrase;
+}
+
+/** Converts 0..99,999 to standard Spanish cardinal words. */
+export function toSpanishWords(number: number): string {
+  if (!Number.isInteger(number) || number < 0) return String(number);
+  if (number === 0) return 'cero';
+  if (number < 100) return spanishUnder100(number);
+  if (number === 100) return 'cien';
+  if (number < 1000) {
+    const hundreds = Math.floor(number / 100);
+    const rest = number % 100;
+    const base = ES_HUNDREDS[hundreds];
+    return rest === 0 ? base : `${base} ${spanishUnder100(rest)}`;
+  }
+  if (number < 100_000) {
+    const thousands = Math.floor(number / 1000);
+    const rest = number % 1000;
+    const prefix =
+      thousands === 1
+        ? 'mil'
+        : `${apocopateBeforeMil(spanishUnder100(thousands))} mil`;
+    return rest === 0 ? prefix : `${prefix} ${toSpanishWords(rest)}`;
+  }
+  return String(number);
+}
+
+/** Accent- and punctuation-insensitive Spanish word normalization. */
+export function normalizeSpanishWords(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Mn}+/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, ' ')
+    .trim()
+    .replace(/\s+/gu, ' ');
+}
+
+function parseSpanishUnder100(tokens: string[]): number | null {
+  if (tokens.length === 1) {
+    const single = tokens[0];
+    const value = ES_UNDER_30[single] ?? ES_TENS_WORDS[single];
+    return value ?? null;
+  }
+  if (tokens.length === 3 && tokens[1] === 'y') {
+    const tensValue = ES_TENS_WORDS[tokens[0]];
+    const unitValue = ES_UNDER_30[tokens[2]];
+    if (
+      typeof tensValue === 'number' &&
+      typeof unitValue === 'number' &&
+      unitValue >= 1 &&
+      unitValue <= 9
+    ) {
+      return tensValue + unitValue;
+    }
+    return null;
+  }
+  return null;
+}
+
+function parseSpanishUnder1000(tokens: string[]): number | null {
+  if (tokens.length === 0) return null;
+  const [head, ...rest] = tokens;
+  const base = ES_HUNDRED_WORDS[head];
+  if (base === undefined) return parseSpanishUnder100(tokens);
+  if (rest.length === 0) return base;
+  if (rest[0] === 'y') {
+    const value = parseSpanishUnder100(rest.slice(1));
+    return value === null ? null : base + value;
+  }
+  const value = parseSpanishUnder100(rest);
+  return value === null ? null : base + value;
+}
+
+function parseSpanishThousandsMultiplier(tokens: string[]): number | null {
+  if (tokens.length === 0) return 1;
+  const value = parseSpanishUnder100(tokens);
+  if (value !== null && value >= 1 && value <= 99) return value;
+  return null;
+}
+
+function parseSpanishTokens(tokens: string[]): number | null {
+  const milIndex = tokens.indexOf('mil');
+  if (milIndex === -1) return parseSpanishUnder1000(tokens);
+  const thousandsTokens = tokens.slice(0, milIndex);
+  const remainder = tokens.slice(milIndex + 1);
+  const multiplier = parseSpanishThousandsMultiplier(thousandsTokens);
+  if (multiplier === null) return null;
+  const remainderValue = remainder.length === 0 ? 0 : parseSpanishUnder1000(remainder);
+  if (remainderValue === null) return null;
+  return multiplier * 1000 + remainderValue;
+}
+
+/** Parses digits or Spanish number words into an integer, or null. */
+export function parseSpanishNumberAnswer(answer: unknown): number | null {
+  if (typeof answer !== 'string') return null;
+  const raw = answer.trim();
+  if (raw === '') return null;
+  if (/^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  if (/^\d{1,3}([.,\s]\d{3})+$/.test(raw)) {
+    const parsed = Number(raw.replace(/[.,\s]/g, ''));
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return parseSpanishTokens(normalizeSpanishWords(raw).split(' ').filter(Boolean));
+}
+
+/** Accent- and punctuation-insensitive Spanish number word matching. */
+export function spanishNumberMatches(number: number, answer: unknown): boolean {
+  if (!Number.isInteger(number) || number < 0 || typeof answer !== 'string') return false;
+  return (
+    parseSpanishNumberAnswer(answer) === number ||
+    normalizeSpanishWords(answer) === normalizeSpanishWords(toSpanishWords(number))
+  );
+}
+
+export function numberVariants(
+  number: number,
+  language: LanguageCode = 'zh',
+): string[] {
+  if (normalizeNumberLanguage(language) === 'es') return [toSpanishWords(number)];
   const variants = [toChinese(number), colloquial(number), digitByDigit(number)].filter(
     (value) => value !== '',
   );
@@ -339,8 +612,17 @@ export function toPinyin(chineseText: string): string {
     .join(' ');
 }
 
-export function pinyinVariants(number: number): string[] {
+export function pinyinVariants(
+  number: number,
+  language: LanguageCode = 'zh',
+): string[] {
+  if (normalizeNumberLanguage(language) === 'es') return [];
   return numberVariants(number).map((variant) => toPinyin(variant));
+}
+
+export function toWords(number: number, language: LanguageCode = 'zh'): string {
+  if (normalizeNumberLanguage(language) === 'es') return toSpanishWords(number);
+  return toChinese(number);
 }
 
 function parseChinese(text: string): number | null {
@@ -413,7 +695,11 @@ function parseChineseWithUnitsNormal(chars: string[]): number {
   return total + section + number;
 }
 
-export function parseNumberAnswer(answer: unknown): number | null {
+export function parseNumberAnswer(
+  answer: unknown,
+  language: LanguageCode = 'zh',
+): number | null {
+  if (normalizeNumberLanguage(language) === 'es') return parseSpanishNumberAnswer(answer);
   if (typeof answer !== 'string') return null;
   const cleaned = answer.trim().replace(/[\s,。.、，!?！？]/gu, '');
   if (cleaned === '') return null;
@@ -439,7 +725,14 @@ function normalizePinyinText(text: string): string {
     .toLowerCase();
 }
 
-export function numberMatches(number: number, answer: unknown): boolean {
+export function numberMatches(
+  number: number,
+  answer: unknown,
+  language: LanguageCode = 'zh',
+): boolean {
+  if (normalizeNumberLanguage(language) === 'es') {
+    return spanishNumberMatches(number, answer);
+  }
   if (!Number.isInteger(number) || typeof answer !== 'string') return false;
   const cleanedChinese = normalizeText(answer);
   const parsed = parseNumberAnswer(answer);
@@ -500,7 +793,9 @@ function pickSpokenVariant(
   readingVariants: string[],
   seed: number,
   index: number,
+  language: LanguageCode = 'zh',
 ): string {
+  if (normalizeNumberLanguage(language) === 'es') return toSpanishWords(number);
   const bucket = phash2([seed, index]) % 3;
   let kind: string;
   if (bucket === 0) kind = toChinese(number);
@@ -520,8 +815,26 @@ export interface NumberRound {
   pinyinVariants: string[];
 }
 
-export function buildNumberRound(number: number, seed: unknown, index: number): NumberRound {
+export function buildNumberRound(
+  number: number,
+  seed: unknown,
+  index: number,
+  language: LanguageCode = 'zh',
+): NumberRound {
   const normalizedSeed = normalizeNumberSeed(seed);
+  if (normalizeNumberLanguage(language) === 'es') {
+    const words = toSpanishWords(number);
+    return {
+      id: `${index}-${number}`,
+      index,
+      value: number,
+      chinese: words,
+      zhText: words,
+      pinyin: '',
+      variants: [words],
+      pinyinVariants: [],
+    };
+  }
   const variants = numberVariants(number);
   const spoken = pickSpokenVariant(number, variants, normalizedSeed, index + 1);
   return {
@@ -560,6 +873,7 @@ export function listNumberRounds(
   level: unknown,
   seed: unknown,
   limit = NUMBER_LISTEN_ROUND_LIMIT,
+  language: LanguageCode = 'zh',
 ): NumberRound[] {
   if (!Number.isInteger(limit) || limit <= 0) return [];
   const normalizedLevel = normalizeNumberLevel(level);
@@ -572,7 +886,7 @@ export function listNumberRounds(
     if (!picked) break;
     rng = picked.rng;
     used.add(picked.number);
-    rounds.push(buildNumberRound(picked.number, normalizedSeed, index));
+    rounds.push(buildNumberRound(picked.number, normalizedSeed, index, language));
   }
   return rounds;
 }
@@ -612,6 +926,7 @@ export interface SpotRoundOptions {
   targetCount?: number;
   minGapMs?: number;
   maxGapMs?: number;
+  language?: LanguageCode;
 }
 
 function normalizeTotal(total: unknown): number {
@@ -657,7 +972,10 @@ function hitWindowMs(durationMs: number): number {
   return Math.max(durationMs, NUMBER_HIT_WINDOW_MS);
 }
 
-function estimateDurationMs(spoken: string): number {
+function estimateDurationMs(spoken: string, language: LanguageCode = 'zh'): number {
+  if (normalizeNumberLanguage(language) === 'es') {
+    return Math.max(700, 62 * Array.from(spoken).length + 350);
+  }
   return Math.max(700, 180 * Array.from(spoken).length + 350);
 }
 
@@ -678,6 +996,7 @@ export function spotRound(
 ): SpotSequence {
   const normalizedLevel = normalizeNumberLevel(level);
   const normalizedSeed = normalizeNumberSeed(seed);
+  const language = normalizeNumberLanguage(opts.language);
   let rng = seedRng(normalizedSeed);
   const total = normalizeTotal(opts.total);
   const targetCount = normalizeTargetCount(opts.targetCount, total);
@@ -710,16 +1029,16 @@ export function spotRound(
       number = remaining[0];
       remaining = remaining.slice(1);
     }
-    const variants = numberVariants(number);
-    const spoken = pickSpokenVariant(number, variants, normalizedSeed, index + 1);
-    const durationMs = estimateDurationMs(spoken);
+    const variants = numberVariants(number, language);
+    const spoken = pickSpokenVariant(number, variants, normalizedSeed, index + 1, language);
+    const durationMs = estimateDurationMs(spoken, language);
     let gap: number;
     [gap, rng] = randomGap(minGap, maxGap, rng);
     items.push({
       index,
       number,
       zhText: spoken,
-      pinyin: toPinyin(spoken),
+      pinyin: language === 'es' ? '' : toPinyin(spoken),
       variants,
       target: number === target,
       durationMs,
@@ -736,8 +1055,8 @@ export function spotRound(
     level: normalizedLevel,
     seed: normalizedSeed,
     target,
-    targetChinese: toChinese(target),
-    targetPinyin: toPinyin(toChinese(target)),
+    targetChinese: language === 'es' ? toSpanishWords(target) : toChinese(target),
+    targetPinyin: language === 'es' ? '' : toPinyin(toChinese(target)),
     total,
     items,
     totalDurationMs: items.length > 0 ? items[items.length - 1].hitDeadlineMs : 0,

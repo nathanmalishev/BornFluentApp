@@ -10,12 +10,31 @@ function normalizeForm(value) {
   return String(value ?? '').trim().toLowerCase().replace(/ё/g, 'е');
 }
 
+// Mirror Tokenizer.Spanish.normalize_form: trim, lowercase, NFC while keeping accents.
+function normalizeSpanishForm(value) {
+  return String(value ?? '').trim().toLowerCase().normalize('NFC');
+}
+
 /**
  * Splits a word-list input. Chinese uses the reference punctuation/whitespace
- * split; Russian preserves hyphens and accepts commas/newlines/spaces.
+ * split; Russian preserves hyphens and accepts commas/newlines/spaces; Spanish
+ * splits on any non-Latin character (hyphens/apostrophes are separators).
  */
 function parseWordList(input, language = 'zh') {
   if (typeof input === 'string') {
+    if (language === 'es') {
+      const seen = new Set();
+      const out = [];
+      for (const part of input.split(/[^\p{Script=Latin}\p{M}]+/u)) {
+        const trimmed = part.trim();
+        if (!trimmed) continue;
+        const key = normalizeSpanishForm(trimmed);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(trimmed);
+      }
+      return out;
+    }
     if (language === 'ru') {
       return [
         ...new Set(
@@ -37,14 +56,22 @@ function parseWordList(input, language = 'zh') {
     ];
   }
   if (Array.isArray(input)) {
-    return [
-      ...new Set(
-        input
-          .filter((item) => typeof item === 'string')
-          .map((item) => item.trim())
-          .filter(Boolean),
-      ),
-    ];
+    const seen = new Set();
+    const out = [];
+    for (const item of input) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      if (language === 'es') {
+        const key = normalizeSpanishForm(trimmed);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+      } else if (out.includes(trimmed)) {
+        continue;
+      }
+      out.push(trimmed);
+    }
+    return out;
   }
   return [];
 }
@@ -62,22 +89,81 @@ function isCyrillicWord(value) {
   );
 }
 
-function russianLevelLabel(level) {
+function isSpanishWord(value) {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    /^[\p{Script=Latin}\p{M}]+$/u.test(value) &&
+    /\p{Script=Latin}/u.test(value)
+  );
+}
+
+function cefrLevelLabel(level) {
   const labels = { 1: 'A1', 2: 'A2', 3: 'B1', 4: 'B2', 5: 'C1', 6: 'C2' };
   return labels[level] ?? `A${level}`;
 }
 
+const SPANISH_LATIN_ONLY_RE = /^[\p{Script=Latin}\p{M}]+(?:[ -][\p{Script=Latin}\p{M}]+)*$/u;
+const SPANISH_SPLIT_RE = /[\s,，、;；!?！？.。:：()（）\[\]【】"'“”‘’¿¡«»…\u2014\u2013]+/u;
+
+function spanishNonTargetTokens(input) {
+  const sources = [];
+  if (typeof input === 'string') sources.push(input);
+  else if (Array.isArray(input)) {
+    for (const item of input) if (typeof item === 'string') sources.push(item);
+  }
+  const tokens = [];
+  for (const source of sources) {
+    for (const part of source.split(SPANISH_SPLIT_RE)) {
+      const token = part.trim();
+      if (!token) continue;
+      if (SPANISH_LATIN_ONLY_RE.test(token)) continue;
+      if (!tokens.includes(token)) tokens.push(token);
+    }
+  }
+  return tokens;
+}
+
+function isBlankWordInput(input) {
+  if (typeof input === 'string') return input.trim() === '';
+  if (Array.isArray(input)) {
+    const strings = input.filter((item) => typeof item === 'string');
+    return strings.length === 0 || strings.every((item) => item.trim() === '');
+  }
+  return true;
+}
+
+const CEFR_LABEL_TO_LEVEL = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
+
 export function loadContent(repoRoot, language = 'zh') {
-  const lang = language === 'ru' ? 'ru' : 'zh';
+  const lang = language === 'ru' || language === 'es' ? language : 'zh';
   const contentDir = path.join(
     repoRoot,
     'app',
     'public',
     'content',
-    ...(lang === 'ru' ? ['ru'] : []),
+    ...(lang === 'zh' ? [] : [lang]),
   );
-  const seedRoot = path.join(repoRoot, 'content', ...(lang === 'ru' ? ['ru', 'seed'] : ['seed']));
-  const seedPrefix = lang === 'ru' ? 'ru/seed' : 'seed';
+  const seedRoot = path.join(repoRoot, 'content', ...(lang === 'zh' ? ['seed'] : [lang, 'seed']));
+  const seedPrefix = lang === 'zh' ? 'seed' : `${lang}/seed`;
+
+  function parseLevel(raw) {
+    if (typeof raw === 'number') {
+      if (!Number.isInteger(raw)) return null;
+      if (lang === 'zh') return raw >= 1 && raw <= 9 ? raw : null;
+      return raw >= 1 && raw <= 6 ? raw : null;
+    }
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (/^\d+$/.test(trimmed)) {
+        const parsed = parseInt(trimmed, 10);
+        if (lang === 'zh') return parsed >= 1 && parsed <= 9 ? parsed : null;
+        return parsed >= 1 && parsed <= 6 ? parsed : null;
+      }
+      if (lang !== 'zh') return CEFR_LABEL_TO_LEVEL[trimmed.toUpperCase()] ?? null;
+    }
+    return null;
+  }
 
   const catalogRaw = JSON.parse(fs.readFileSync(path.join(contentDir, 'catalog.json'), 'utf8'));
   const dictionaryRaw = JSON.parse(fs.readFileSync(path.join(contentDir, 'dictionary.json'), 'utf8'));
@@ -100,11 +186,14 @@ export function loadContent(repoRoot, language = 'zh') {
     if (entry && entry.id != null) dictionaryEntryIds.add(entry.id);
     if (!entry || typeof entry.simplified !== 'string' || !entry.simplified) continue;
     const level = Number.isInteger(entry.hskLevel) ? entry.hskLevel : null;
-    if (lang === 'ru') {
-      const key = normalizeForm(entry.simplified);
+    if (lang === 'ru' || lang === 'es') {
+      const key = lang === 'es' ? normalizeSpanishForm(entry.simplified) : normalizeForm(entry.simplified);
       const existing = wordLevels.get(key);
       if (existing === undefined) wordLevels.set(key, level);
-      else if (level != null && (existing == null || level < existing)) wordLevels.set(key, level);
+      else if (lang === 'es') {
+        // Exact Spanish headwords win and duplicates keep the highest level.
+        if (level != null && (existing == null || level > existing)) wordLevels.set(key, level);
+      } else if (level != null && (existing == null || level < existing)) wordLevels.set(key, level);
     } else {
       const existing = wordLevels.get(entry.simplified);
       if (existing === undefined) {
@@ -114,8 +203,8 @@ export function loadContent(repoRoot, language = 'zh') {
       }
     }
   }
-  if (lang === 'ru') {
-    // Russian inflected forms: normalized surface → entry id → level.
+  if (lang === 'ru' || lang === 'es') {
+    // Inflected forms: normalized surface → entry id → level.
     const entryById = new Map(entries.map((entry) => [entry.id, entry]));
     try {
       const formsRaw = JSON.parse(fs.readFileSync(path.join(contentDir, 'forms.json'), 'utf8'));
@@ -124,10 +213,12 @@ export function loadContent(repoRoot, language = 'zh') {
         const entry = entryById.get(entryId);
         if (!entry) continue;
         const level = Number.isInteger(entry.hskLevel) ? entry.hskLevel : null;
-        const key = normalizeForm(form);
+        const key = lang === 'es' ? normalizeSpanishForm(form) : normalizeForm(form);
         const existing = wordLevels.get(key);
         if (existing === undefined) wordLevels.set(key, level);
-        else if (level != null && (existing == null || level < existing)) wordLevels.set(key, level);
+        else if (lang !== 'es' && level != null && (existing == null || level < existing)) {
+          wordLevels.set(key, level);
+        }
       }
     } catch {
       /* forms lookup is optional */
@@ -163,6 +254,11 @@ export function loadContent(repoRoot, language = 'zh') {
   }
 
   function levelForWord(word) {
+    if (lang === 'es') {
+      if (!isSpanishWord(word)) return null;
+      const level = wordLevels.get(normalizeSpanishForm(word));
+      return Number.isInteger(level) ? level : null;
+    }
     if (lang === 'ru') {
       if (!isCyrillicWord(word)) return null;
       const normalized = normalizeForm(word);
@@ -202,23 +298,37 @@ export function loadContent(repoRoot, language = 'zh') {
         unrecognized.push(word);
       }
     }
+    if (lang === 'es') {
+      for (const token of spanishNonTargetTokens(input)) {
+        if (recognized.includes(token)) continue;
+        if (!unrecognized.includes(token)) unrecognized.push(token);
+      }
+    }
     return { recognized, unrecognized, wordDetails };
   }
 
   function validateWordList(input, selectedLevel) {
+    if (lang === 'es' && isBlankWordInput(input)) {
+      return { recognized: [], unrecognized: [], hsk_level_hint: null };
+    }
     const { recognized, unrecognized, wordDetails } = wordListBreakdown(input);
     const levels = wordDetails.map((detail) => detail.level);
     const suggested = levels.length > 0 ? Math.max(...levels) : null;
     const hint = { suggested, words: wordDetails };
     if (Number.isInteger(selectedLevel)) {
       const above = wordDetails.filter((detail) => detail.level > selectedLevel);
-      if (above.length > 0 && suggested != null) {
+      if (lang === 'es') {
+        hint.selected_level = selectedLevel;
+        hint.suggested_level = suggested;
+        hint.above_words = above.map((detail) => detail.word);
+        hint.above_count = above.length;
+      } else if (above.length > 0 && suggested != null) {
         hint.selected_level = selectedLevel;
         hint.suggested_level = suggested;
         hint.above_words = above.map((detail) => detail.word);
         hint.above_count = above.length;
         if (lang === 'ru') {
-          hint.message = `Some words are above ${russianLevelLabel(selectedLevel)}. Consider ${russianLevelLabel(suggested)} or higher.`;
+          hint.message = `Some words are above ${cefrLevelLabel(selectedLevel)}. Consider ${cefrLevelLabel(suggested)} or higher.`;
         } else {
           hint.message = `Some words are above HSK ${selectedLevel}. Consider HSK ${suggested} or higher.`;
         }
@@ -250,10 +360,15 @@ export function loadContent(repoRoot, language = 'zh') {
           { base: stories[0], id: 9101, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
           { base: stories[1], id: 9102, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },
         ]
-      : [
-          { base: stories[0], id: 9001, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
-          { base: stories[1], id: 9002, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },
-        ];
+      : lang === 'es'
+        ? [
+            { base: stories[0], id: 9201, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
+            { base: stories[1], id: 9202, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },
+          ]
+        : [
+            { base: stories[0], id: 9001, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
+            { base: stories[1], id: 9002, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },
+          ];
   for (const { base, id, author, createdAt } of communityBase) {
     if (!base) continue;
     const story = JSON.parse(JSON.stringify(base));
@@ -282,7 +397,7 @@ export function loadContent(repoRoot, language = 'zh') {
     });
   }
 
-  const levels = lang === 'ru' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const levels = lang === 'zh' ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6];
 
   return {
     language: lang,
@@ -301,6 +416,7 @@ export function loadContent(repoRoot, language = 'zh') {
     dictionaryEntryIds,
     wordLevels,
     levels,
+    parseLevel,
     parseWordList,
     levelForWord,
     greedyTokenize,

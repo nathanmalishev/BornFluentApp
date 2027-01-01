@@ -11,7 +11,7 @@ import { kvSet, clearAllData } from '../lib/db';
 import { setApiBaseUrl, setApiLanguage, setAuthToken, getAuthToken } from '../lib/api';
 import { __resetCatalogForTests } from '../lib/catalog';
 import { __resetMediaStoreForTests } from '../lib/mediaStore';
-import type { LanguageCode } from '../lib/languages';
+import { normalizeLanguage, type LanguageCode } from '../lib/languages';
 import { cleanup } from '@testing-library/react';
 import {
   testCatalog,
@@ -23,6 +23,12 @@ import {
   testRuStories,
   testRuDictionary,
   testRuCommunityStories,
+  testEsCatalog,
+  testEsDictionaryFile,
+  testEsForms,
+  testEsStories,
+  testEsDictionary,
+  testEsCommunityStories,
 } from './fixtures';
 
 export interface MockApiHandler {
@@ -36,6 +42,9 @@ export interface FetchMockOptions {
   ruCatalog?: any;
   ruDictionary?: any;
   ruForms?: any;
+  esCatalog?: any;
+  esDictionary?: any;
+  esForms?: any;
   signedIn?: boolean;
 }
 
@@ -65,6 +74,10 @@ export function installFetchMock(opts: FetchMockOptions = {}): void {
     if (path === '/content/ru/dictionary.json')
       return json(opts.ruDictionary || testRuDictionaryFile);
     if (path === '/content/ru/forms.json') return json(opts.ruForms || testRuForms);
+    if (path === '/content/es/catalog.json') return json(opts.esCatalog || testEsCatalog);
+    if (path === '/content/es/dictionary.json')
+      return json(opts.esDictionary || testEsDictionaryFile);
+    if (path === '/content/es/forms.json') return json(opts.esForms || testEsForms);
     if (path.startsWith('/api/v1/media/')) {
       return new Response(new Blob(['ID3fake-mp3-bytes'], { type: 'audio/mpeg' }), {
         status: 200,
@@ -121,9 +134,21 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
   const ruFormsByNormalized = new Map(
     Object.entries(testRuForms.forms).map(([form, id]) => [form, id as number]),
   );
+  const stripEsAccents = (value: string) =>
+    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const esFormsByNormalized = new Map(
+    Object.entries(testEsForms.forms).map(([form, id]) => [form.toLowerCase(), id as number]),
+  );
+  const esFormsByAccentless = new Map(
+    Object.entries(testEsForms.forms).map(([form, id]) => [
+      stripEsAccents(form.toLowerCase()),
+      id as number,
+    ]),
+  );
   return ({ method, path, body, query }) => {
-    const language = query?.get('language') === 'ru' ? 'ru' : 'zh';
+    const language = normalizeLanguage(query?.get('language')) ?? 'zh';
     const isRu = language === 'ru';
+    const isEs = language === 'es';
     if (path === '/api/v1/auth/login' && method === 'POST') {
       signedIn = true;
       return { token: 'test-token', user: { ...user, username: body?.username || 'demo' } };
@@ -157,17 +182,21 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       return { revision: 1, applied: 0, serverState: { revision: 1, settings: null, wordProgress: [], tags: [], categories: [], storyProgress: [], listeningMisses: [], votes: [] } };
     }
     if (path === '/api/v1/community/stories' && method === 'GET') {
-      return { stories: isRu ? testRuCommunityStories : [], liked: [] };
+      return {
+        stories: isRu ? testRuCommunityStories : isEs ? testEsCommunityStories : [],
+        liked: [],
+      };
     }
     if (path === '/api/v1/community/liked' && method === 'GET') {
       return { stories: [] };
     }
     if (path === '/api/v1/community/levels' && method === 'GET') {
-      if (!isRu) return { levels: [] };
+      if (!isRu && !isEs) return { levels: [] };
+      const stories = isEs ? testEsStories : testRuStories;
       return {
         levels: [1, 2, 3, 4, 5, 6].map((level) => ({
           level,
-          count: testRuStories.filter((s) => s.hskLevel === level).length,
+          count: stories.filter((s) => s.hskLevel === level).length,
         })),
       };
     }
@@ -190,6 +219,17 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
           creditCostPerToken: 1,
         };
       }
+      if (isEs) {
+        return {
+          voices: [
+            { id: 'es-ES-ElviraNeural', label: 'Elvira · warm female' },
+            { id: 'es-ES-XimenaNeural', label: 'Ximena · clear female' },
+            { id: 'es-ES-AlvaroNeural', label: 'Álvaro · friendly male' },
+          ],
+          maxStoryTokens: { min: 30, max: 500, default: 90 },
+          creditCostPerToken: 1,
+        };
+      }
       return {
         voices: [
           { id: 'zh-CN-XiaoxiaoNeural', label: 'Xiaoxiao (Female)' },
@@ -200,7 +240,7 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       };
     }
     if (path === '/api/v1/custom/word-list/validate' && method === 'POST') {
-      if (!isRu) {
+      if (!isRu && !isEs) {
         return { recognized: [], unrecognized: [], hskLevelHint: { suggested: null, words: [] } };
       }
       const text = typeof body?.text === 'string' ? body.text : '';
@@ -212,9 +252,14 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       const recognized: string[] = [];
       const unrecognized: string[] = [];
       const details: { word: string; level: number }[] = [];
+      const formsLookup = isRu ? ruFormsByNormalized : esFormsByNormalized;
+      const dictionary = isRu ? testRuDictionary : testEsDictionary;
       for (const word of words) {
-        const id = ruFormsByNormalized.get(word.toLowerCase().replace(/ё/g, 'е'));
-        const entry = id != null ? testRuDictionary.find((item) => item.id === id) : null;
+        const lower = word.toLowerCase();
+        const id = isRu
+          ? formsLookup.get(lower.replace(/ё/g, 'е'))
+          : formsLookup.get(lower) ?? esFormsByAccentless.get(stripEsAccents(lower));
+        const entry = id != null ? dictionary.find((item) => item.id === id) : null;
         if (entry) {
           recognized.push(word);
           details.push({ word, level: entry.hskLevel ?? 1 });
@@ -240,13 +285,17 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
         kind: body?.kind ?? 'prompt',
         format: body?.format ?? 'story',
         prompt: body?.prompt ?? null,
-        hskLevel: Number(body?.hsk_level ?? body?.hskLevel ?? (isRu ? 1 : 3)),
+        hskLevel: Number(body?.hsk_level ?? body?.hskLevel ?? (isRu || isEs ? 1 : 3)),
         maxStoryTokens: Number(body?.max_story_tokens ?? body?.maxStoryTokens ?? 90),
         creditsCharged: Number(body?.max_story_tokens ?? body?.maxStoryTokens ?? 90),
         vocabPreference: body?.vocab_preference ?? body?.vocabPreference ?? 'level',
         voice:
           body?.voice ??
-          (isRu ? 'ru-RU-SvetlanaNeural' : 'zh-CN-XiaoxiaoNeural'),
+          (isEs
+            ? 'es-ES-ElviraNeural'
+            : isRu
+              ? 'ru-RU-SvetlanaNeural'
+              : 'zh-CN-XiaoxiaoNeural'),
         wordList: Array.isArray(body?.word_list) ? body.word_list : [],
         categoryId: body?.category_id ?? body?.categoryId ?? null,
         status: 'queued',
@@ -269,7 +318,7 @@ export function defaultApiMock(opts: { signedIn?: boolean } = {}): MockApiHandle
       };
     }
     if (path === '/api/v1/listening/misses' && method === 'GET') {
-      if (isRu) {
+      if (isRu || isEs) {
         return {
           missed_counts: { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0 },
           focus_sentence_ids: [],
@@ -413,6 +462,12 @@ export {
   testRuDictionaryFile,
   testRuStories,
   testRuDictionary,
+  testEsCatalog,
+  testEsDictionaryFile,
+  testEsForms,
+  testEsStories,
+  testEsDictionary,
+  testEsCommunityStories,
   screen,
   waitFor,
 };
