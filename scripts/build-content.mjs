@@ -290,10 +290,9 @@ function buildRussian() {
   let mappedTokens = 0;
   let exoticFilesMissing = 0;
 
-  // The reference manifest contains 4 text-only starter fixtures
-  // (ru1-1, ru1-2, ru1-3, ru2-1) with no cover and no audio. They render as
-  // broken stories in the mobile app, so exclude them from the bundled
-  // catalog while preserving the reference manifest story IDs for the rest.
+  // Exclude stories with no cover/audio from the bundled catalog while
+  // preserving the reference manifest story IDs for the rest. The current
+  // backend manifest already omits the old text-only starter fixtures.
   const hasRuStoryMedia = (story) => {
     const hasCover =
       typeof story.cover_image_url === 'string' && story.cover_image_url.trim() !== '';

@@ -60,7 +60,9 @@ test('library: seeded progress, search, level filters, open reader', async ({ pa
   await search.fill('family');
   await expect(page).toHaveURL(/[?&]q=family/);
   await expect(page.locator('#library-search-summary')).toBeVisible();
-  await expect(page.locator('#browse-stories')).toContainText('My Family');
+  await expect(page.locator('#browse-stories')).toContainText(
+    'How Many People Are in Your Family?',
+  );
   await expect(page.locator('#browse-stories')).not.toContainText('Are You Hungry?');
   await page.click('#library-search-clear');
   await expect(page).toHaveURL(/\/$/);

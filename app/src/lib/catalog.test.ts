@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Catalog } from './types';
 import { installFetchMock } from '../test/utils';
 import { testDictionaryFile } from '../test/fixtures';
 
@@ -155,5 +158,62 @@ describe('dictionary loading', () => {
       await import('./catalog');
     await loadServerDictionaryEntries();
     expect(await loadCachedServerDictionaryEntries()).toEqual([custom]);
+  });
+});
+
+describe('bundled catalog mobile-ID contract', () => {
+  const zh = JSON.parse(
+    readFileSync(resolve(process.cwd(), 'public/content/catalog.json'), 'utf8'),
+  ) as Catalog;
+  const ru = JSON.parse(
+    readFileSync(resolve(process.cwd(), 'public/content/ru/catalog.json'), 'utf8'),
+  ) as Catalog;
+
+  it('keeps legacy Chinese story order and sentence anchors stable', async () => {
+    const { buildCatalogIndex } = await import('./catalog');
+    const index = buildCatalogIndex(zh, 'zh');
+
+    expect(zh.stories).toHaveLength(156);
+    expect(zh.stories.map((story) => story.id)).toEqual(
+      Array.from({ length: 156 }, (_, i) => i + 1),
+    );
+    expect(index.storyBySlug.get('authored-hsk2-04')?.id).toBe(37);
+    expect(index.storyBySlug.get('authored-hsk2-08')?.id).toBe(41);
+    expect(index.storyBySlug.get('hsk3-7')?.id).toBe(102);
+    expect(index.storyBySlug.get('hsk9-2')?.id).toBe(121);
+
+    expect(index.sentenceStory.get(3_701_001)?.sentence.zhText).toBe('李君，你去过上海吗？');
+    expect(index.sentenceStory.get(4_101_001)?.sentence.zhText).toBe('今天天气真热！');
+    expect(index.sentenceStory.get(10_202_004)?.sentence.zhText).toBe(
+      '你回来了！快坐下，饭马上就好。',
+    );
+    expect(index.sentenceStory.get(12_102_004)?.sentence.zhText).toBe(
+      '老人没有停下，继续寻找，终于在学校操场旁边看见一个中年男子。',
+    );
+
+    // New stories are appended after the legacy prefix.
+    expect(index.storyBySlug.get('hsk1-10')?.id).toBe(124);
+  });
+
+  it('keeps legacy Russian story order and the first sentence anchor stable', async () => {
+    const { buildCatalogIndex } = await import('./catalog');
+    const index = buildCatalogIndex(ru, 'ru');
+
+    expect(ru.stories.map((story) => story.slug)).toEqual([
+      'ru3-1',
+      'ru3-2',
+      'ru4-1',
+      'ru4-2',
+      'ru4-3',
+      'ru5-1',
+      'ru5-2',
+      'ru6-2',
+      'ru6-3',
+    ]);
+    expect(ru.stories.map((story) => story.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(index.chapterById.get(101)?.chapter.id).toBe(101);
+    expect(index.sentenceStory.get(101_001)?.sentence.zhText).toBe(
+      'Вчера вечером я шла домой по тихой улице и думала о своей жизни.',
+    );
   });
 });

@@ -345,7 +345,7 @@ test('catalog and dictionary ETag / 304', async () => {
   const catalog = await request('/api/v1/catalog');
   assert.equal(catalog.status, 200);
   assert.equal(typeof catalog.json.version, 'string');
-  assert.equal(catalog.json.stories.length, 123);
+  assert.equal(catalog.json.stories.length, 156);
   const catalogEtag = catalog.headers.get('etag');
   assert.ok(catalogEtag);
 

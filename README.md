@@ -43,7 +43,7 @@ scripts/
 - **One shared UI bundle, three targets**: Capacitor 7 + React + Vite + Tailwind v4 (same theme
   tokens, fonts and markup classes as the reference app). Because mobile web, iOS WKWebView and
   Android WebView render the **same DOM/CSS**, parity is structural, not a re-implementation.
-- **Local-first**: reading content (123 stories / 211 chapters / 1,783 sentences), the 11,008-entry
+- **Local-first**: reading content (156 stories / 310 chapters / 2,400 sentences), the 11,008-entry
   HSK dictionary, user vocabulary + SRS, reading progress, settings and offline media all work with
   no network. State lives in IndexedDB (plus Capacitor Filesystem for media on native).
 - **Background audio**: a global queue player drives the reader and car mode. On native it uses the

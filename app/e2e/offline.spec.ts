@@ -19,7 +19,7 @@ test('local-first: browsing, reader, word lookup and settings work offline', asy
   await page.click('#reader-back-link');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('#library-greeting')).toHaveText('你好，demo');
-  await expect(page.locator('#browse-stories')).toContainText('My Family');
+  await expect(page.locator('#browse-stories')).toContainText('A Day at School');
 
   // Search + open a story and look up a word offline (all local data).
   await page.fill('#library-search-input', '我的家');
