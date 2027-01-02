@@ -1,12 +1,12 @@
 # Ship state — Add French (`fr`)
 
 - Feature branch: `french` (base: `master` @ 2816c3a9)
-- Phase: 4 (PR opened; awaiting AI review)
+- Phase: 4 (PR open; bounded watch timed out with no AI review activity)
 - Cycle: 1
 - Round: 0
 - PR: #24 https://github.com/nathanmalishev/BornFluentApp/pull/24
 - Head SHA: c1b019ff2c144fc392ca319bde5922a1a878c9d2
-- Next action: wait for AI review, triage comments, fix and push if needed.
+- Next action: collect AI review feedback when available; triage/fix remaining comments.
 
 ## Verification
 - `cd app && npx tsc --noEmit` — PASS
