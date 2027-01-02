@@ -1,12 +1,12 @@
 # Ship state — Add French (`fr`)
 
 - Feature branch: `french` (base: `master` @ 2816c3a9)
-- Phase: 3 (local implementation + verification complete; ready for commit/push/PR)
+- Phase: 4 (PR opened; awaiting AI review)
 - Cycle: 1
 - Round: 0
-- PR: pending
-- Head SHA: 2816c3a9 (base) + working tree changes
-- Next action: commit, push, open PR and trigger AI review.
+- PR: #24 https://github.com/nathanmalishev/BornFluentApp/pull/24
+- Head SHA: c1b019ff2c144fc392ca319bde5922a1a878c9d2
+- Next action: wait for AI review, triage comments, fix and push if needed.
 
 ## Verification
 - `cd app && npx tsc --noEmit` — PASS
