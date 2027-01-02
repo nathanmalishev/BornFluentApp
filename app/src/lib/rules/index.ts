@@ -3,11 +3,13 @@ import type { LanguageRulesDoc } from './types';
 import { zhRules } from './zh';
 import { ruRules } from './ru';
 import { esRules } from './spanish';
+import { frRules } from './french';
 
 const RULES: Record<LanguageCode, LanguageRulesDoc> = {
   zh: zhRules,
   ru: ruRules,
   es: esRules,
+  fr: frRules,
 };
 
 /** Rules & cheatsheet document for a study language. */

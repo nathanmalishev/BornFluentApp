@@ -111,6 +111,7 @@ export interface NormalizedCustomOptions {
 export const DEFAULT_VOICE = 'zh-CN-XiaoxiaoNeural';
 export const RU_DEFAULT_VOICE = 'ru-RU-SvetlanaNeural';
 export const ES_DEFAULT_VOICE = 'es-ES-ElviraNeural';
+export const FR_DEFAULT_VOICE = 'fr-FR-DeniseNeural';
 
 export const FALLBACK_CUSTOM_OPTIONS: NormalizedCustomOptions = {
   voices: [{ id: DEFAULT_VOICE, label: 'Xiaoxiao · warm female' }],
@@ -142,12 +143,12 @@ export function fallbackCustomOptions(
   };
 }
 
-/** `CEFR` for Russian/Spanish, `HSK` for Chinese. */
+/** `CEFR` for Russian/Spanish/French, `HSK` for Chinese. */
 export function levelSchemeName(language: LanguageCode = 'zh'): 'HSK' | 'CEFR' {
   return languageConfig(language).levelScheme === 'cefr' ? 'CEFR' : 'HSK';
 }
 
-/** Target-language name for custom-story copy (`Chinese`, `Russian`, `Spanish`). */
+/** Target-language name for custom-story copy (`Chinese`, `Russian`, `Spanish`, `French`). */
 export function targetLanguageName(language: LanguageCode = 'zh'): string {
   return languageConfig(language).name;
 }

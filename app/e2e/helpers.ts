@@ -2,9 +2,9 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 export const API_BASE = process.env.E2E_API_BASE || 'http://127.0.0.1:8787';
 
-export type E2eLanguage = 'zh' | 'ru' | 'es';
+export type E2eLanguage = 'zh' | 'ru' | 'es' | 'fr';
 
-/** Chinese stays unprefixed; Russian/Spanish routes live under `/ru` and `/es`. */
+/** Chinese stays unprefixed; Russian/Spanish/French routes live under `/ru`, `/es`, `/fr`. */
 export function languagePrefix(language: E2eLanguage): string {
   return language === 'zh' ? '' : `/${language}`;
 }

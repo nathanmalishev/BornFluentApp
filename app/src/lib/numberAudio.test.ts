@@ -44,6 +44,20 @@ describe('number audio keys', () => {
     expect(esKey).not.toBe(numberAudioKey('ciento cinco'));
   });
 
+  it('matches the reference French NumberAudio vectors with the fr seed prefix', () => {
+    expect(numberAudioKey('un', 'fr')).toBe(
+      'fr/seed/audio/numbers/365683ddc9574180894555e608c29d0d.mp3',
+    );
+    expect(numberAudioKey('cent cinq', 'fr')).toBe(
+      'fr/seed/audio/numbers/c077eb0ba39b523606567945386a8e0c.mp3',
+    );
+    expect(numberAudioKey('un', 'fr')).toBe(numberAudioKey('un', 'french'));
+    expect(numberAudioKey('un', 'fr')).not.toBe(numberAudioKey('un', 'es'));
+    expect(numberAudioKey('un', 'fr-FR-DeniseNeural')).toBe(
+      'fr/seed/audio/numbers/365683ddc9574180894555e608c29d0d.mp3',
+    );
+  });
+
   it('supports legacy explicit voice arguments and Spanish URLs', () => {
     expect(numberAudioKey('一百零五', 'zh-CN-XiaoxiaoNeural')).toBe(numberAudioKey('一百零五'));
     expect(numberAudioKey('uno', 'es-ES-ElviraNeural')).toBe(

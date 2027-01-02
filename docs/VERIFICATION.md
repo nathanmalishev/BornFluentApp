@@ -104,6 +104,23 @@ Spanish tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.t
 Spanish coverage added: language registry/aliases/CEFR helpers/routing (`languages.test.ts`, `languageRouting.test.tsx`), Spanish domain logic (number words/parsing/audio keys, listening grader, cloze inflected-token resolution, Latin vocab import, forms index, stress-mark reader helpers, CEFR flashcards) in `spanishDomain.test.ts` + updated domain test files, persistence isolation/backup v2/outbox/activity/daily/reminders in `spanishPersistence.test.ts`, UI parity in `spanishUiA/B.test.tsx`, number-game page flows in `NumberListeningPage.spanish.test.tsx`/`NumberSpotPage.spanish.test.tsx`, offline pack filtering in `PackList.spanish.test.tsx`, API client/contract/pack coverage in `api.test.ts`/`api.contract.test.ts`/`packs.test.ts` (incl. 369-key Spanish numbers pack `numbers-es`), api-mock endpoints/contracts in `api-mock/test/spanish.test.mjs`, and the full Spanish user journey in `e2e/spanish.spec.ts`.
 
 
+## French verification
+
+French tests: `app/src/lib/languages.test.ts`, `app/src/pages/languageRouting.test.tsx`, `app/src/lib/frenchDomain.test.ts`, `app/src/lib/frenchPersistence.test.ts`, `app/src/pages/frenchUiA.test.tsx`, `app/src/pages/frenchUiB.test.tsx`, `app/src/pages/NumberListeningPage.french.test.tsx`, `app/src/pages/NumberSpotPage.french.test.tsx`, `app/src/components/offline/PackList.french.test.tsx`, `app/src/lib/packs.test.ts`, `api-mock/test/french.test.mjs`, `app/e2e/french.spec.ts`. Content validation: `node scripts/validate-content.mjs`. Docs: [docs/FRENCH_LANGUAGE_SUPPORT.md](FRENCH_LANGUAGE_SUPPORT.md).
+
+| Suite | Command | Result |
+|---|---|---|
+| Content validation (zh + ru + es + fr) | `node scripts/validate-content.mjs` | PASS (156 zh / 19 ru source→9 bundled / 37 es / 19 fr stories; fr 57 chapters / 285 sentences / 2,975 tokens / 520 dictionary entries / 4,676 form keys / 19 covers / 1,535 seed files) |
+| Mock API | `cd api-mock && npm test` | 41 passed (incl. 7 French tests) |
+| Typecheck | `cd app && npm run typecheck` | PASS |
+| Unit/component | `cd app && npm test` | 91 files passed, 1 skipped; 815 passed, 16 skipped |
+| API contract vs fresh mock | `PERSIST=0 PORT=8795 node api-mock/src/server.mjs` + `RUN_API_CONTRACT=1 API_BASE_URL=http://127.0.0.1:8795 npx vitest run src/lib/api.contract.test.ts` | 16 passed |
+| Build | `cd app && npm run build` | PASS |
+| E2E targeted | `cd app && npx playwright test e2e/french.spec.ts` | 9 passed |
+
+French coverage added: language registry/aliases/CEFR helpers/routing (`languages.test.ts`, `languageRouting.test.tsx`), French domain logic (number words/parsing/audio keys, listening grader, cloze inflected-token resolution, French vocab import, forms index, disabled reading aid, CEFR flashcards) in `frenchDomain.test.ts` + updated domain tests, persistence isolation/backup v2/outbox/activity/daily/reminders/API language scoping in `frenchPersistence.test.ts`, UI parity in `frenchUiA/B.test.tsx`, number-game page flows in `NumberListeningPage.french.test.tsx`/`NumberSpotPage.french.test.tsx`, offline pack filtering in `PackList.french.test.tsx`, 369-key French numbers pack `numbers-fr` in `packs.test.ts`, api-mock endpoints/contracts in `api-mock/test/french.test.mjs`, and the French user journey in `e2e/french.spec.ts`.
+
+
 ## Vocabulary tags migration verification (categories → tags)
 
 Backend reference: `language_app` branch `categories` @ `8418da99` (tags schemas, multi-tag filters, sync legacy aliases, `/vocab/tags`). Device changes mirror that contract with dual read/write compatibility.

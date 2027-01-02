@@ -3,9 +3,9 @@
  *
  * Exact port of `LanguageApp.Content.NumberAudio.key/2`: clips live under
  * `<seedPrefix>/audio/numbers/<sha256(voice <> NUL <> text)[0..32]>.mp3`
- * (`seed/...` for Chinese, `es/seed/...` for Spanish) and are generated ahead
- * of time with the language's pinned default voice (no runtime synthesis /
- * browser speech fallback).
+ * (`seed/...` for Chinese, `es/seed/...` for Spanish, `fr/seed/...` for
+ * French) and are generated ahead of time with the language's pinned default
+ * voice (no runtime synthesis / browser speech fallback).
  */
 import { mediaUrl } from './api';
 import { isSupportedLanguage, languageConfig, type LanguageCode } from './languages';
@@ -24,7 +24,11 @@ function resolveAudioTarget(languageOrVoice: NumberAudioTarget): {
   }
   // Legacy `(text, voice)` call shape: keep the explicit voice and infer the
   // language namespace from it like `NumberAudio.language_for_voice/1`.
-  const language: LanguageCode = languageOrVoice.startsWith('es-') ? 'es' : 'zh';
+  const language: LanguageCode = languageOrVoice.startsWith('es-')
+    ? 'es'
+    : languageOrVoice.startsWith('fr-')
+      ? 'fr'
+      : 'zh';
   const config = languageConfig(language);
   return { voice: languageOrVoice, prefix: config.paths.seedPrefix };
 }

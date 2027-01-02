@@ -292,10 +292,10 @@ describe('onboarding and language routing', () => {
     expect(byId('nav-vocab')).toBeNull();
   });
 
-  it('mentions Spanish in the unsupported-language page copy', async () => {
+  it('mentions all supported languages in the unsupported-language page copy', async () => {
     await renderApp({ route: '/de/vocab' });
     expect(screen.getByText('Unsupported language')).toBeInTheDocument();
-    expect(screen.getByText(/Chinese, Russian or Spanish/)).toBeInTheDocument();
+    expect(screen.getByText(/Chinese, Russian, Spanish or French/)).toBeInTheDocument();
     expect(byId('nav-vocab')).toBeNull();
   });
 

@@ -2,14 +2,14 @@
  * Study-language registry and configuration.
  *
  * Mirrors `LanguageApp.Languages` from the reference app: Chinese (`zh`) is
- * the default and keeps all existing IDs/copy; Russian (`ru`) and Spanish
- * (`es`) use CEFR levels (1 = A1 … 6 = C2), stress-mark reading aids, and
- * their own content/audio namespaces. Unprefixed routes are Chinese; Russian
- * routes are under `/ru` and Spanish routes under `/es`.
+ * the default and keeps all existing IDs/copy; Russian (`ru`), Spanish (`es`)
+ * and French (`fr`) use CEFR levels (1 = A1 … 6 = C2) and their own
+ * content/audio namespaces. Unprefixed routes are Chinese; Russian routes are
+ * under `/ru`, Spanish under `/es`, and French under `/fr`.
  */
 
-export type LanguageCode = 'zh' | 'ru' | 'es';
-export type ScriptCode = 'zh' | 'ru' | 'es';
+export type LanguageCode = 'zh' | 'ru' | 'es' | 'fr';
+export type ScriptCode = 'zh' | 'ru' | 'es' | 'fr';
 
 export const DEFAULT_LANGUAGE: LanguageCode = 'zh';
 
@@ -48,7 +48,7 @@ export interface LanguageContentPaths {
   contentBase: string;
   catalogPath: string;
   dictionaryPath: string;
-  /** Normalized form → entry lookup map (Russian only). */
+  /** Normalized form → entry lookup map (Russian/Spanish/French). */
   formsPath: string | null;
   /** Bundled cover directory (`/covers` or `/covers/ru`). */
   coversPath: string;
@@ -125,6 +125,9 @@ const RU_MALE_VOICES = ['ru-RU-DmitryNeural'] as const;
 const ES_FEMALE_VOICES = ['es-ES-ElviraNeural', 'es-ES-XimenaNeural'] as const;
 const ES_MALE_VOICES = ['es-ES-AlvaroNeural'] as const;
 
+const FR_FEMALE_VOICES = ['fr-FR-DeniseNeural', 'fr-FR-EloiseNeural'] as const;
+const FR_MALE_VOICES = ['fr-FR-HenriNeural'] as const;
+
 function voiceLabel(id: string): string {
   const labels: Record<string, string> = {
     'zh-CN-XiaoxiaoNeural': 'Xiaoxiao · warm female',
@@ -145,6 +148,9 @@ function voiceLabel(id: string): string {
     'es-ES-ElviraNeural': 'Elvira · warm female',
     'es-ES-XimenaNeural': 'Ximena · clear female',
     'es-ES-AlvaroNeural': 'Álvaro · friendly male',
+    'fr-FR-DeniseNeural': 'Denise · warm female',
+    'fr-FR-EloiseNeural': 'Eloise · clear female',
+    'fr-FR-HenriNeural': 'Henri · friendly male',
   };
   return labels[id] || id;
 }
@@ -156,6 +162,7 @@ function voices(list: readonly string[]): LanguageSpeechVoice[] {
 const ZH_VOICE_IDS = [...ZH_FEMALE_VOICES, ...ZH_MALE_VOICES];
 const RU_VOICE_IDS = [...RU_FEMALE_VOICES, ...RU_MALE_VOICES];
 const ES_VOICE_IDS = [...ES_FEMALE_VOICES, ...ES_MALE_VOICES];
+const FR_VOICE_IDS = [...FR_FEMALE_VOICES, ...FR_MALE_VOICES];
 
 const CEFR_LABELS: Record<number, string> = {
   1: 'A1',
@@ -409,10 +416,79 @@ const spanishConfig: LanguageConfig = {
   },
 };
 
+const frenchConfig: LanguageConfig = {
+  code: 'fr',
+  name: 'French',
+  nativeName: 'Français',
+  locale: 'fr-FR',
+  levelScheme: 'cefr',
+  levelRange: { min: 1, max: 6 },
+  levelLabel: cefrLevelLabel,
+  parseLevel: parseCefrLevel,
+  features: {
+    readingAid: false,
+    readingAidLabel: 'Reading aid',
+    readingAidModes: ['off', 'smart', 'full'],
+    tones: false,
+    toneColors: false,
+    toneGuesser: false,
+    numberGames: true,
+    listeningGame: true,
+    customStories: true,
+    carMode: true,
+    assessment: false,
+  },
+  speech: {
+    locale: 'fr-FR',
+    defaultWordVoice: 'fr-FR-DeniseNeural',
+    femaleVoices: FR_FEMALE_VOICES,
+    maleVoices: FR_MALE_VOICES,
+    voices: voices(FR_VOICE_IDS),
+    englishVoice: 'en-US-AriaNeural',
+  },
+  paths: {
+    contentBase: '/content/fr',
+    catalogPath: '/content/fr/catalog.json',
+    dictionaryPath: '/content/fr/dictionary.json',
+    formsPath: '/content/fr/forms.json',
+    coversPath: '/covers/fr',
+    seedPrefix: 'fr/seed',
+  },
+  ui: {
+    greeting: 'Bonjour',
+    greetingSeparator: ', ',
+    targetLanguageName: 'French',
+    brandTagline: 'French Graded Reader',
+    footerTagline: 'French graded reader',
+    languageCard: {
+      code: 'fr',
+      native: 'Français',
+      name: 'FRENCH',
+      detail: 'CEFR A1–C2 · Listening games, French audio',
+    },
+    readingAidLabel: 'Reading aid',
+    readingAidModeLabels: {
+      off: 'No reading aid',
+      smart: 'Smart',
+      full: 'Full reading aid',
+    },
+    readingAidOptionSubtitles: {
+      off: 'No reading aid',
+      smart: 'Tap to reveal',
+      full: 'Always shown',
+    },
+    searchPlaceholder: 'Search English, French, or accents…',
+    searchHint:
+      'Find stories by meaning or words — ranked by how often the word appears.',
+    carModeTargetLabel: 'French',
+  },
+};
+
 const CONFIGS: Record<LanguageCode, LanguageConfig> = {
   zh: chineseConfig,
   ru: russianConfig,
   es: spanishConfig,
+  fr: frenchConfig,
 };
 
 const ALIASES: Record<string, LanguageCode> = {
@@ -429,6 +505,11 @@ const ALIASES: Record<string, LanguageCode> = {
   espanol: 'es',
   español: 'es',
   castellano: 'es',
+  fr: 'fr',
+  'fr-fr': 'fr',
+  french: 'fr',
+  francais: 'fr',
+  français: 'fr',
 };
 
 /** Normalizes a language code/alias, returning `null` for unsupported values. */
@@ -438,7 +519,7 @@ export function normalizeLanguage(value: unknown): LanguageCode | null {
 }
 
 export function supportedLanguages(): LanguageConfig[] {
-  return [CONFIGS.zh, CONFIGS.ru, CONFIGS.es];
+  return [CONFIGS.zh, CONFIGS.ru, CONFIGS.es, CONFIGS.fr];
 }
 
 /** All supported language codes in registry order (`zh` first/default). */
@@ -487,13 +568,13 @@ export function minLevel(code: unknown): number {
   return languageConfig(code).levelRange.min;
 }
 
-/** Prefix segment: `''` for Chinese, `'/ru'`/`'/es'` otherwise. */
+/** Prefix segment: `''` for Chinese, `'/ru'`/`'/es'`/`'/fr'` otherwise. */
 export function languagePrefix(code: unknown): string {
   const cfg = languageConfig(code);
   return cfg.code === 'zh' ? '' : `/${cfg.code}`;
 }
 
-/** Removes a leading language prefix (`/ru`, `/zh`, `/es`) from a path. */
+/** Removes a leading language prefix (`/ru`, `/zh`, `/es`, `/fr`) from a path. */
 export function stripLanguagePrefix(path: string): string {
   if (!path) return '/';
   for (const code of supportedLanguageCodes()) {
@@ -509,8 +590,8 @@ export function stripLanguagePrefix(path: string): string {
 
 /**
  * Prefixes `path` for a language. Chinese stays unprefixed; Russian gets
- * `/ru` and Spanish `/es`. A path that already carries a language prefix is
- * normalized first so links never double-prefix.
+ * `/ru`, Spanish `/es`, and French `/fr`. A path that already carries a
+ * language prefix is normalized first so links never double-prefix.
  */
 export function languagePath(code: unknown, path: string): string {
   const cfg = languageConfig(code);
@@ -533,8 +614,8 @@ export function languageSwitchPath(target: unknown, currentPath = '/'): string {
 
 /**
  * Language implied by a route pathname: `/ru` or `/ru/...` → Russian; `/es`
- * or `/es/...` → Spanish; `/zh`, unprefixed routes, and unknown paths fall
- * back to Chinese.
+ * or `/es/...` → Spanish; `/fr` or `/fr/...` → French; `/zh`, unprefixed
+ * routes, and unknown paths fall back to Chinese.
  */
 export function languageFromPath(pathname: string): LanguageCode {
   const clean = (pathname || '/').split(/[?#]/)[0] || '/';
@@ -572,7 +653,7 @@ export function coverPath(code: unknown, slug: string): string {
   return `${prefix}/${slug}.svg`;
 }
 
-/** Media storage key builder (`seed/...` or `ru/seed/...`). */
+/** Media storage key builder (`seed/...` or `<lang>/seed/...`). */
 export function seedKey(code: unknown, relative: string): string {
   const prefix = languageConfig(code).paths.seedPrefix;
   const clean = relative.replace(/^\/+/, '');

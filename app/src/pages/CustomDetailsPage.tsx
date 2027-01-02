@@ -618,7 +618,9 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                 ? 'A story about a student who gets lost in Moscow and makes a new friend.'
                 : language === 'es'
                   ? 'A story about a student who gets lost in Madrid and makes a new friend.'
-                  : 'A story about a student who gets lost in Beijing and makes a new friend.'
+                  : language === 'fr'
+                    ? 'A story about a student who gets lost in Paris and makes a new friend.'
+                    : 'A story about a student who gets lost in Beijing and makes a new friend.'
             }
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -740,7 +742,9 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                           ? 'Моя поездка в Москву'
                           : language === 'es'
                             ? 'Mi viaje a Madrid'
-                            : 'My trip to Beijing / 我的旅行'
+                            : language === 'fr'
+                              ? 'Mon voyage à Paris'
+                              : 'My trip to Beijing / 我的旅行'
                       }
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
@@ -769,7 +773,9 @@ function CustomDetails({ kind }: { kind: CustomStoryKind }) {
                               ? 'привет, мама, папа'
                               : language === 'es'
                                 ? 'hola, madre, casa'
-                                : '你好，学习，朋友'
+                                : language === 'fr'
+                                  ? 'bonjour, mère, maison'
+                                  : '你好，学习，朋友'
                           }
                           value={wordListText}
                           onChange={(e) => setWordListText(e.target.value)}

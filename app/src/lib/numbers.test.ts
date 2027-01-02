@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildNumberRound,
   colloquial,
+  frenchNumberMatches,
+  parseFrenchNumberAnswer,
+  toFrenchWords,
   digitByDigit,
   judgeSpot,
   listNumberRounds,
@@ -220,6 +223,173 @@ describe('Spanish numbers', () => {
     expect(judgeSpot(sequence, { clip_index: wrongItem.index, offset_ms: 100 })).toBe(
       'wrong_number',
     );
+  });
+});
+
+describe('French numbers', () => {
+  it('converts 0..99,999 to standard French words', () => {
+    const cases: Array<[number, string]> = [
+      [0, 'zéro'],
+      [1, 'un'],
+      [7, 'sept'],
+      [10, 'dix'],
+      [16, 'seize'],
+      [17, 'dix-sept'],
+      [19, 'dix-neuf'],
+      [20, 'vingt'],
+      [21, 'vingt et un'],
+      [22, 'vingt-deux'],
+      [31, 'trente et un'],
+      [60, 'soixante'],
+      [61, 'soixante et un'],
+      [70, 'soixante-dix'],
+      [71, 'soixante et onze'],
+      [72, 'soixante-douze'],
+      [75, 'soixante-quinze'],
+      [79, 'soixante-dix-neuf'],
+      [80, 'quatre-vingts'],
+      [81, 'quatre-vingt-un'],
+      [82, 'quatre-vingt-deux'],
+      [90, 'quatre-vingt-dix'],
+      [91, 'quatre-vingt-onze'],
+      [92, 'quatre-vingt-douze'],
+      [99, 'quatre-vingt-dix-neuf'],
+      [100, 'cent'],
+      [101, 'cent un'],
+      [110, 'cent dix'],
+      [121, 'cent vingt et un'],
+      [180, 'cent quatre-vingts'],
+      [181, 'cent quatre-vingt-un'],
+      [200, 'deux cents'],
+      [201, 'deux cent un'],
+      [280, 'deux cent quatre-vingts'],
+      [800, 'huit cents'],
+      [999, 'neuf cent quatre-vingt-dix-neuf'],
+      [1000, 'mille'],
+      [1001, 'mille un'],
+      [1010, 'mille dix'],
+      [1100, 'mille cent'],
+      [1200, 'mille deux cents'],
+      [2000, 'deux mille'],
+      [2001, 'deux mille un'],
+      [4000, 'quatre mille'],
+      [2080, 'deux mille quatre-vingts'],
+      [21_000, 'vingt et un mille'],
+      [21_080, 'vingt et un mille quatre-vingts'],
+      [21_875, 'vingt et un mille huit cent soixante-quinze'],
+      [71_000, 'soixante et onze mille'],
+      [80_000, 'quatre-vingt mille'],
+      [80_080, 'quatre-vingt mille quatre-vingts'],
+      [81_000, 'quatre-vingt-un mille'],
+      [90_000, 'quatre-vingt-dix mille'],
+      [99_999, 'quatre-vingt-dix-neuf mille neuf cent quatre-vingt-dix-neuf'],
+    ];
+    for (const [number, words] of cases) {
+      expect(toFrenchWords(number)).toBe(words);
+      expect(toWords(number, 'fr')).toBe(words);
+    }
+    expect(toWords(105)).toBe('一百零五');
+    expect(numberVariants(80, 'fr')).toEqual(['quatre-vingts']);
+    expect(numberVariants(105)).toEqual(numberVariants(105, 'zh'));
+    expect(pinyinVariants(105, 'fr')).toEqual([]);
+  });
+
+  it('parses digits and French words accent/case-insensitively', () => {
+    expect(parseNumberAnswer('0', 'fr')).toBe(0);
+    expect(parseNumberAnswer('1234', 'fr')).toBe(1234);
+    expect(parseNumberAnswer(' 1 234 ', 'fr')).toBe(1234);
+    expect(parseNumberAnswer('1,234', 'fr')).toBe(1234);
+    expect(parseNumberAnswer('1.000', 'fr')).toBe(1000);
+    expect(parseNumberAnswer('34.445', 'fr')).toBe(34_445);
+    expect(parseNumberAnswer('1\u202F234', 'fr')).toBe(1234);
+    expect(parseNumberAnswer('１２３４', 'fr')).toBe(1234);
+    expect(parseNumberAnswer('１ ２３４', 'fr')).toBe(1234);
+    expect(parseNumberAnswer('', 'fr')).toBeNull();
+    expect(parseNumberAnswer('1,5', 'fr')).toBeNull();
+    expect(parseNumberAnswer('1.5', 'fr')).toBeNull();
+    expect(parseNumberAnswer('bonjour', 'fr')).toBeNull();
+    expect(parseNumberAnswer('!!!', 'fr')).toBeNull();
+    expect(frenchNumberMatches(0, '!!!')).toBe(false);
+    expect(parseNumberAnswer('quatre', 'fr')).toBe(4);
+    expect(parseNumberAnswer('quatre mille', 'fr')).toBe(4000);
+    expect(parseNumberAnswer('quatre cents', 'fr')).toBe(400);
+    expect(parseNumberAnswer('zero', 'fr')).toBe(0);
+    expect(parseNumberAnswer('ZÉRO', 'fr')).toBe(0);
+    expect(parseNumberAnswer('QUATRE-VINGT-DIX-NEUF', 'fr')).toBe(99);
+    expect(parseNumberAnswer('quatre vingt dix neuf', 'fr')).toBe(99);
+    expect(parseNumberAnswer('quatre-vingt', 'fr')).toBe(80);
+    expect(parseNumberAnswer('vingt et un', 'fr')).toBe(21);
+    expect(parseNumberAnswer('vingt-deux !', 'fr')).toBe(22);
+    expect(parseNumberAnswer('mille', 'fr')).toBe(1000);
+    expect(parseNumberAnswer('un mille', 'fr')).toBe(1000);
+    expect(parseNumberAnswer('cent un', 'fr')).toBe(101);
+    expect(parseNumberAnswer('deux cent un', 'fr')).toBe(201);
+    expect(parseNumberAnswer('deux cent', 'fr')).toBe(200);
+    expect(parseNumberAnswer('vingt et deux', 'fr')).toBeNull();
+    expect(parseNumberAnswer('quatre-vingts-un', 'fr')).toBeNull();
+    expect(parseNumberAnswer('deux cents un', 'fr')).toBeNull();
+    expect(parseNumberAnswer('cent cent', 'fr')).toBeNull();
+    expect(parseNumberAnswer('mille mille', 'fr')).toBeNull();
+
+    expect(parseFrenchNumberAnswer('soixante et onze')).toBe(71);
+    expect(frenchNumberMatches(1200, '1200')).toBe(true);
+    expect(frenchNumberMatches(1200, '1 200')).toBe(true);
+    expect(frenchNumberMatches(1200, '1,200')).toBe(true);
+    expect(frenchNumberMatches(22, 'vingt-deux')).toBe(true);
+    expect(frenchNumberMatches(22, 'VINGT-DEUX')).toBe(true);
+    expect(frenchNumberMatches(22, 'vingt deux')).toBe(true);
+    expect(frenchNumberMatches(22, '« Vingt-deux ! »')).toBe(true);
+    expect(frenchNumberMatches(0, 'zero')).toBe(true);
+    expect(frenchNumberMatches(71, 'soixante-et-onze')).toBe(true);
+    expect(frenchNumberMatches(80, 'quatre vingt')).toBe(true);
+    expect(frenchNumberMatches(21875, 'VINGT ET UN MILLE HUIT CENT SOIXANTE QUINZE !')).toBe(true);
+    expect(frenchNumberMatches(22, 'vingt et un')).toBe(false);
+    expect(frenchNumberMatches(80, 'quatre-vingts-un')).toBe(false);
+    expect(frenchNumberMatches(105, '一百零五')).toBe(false);
+    expect(numberMatches(105, 'cent cinq', 'fr')).toBe(true);
+  });
+
+  it('builds deterministic French listening rounds', () => {
+    const rounds = listNumberRounds('easy', 42, 10, 'fr');
+    const same = listNumberRounds('easy', 42, 10, 'fr');
+    expect(rounds).toHaveLength(10);
+    expect(rounds.map((r) => r.value)).toEqual(same.map((r) => r.value));
+    expect(rounds.map((r) => r.value)).toEqual([46, 70, 9, 23, 30, 96, 29, 48, 57, 87]);
+    for (const round of rounds) {
+      const expected = toFrenchWords(round.value);
+      expect(round.chinese).toBe(expected);
+      expect(round.zhText).toBe(expected);
+      expect(round.pinyin).toBe('');
+      expect(round.variants).toEqual([expected]);
+      expect(round.pinyinVariants).toEqual([]);
+    }
+    const built = buildNumberRound(21, 42, 0, 'fr');
+    expect(built.id).toBe('0-21');
+    expect(built.zhText).toBe('vingt et un');
+    expect(built.pinyin).toBe('');
+    expect(built.variants).toEqual(['vingt et un']);
+    expect(buildNumberRound(21, 42, 0, 'fr')).toEqual(built);
+  });
+
+  it('builds deterministic French Spot Your Number sequences', () => {
+    const sequence = spotRound('medium', 77, { total: 8, targetCount: 1, language: 'fr' });
+    const same = spotRound('medium', 77, { total: 8, targetCount: 1, language: 'fr' });
+    expect(sequence.items).toEqual(same.items);
+    expect(sequence.target).toBe(735);
+    expect(sequence.targetChinese).toBe('sept cent trente-cinq');
+    expect(sequence.targetPinyin).toBe('');
+    expect(sequence.items).toHaveLength(8);
+    expect(sequence.items.filter((item) => item.target)).toHaveLength(1);
+    expect(sequence.items.map((item) => item.number)).toEqual([
+      594, 284, 123, 504, 467, 735, 428, 169,
+    ]);
+    for (const item of sequence.items) {
+      const expected = toFrenchWords(item.number);
+      expect(item.zhText).toBe(expected);
+      expect(item.pinyin).toBe('');
+      expect(item.variants).toEqual([expected]);
+      expect(item.durationMs).toBe(Math.max(700, 62 * Array.from(expected).length + 350));
+    }
   });
 });
 

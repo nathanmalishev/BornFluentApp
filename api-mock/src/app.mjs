@@ -258,6 +258,12 @@ function normalizeLanguage(value) {
     case 'español':
     case 'castellano':
       return 'es';
+    case 'fr':
+    case 'fr-fr':
+    case 'french':
+    case 'francais':
+    case 'français':
+      return 'fr';
     default:
       return null;
   }
@@ -305,11 +311,12 @@ export function createMockApi(options = {}) {
     zh: loadContent(repoRoot, 'zh'),
     ru: loadContent(repoRoot, 'ru'),
     es: loadContent(repoRoot, 'es'),
+    fr: loadContent(repoRoot, 'fr'),
   };
   const content = contentByLanguage.zh;
   let store = createStore({ persist, dataFile });
   migrateStoredSyncRecords();
-  const manifestCacheByLanguage = { zh: null, ru: null, es: null };
+  const manifestCacheByLanguage = { zh: null, ru: null, es: null, fr: null };
 
   // Resolve dictionary entries by simplified form (first matching entry wins,
   // matching the reference dev seed) and seed sync state for demo accounts.
@@ -911,7 +918,7 @@ export function createMockApi(options = {}) {
     if (!root || typeof root !== 'object' || Array.isArray(root)) root = {};
     const keys = Object.keys(root);
     const values = Object.values(root);
-    const supportedLanguageKeys = new Set(['zh', 'ru', 'es']);
+    const supportedLanguageKeys = new Set(['zh', 'ru', 'es', 'fr']);
     const looksNested =
       keys.length > 0 &&
       keys.every((k) => supportedLanguageKeys.has(k)) &&
@@ -1801,7 +1808,7 @@ export function createMockApi(options = {}) {
       const hskLevel = content.parseLevel ? content.parseLevel(hskRaw) : parseIntStrict(hskRaw);
       if (!Number.isInteger(hskLevel) || hskLevel < 1 || hskLevel > maxLevel) {
         fields.hsk_level = [
-          language === 'es' ? 'is invalid' : `must be between 1 and ${maxLevel}`,
+          language === 'es' || language === 'fr' ? 'is invalid' : `must be between 1 and ${maxLevel}`,
         ];
       }
 
@@ -1834,7 +1841,9 @@ export function createMockApi(options = {}) {
               ? 'add at least one Russian word'
               : language === 'es'
                 ? 'add at least one Spanish word'
-                : 'add at least one Chinese word',
+                : language === 'fr'
+                  ? 'add at least one French word'
+                  : 'add at least one Chinese word',
           ];
         }
       } else if (wordListInputRaw !== undefined && wordListInputRaw !== null) {

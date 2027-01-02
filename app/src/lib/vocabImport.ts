@@ -20,10 +20,10 @@ export const IMPORT_STATUSES = [
 
 /**
  * Splits on commas/newlines; trims + dedupes. Russian also accepts spaces.
- * Spanish mirrors `WordPool.parse/2` for `es`: split on any run that is not a
+ * Spanish/French mirror `WordPool.parse/2`: split on any run that is not a
  * Latin letter or combining mark (`[^\p{Latin}\p{M}]+`), so commas, newlines,
  * spaces, and hyphens/apostrophes separate tokens while accented letters and
- * `ñ` stay intact. (JS spells the backend `\p{Latin}` property as
+ * `ñ`/`œ` stay intact. (JS spells the backend `\p{Latin}` property as
  * `\p{Script=Latin}`.) Tokens keep the casing the learner typed.
  */
 export function parseImportTokens(input: string, language: LanguageCode = 'zh'): string[] {
@@ -31,7 +31,7 @@ export function parseImportTokens(input: string, language: LanguageCode = 'zh'):
   const parts =
     language === 'ru'
       ? raw.split(/[,，、\r\n;]+/u).flatMap((part) => part.trim().split(/\s+/))
-      : language === 'es'
+      : language === 'es' || language === 'fr'
         ? raw.split(/[^\p{Script=Latin}\p{M}]+/u)
         : raw.split(/[,，、\r\n]+/u);
   return Array.from(
@@ -45,12 +45,11 @@ export function parseImportTokens(input: string, language: LanguageCode = 'zh'):
 
 /**
  * Mirrors `valid_import_token?/1`: 1..16 chars and at least one target-script
- * char. Spanish follows the backend `es` rule
+ * char. Spanish/French follow the backend Latin rule
  * (`~r/^[\p{Latin}\p{M}]+$/u`): Latin letters plus combining marks (accents,
- * `ñ`, `ü`), at least one Latin letter. Unlike Russian imports, hyphens and
- * apostrophes are rejected for Spanish (the backend tokenizer joins them
- * inside sentences, but dictionary headwords/import tokens are single words
- * and `parseImportTokens` splits on them).
+ * `ñ`, `ü`, `œ`), at least one Latin letter. Unlike Russian imports, hyphens
+ * and apostrophes are rejected for Spanish/French (the backend tokenizer
+ * separates them inside sentences, and `parseImportTokens` splits on them).
  */
 export function isValidImportToken(
   token: string,
@@ -63,7 +62,7 @@ export function isValidImportToken(
     if (!/\p{Script=Cyrillic}/u.test(token)) return false;
     return /^[\p{Script=Cyrillic}\u0301\sёЁ-]+$/u.test(token);
   }
-  if (language === 'es') {
+  if (language === 'es' || language === 'fr') {
     if (!/\p{Script=Latin}/u.test(token)) return false;
     return /^[\p{Script=Latin}\p{M}]+$/u.test(token);
   }
@@ -82,8 +81,8 @@ export function makeCustomDictionaryEntry(
   return {
     id,
     simplified: token,
-    // Only Chinese has a traditional script; Russian/Spanish custom entries
-    // must not store a bogus traditional form.
+    // Only Chinese has a traditional script; Russian/Spanish/French custom
+    // entries must not store a bogus traditional form.
     traditional: language === 'zh' ? token : null,
     pinyin: '',
     definitions: [],

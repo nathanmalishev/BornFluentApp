@@ -135,6 +135,10 @@ oversized audio with `422`.
 - **Custom request lifecycle**: created requests are persisted with status `processing`
   and never auto-published; the seeded `我的周末` request is already `published`.
 
+## Language-scoped behavior
+
+All `/api/v1` routes accept `language=zh|ru|es|fr` (aliases such as `fr-FR`, `french`, `français` are accepted; unknown/duplicate values return 422). Chinese remains the default; Russian, Spanish, and French serve their own bundled catalogs, dictionaries, media manifests (`ru/seed/...`, `es/seed/...`, `fr/seed/...`), community entries, custom voices/options, word-list validation, listening grading/misses, and language-scoped sync state. French uses the six CEFR levels 1..6 (A1..C2), French number/word matching, and the `fr-FR-DeniseNeural` default voice.
+
 ## Tests
 
 ```bash

@@ -211,12 +211,14 @@ export interface GradableSentence {
 }
 
 /**
- * Mirrors `ListeningGrader.normalize_spanish_for_compare/1`: strip accents /
- * combining marks (including ñ's tilde) via NFD, lowercase, replace every
- * non-letter/non-digit run with a single space, then trim/collapse spaces.
- * `si` and `sí` compare equal, matching the online Spanish grader.
+ * Mirrors `ListeningGrader.normalize_spanish_for_compare/1` (shared by the
+ * Spanish and French graders): strip accents / combining marks (including
+ * ñ's tilde) via NFD, lowercase, replace every non-letter/non-digit run with
+ * a single space, then trim/collapse spaces. `si` and `sí` (or `cote` and
+ * `côte`? — accents are stripped for grading) compare equal, matching the
+ * online graders.
  */
-function normalizeSpanishForCompare(value: string): string {
+function normalizeLatinForCompare(value: string): string {
   return value
     .normalize('NFD')
     .replace(/\p{Mn}+/gu, '')
@@ -226,33 +228,34 @@ function normalizeSpanishForCompare(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
-function spanishWords(value: string): string[] {
-  const normalized = normalizeSpanishForCompare(value);
+function latinWords(value: string): string[] {
+  const normalized = normalizeLatinForCompare(value);
   return normalized === '' ? [] : normalized.split(' ');
 }
 
 /**
- * Offline Spanish listening grader.
+ * Offline Spanish/French listening grader.
  *
- * Mirrors the online Spanish contract (`ListeningGrader` + the Spanish
- * listening game copy): only a correct Spanish sentence can score 100; any
- * English answer is capped at 90; passing is still >= 80.
+ * Mirrors the online Latin-language contract (`ListeningGrader` +
+ * `apply_spanish_translation_score_cap`): only a correct target-language
+ * sentence can score 100; any English answer is capped at 90; passing is
+ * still >= 80.
  *
- * 1. Normalized Spanish answer equal to the normalized target -> 100.
+ * 1. Normalized answer equal to the normalized target -> 100.
  * 2. Normalized answer equal to the normalized English translation (and not
  *    the target) -> 90 (backend `apply_spanish_translation_score_cap`).
  * 3. Answer containing every significant English word -> 90.
- * 4. Otherwise Spanish word-token overlap similarity, capped at 90 so a
- *    non-exact answer can never reach 100.
+ * 4. Otherwise target-language word-token overlap similarity, capped at 90
+ *    so a non-exact answer can never reach 100.
  */
-function gradeSpanishListening(
+function gradeLatinListening(
   zhText: string,
   enText: string,
   answer: string,
 ): { score: number; passed: boolean } {
-  const normalizedAnswer = normalizeSpanishForCompare(answer);
-  const normalizedTarget = normalizeSpanishForCompare(zhText);
-  const normalizedEnglish = normalizeSpanishForCompare(enText);
+  const normalizedAnswer = normalizeLatinForCompare(answer);
+  const normalizedTarget = normalizeLatinForCompare(zhText);
+  const normalizedEnglish = normalizeLatinForCompare(enText);
 
   if (normalizedAnswer === '') return { score: 0, passed: false };
 
@@ -285,8 +288,8 @@ function gradeSpanishListening(
     return capped(MAX_SPANISH_WITHOUT_EXACT);
   }
 
-  const referenceTokens = spanishWords(zhText);
-  const answerTokens = spanishWords(answer);
+  const referenceTokens = latinWords(zhText);
+  const answerTokens = latinWords(answer);
   if (referenceTokens.length === 0 || answerTokens.length === 0) {
     return { score: 0, passed: false };
   }
@@ -308,10 +311,10 @@ function gradeSpanishListening(
  *
  * Chinese (default): exact Chinese 100, pinyin 85, exact English 82, otherwise
  * token overlap capped at 79. Russian keeps the legacy Chinese-branch compare
- * (the listening game is disabled for Russian). Spanish: exact normalized
- * Spanish 100, English answers / Spanish overlap capped at 90 (never 100
- * without a correct Spanish sentence). Used when offline mode is enabled so
- * the listening game works without a network connection.
+ * (the listening game is disabled for Russian). Spanish/French: exact
+ * normalized target 100, English answers / target-language overlap capped at
+ * 90 (never 100 without a correct sentence). Used when offline mode is
+ * enabled so the listening game works without a network connection.
  */
 export function gradeListening(
   sentence: GradableSentence,
@@ -323,8 +326,8 @@ export function gradeListening(
   const pinyinText = typeof sentence.pinyin === 'string' ? sentence.pinyin : '';
   const enText = typeof sentence.enText === 'string' ? sentence.enText : '';
 
-  if (language === 'es') {
-    return gradeSpanishListening(zhText, enText, answer);
+  if (language === 'es' || language === 'fr') {
+    return gradeLatinListening(zhText, enText, answer);
   }
 
   const normalizedChineseAnswer = stripChinesePunctuation(answer);

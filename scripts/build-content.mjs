@@ -6,6 +6,7 @@
  *   stories.json / hsk_words.json / seed/      – Chinese (default, unchanged)
  *   ru/stories.json / ru/words.json / ru/seed/ – Russian
  *   es/stories.json / es/words.json / es/seed/ – Spanish
+ *   fr/stories.json / fr/words.json / fr/seed/ – French
  *
  * Outputs:
  *   app/public/content/catalog.json    – Chinese stories/chapters/sentences/tokens
@@ -20,8 +21,13 @@
  *   app/public/content/es/forms.json   – normalized form → entry id lookup
  *   app/public/content/es/ATTRIBUTION.md
  *   app/public/covers/es/*.svg         – Spanish story covers
+ *   app/public/content/fr/catalog.json – French catalog (language: "fr")
+ *   app/public/content/fr/dictionary.json – French dictionary entries
+ *   app/public/content/fr/forms.json   – normalized form → entry id lookup
+ *   app/public/content/fr/ATTRIBUTION.md
+ *   app/public/covers/fr/*.svg         – French story covers
  *
- * Usage: node scripts/build-content.mjs [--language zh|ru|es|all] (default zh)
+ * Usage: node scripts/build-content.mjs [--language zh|ru|es|fr|all] (default zh)
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -64,8 +70,8 @@ function parseArgs(argv) {
       language = 'all';
     }
   }
-  if (!['zh', 'ru', 'es', 'all'].includes(language)) {
-    throw new Error(`Unsupported language "${language}" (expected zh|ru|es|all)`);
+  if (!['zh', 'ru', 'es', 'fr', 'all'].includes(language)) {
+    throw new Error(`Unsupported language "${language}" (expected zh|ru|es|fr|all)`);
   }
   return { language };
 }
@@ -831,6 +837,301 @@ function buildSpanish() {
   return summary;
 }
 
+// ---------------------------------------------------------------------------
+// French build.
+// ---------------------------------------------------------------------------
+function buildFrench() {
+  const frDir = path.join(contentDir, 'fr');
+  const manifest = JSON.parse(fs.readFileSync(path.join(frDir, 'stories.json'), 'utf8'));
+  const rawDictionary = JSON.parse(fs.readFileSync(path.join(frDir, 'words.json'), 'utf8'));
+  const frSeedRoot = path.join(frDir, 'seed');
+
+  const normalizeFrForm = (value) =>
+    String(value ?? '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFC');
+
+  const audioKeyFor = (simplified, pinyin) =>
+    `fr/seed/audio/words/${wordAudioHash(simplified, pinyin)}.mp3`;
+  const frAudioExists = (key) =>
+    fs.existsSync(path.join(frSeedRoot, key.replace(/^fr\/seed\//, '')));
+
+  const seen = new Map();
+  const dictionary = [];
+  let audioKeyHits = 0;
+  const missingAudio = [];
+  for (const entry of rawDictionary) {
+    const dedupeKey = `${entry.simplified}\u0000${entry.pinyin ?? ''}`;
+    if (seen.has(dedupeKey)) continue;
+    const audioKey = audioKeyFor(entry.simplified, entry.pinyin);
+    const hasAudio = frAudioExists(audioKey);
+    if (hasAudio) audioKeyHits += 1;
+    else missingAudio.push(entry.simplified);
+    const record = {
+      id: dictionary.length + 1,
+      simplified: entry.simplified,
+      traditional: entry.traditional ?? null,
+      pinyin: entry.pinyin ?? '',
+      definitions: entry.definitions ?? [],
+      hskLevel: entry.hsk_level ?? null,
+      pos: entry.pos ?? null,
+      frequencyRank: entry.frequency_rank ?? null,
+      audioKey: hasAudio ? audioKey : null,
+    };
+    seen.set(dedupeKey, record);
+    dictionary.push(record);
+  }
+
+  const entryIdByKey = new Map(
+    dictionary.map((e) => [`${e.simplified}\u0000${e.pinyin ?? ''}`, e.id]),
+  );
+  const entryIdBySimplified = new Map();
+  const formsMap = {};
+  let formCount = 0;
+  const entryIdForRaw = (entry) => {
+    const record = dictionary.find(
+      (item) => item.simplified === entry.simplified && item.pinyin === (entry.pinyin ?? ''),
+    );
+    const id = record?.id ?? entryIdBySimplified.get(entry.simplified) ?? null;
+    if (!entryIdBySimplified.has(entry.simplified)) {
+      entryIdBySimplified.set(entry.simplified, record?.id ?? null);
+    }
+    return id;
+  };
+  // Pass 1: register every dictionary headword so inflected forms cannot
+  // shadow a headword that appears later in the source file.
+  for (const entry of rawDictionary) {
+    const id = entryIdForRaw(entry);
+    if (id == null) continue;
+    const normalized = normalizeFrForm(entry.simplified);
+    if (normalized && !Object.prototype.hasOwnProperty.call(formsMap, normalized)) {
+      formsMap[normalized] = id;
+    }
+  }
+  // Pass 2: register inflected surfaces without overwriting headwords.
+  for (const entry of rawDictionary) {
+    const id = entryIdForRaw(entry);
+    if (id == null) continue;
+    const forms = Array.isArray(entry.forms) ? entry.forms : [];
+    formCount += forms.length;
+    for (const form of forms.map((f) => (typeof f === 'string' ? f : f?.surface))) {
+      if (typeof form !== 'string' || form.trim() === '') continue;
+      const normalized = normalizeFrForm(form);
+      if (normalized && !Object.prototype.hasOwnProperty.call(formsMap, normalized)) {
+        formsMap[normalized] = id;
+      }
+    }
+  }
+
+  const coversOut = path.join(appPublic, 'covers', 'fr');
+  fs.rmSync(coversOut, { recursive: true, force: true });
+  fs.mkdirSync(coversOut, { recursive: true });
+
+  let tokenCount = 0;
+  let missingTokens = 0;
+  let mappedTokens = 0;
+  let exoticFilesMissing = 0;
+
+  const FR_VOICE_GENDERS = {
+    'fr-FR-DeniseNeural': 'female',
+    'fr-FR-EloiseNeural': 'female',
+    'fr-FR-HenriNeural': 'male',
+  };
+  const frVoiceGender = (voice) => FR_VOICE_GENDERS[String(voice || '')] ?? null;
+
+  const hasFrStorySpeakerContinuity = (story) => {
+    const cast = story.cast || {};
+    const voices = cast.voices || {};
+    const genders = cast.genders || {};
+    const characters = Array.isArray(cast.characters) ? cast.characters : [];
+    const speakers = new Set();
+    for (const chapter of story.chapters || []) {
+      for (const sentence of chapter.sentences || []) {
+        speakers.add(sentence.speaker || 'narrator');
+      }
+    }
+    if (![...speakers].every((s) => s === 'narrator' || characters.includes(s))) return false;
+    if (!characters.every((character) => speakers.has(character))) return false;
+    const assigned = [];
+    for (const speaker of speakers) {
+      const voice = voices[speaker];
+      if (typeof voice !== 'string' || voice.trim() === '') return false;
+      assigned.push(voice);
+      const expected = genders[speaker];
+      const actual = frVoiceGender(voice);
+      if (actual === null) return false;
+      if (expected && expected !== actual) return false;
+    }
+    return new Set(assigned).size === assigned.length;
+  };
+
+  const stories = manifest.stories.map((story, storyIndex) => {
+    if (!hasFrStorySpeakerContinuity(story)) {
+      throw new Error(`French story ${story.slug}: invalid cast/voice continuity`);
+    }
+    const id = storyIndex + 1;
+    const slug = story.slug;
+    let coverUrl = null;
+    if (story.cover_image_url) {
+      const rel = String(story.cover_image_url).replace(/^fr\/seed\//, '');
+      const srcCover = path.join(frSeedRoot, rel);
+      if (fs.existsSync(srcCover)) {
+        const filename = path.basename(rel);
+        fs.copyFileSync(srcCover, path.join(coversOut, filename));
+        coverUrl = `/covers/fr/${filename}`;
+      } else {
+        exoticFilesMissing += 1;
+      }
+    }
+
+    const chapters = (story.chapters || []).map((chapter, chapterIndex) => {
+      if (chapter.audio_url) {
+        const rel = String(chapter.audio_url).replace(/^fr\/seed\//, '');
+        if (!fs.existsSync(path.join(frSeedRoot, rel))) exoticFilesMissing += 1;
+      }
+      const chapterId = id * 100 + chapterIndex + 1;
+      return {
+        id: chapterId,
+        position: chapter.position ?? chapterIndex,
+        titleZh: chapter.title_zh ?? null,
+        titleEn: chapter.title_en ?? null,
+        audioKey: chapter.audio_url ?? null,
+        audioDurationMs: chapter.audio_duration_ms ?? null,
+        sentences: (chapter.sentences || []).map((sentence, sentenceIndex) => {
+          for (const key of [sentence.audio_url, sentence.english_audio_url]) {
+            if (!key) continue;
+            const rel = String(key).replace(/^fr\/seed\//, '');
+            if (!fs.existsSync(path.join(frSeedRoot, rel))) exoticFilesMissing += 1;
+          }
+          return {
+            id: chapterId * 1000 + sentenceIndex + 1,
+            position: sentence.position ?? sentenceIndex,
+            zhText: sentence.zh_text ?? '',
+            pinyin: sentence.pinyin ?? '',
+            enText: sentence.en_text ?? '',
+            speaker: sentence.speaker ?? 'narrator',
+            audioKey: sentence.audio_url ?? null,
+            englishAudioKey: sentence.english_audio_url ?? null,
+            audioStartMs: sentence.audio_start_ms ?? 0,
+            audioEndMs: sentence.audio_end_ms ?? 0,
+            tokens: (sentence.tokens || []).map((token, tokenIndex) => {
+              tokenCount += 1;
+              const exactKey = `${token.dictionary_simplified}\u0000${token.dictionary_pinyin ?? ''}`;
+              let dictId = entryIdByKey.get(exactKey) ?? null;
+              if (!dictId) {
+                const fallbackSource =
+                  token.dictionary_simplified != null
+                    ? token.dictionary_simplified
+                    : token.surface;
+                const normalized = normalizeFrForm(fallbackSource);
+                if (normalized && Object.prototype.hasOwnProperty.call(formsMap, normalized)) {
+                  dictId = formsMap[normalized];
+                } else if (token.dictionary_simplified) {
+                  dictId = entryIdBySimplified.get(token.dictionary_simplified) ?? null;
+                }
+              }
+              if (dictId) mappedTokens += 1;
+              else missingTokens += 1;
+              return {
+                position: token.position ?? tokenIndex,
+                surface: token.surface,
+                pinyin: token.pinyin ?? '',
+                hskLevel: token.hsk_level ?? null,
+                charStart: token.char_start ?? 0,
+                charEnd: token.char_end ?? 0,
+                startMs: token.start_ms ?? 0,
+                endMs: token.end_ms ?? 0,
+                dictionaryEntryId: dictId,
+              };
+            }),
+          };
+        }),
+      };
+    });
+
+    return {
+      id,
+      slug,
+      titleZh: story.title_zh ?? '',
+      titleEn: story.title_en ?? '',
+      description: story.description ?? '',
+      hskLevel: story.hsk_level,
+      source: story.source ?? 'seed',
+      status: story.status ?? 'published',
+      publishedAt: story.published_at ?? null,
+      cast: story.cast ?? null,
+      coverKey: story.cover_image_url ?? null,
+      coverUrl,
+      language: 'fr',
+      chapters,
+    };
+  });
+
+  const catalogOut = path.join(appPublic, 'content', 'fr');
+  fs.mkdirSync(catalogOut, { recursive: true });
+  fs.writeFileSync(
+    path.join(catalogOut, 'catalog.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      language: 'fr',
+      generatedAt: manifest.generated_at,
+      stories,
+    }),
+  );
+  fs.writeFileSync(
+    path.join(catalogOut, 'dictionary.json'),
+    JSON.stringify({ schemaVersion: 1, language: 'fr', entries: dictionary }),
+  );
+  fs.writeFileSync(
+    path.join(catalogOut, 'forms.json'),
+    JSON.stringify({ schemaVersion: 1, language: 'fr', forms: formsMap }),
+  );
+  const attributionSrc = path.join(frDir, 'ATTRIBUTION.md');
+  if (fs.existsSync(attributionSrc)) {
+    fs.copyFileSync(attributionSrc, path.join(catalogOut, 'ATTRIBUTION.md'));
+  }
+
+  const chapterCount = stories.reduce((n, s) => n + s.chapters.length, 0);
+  const sentenceCount = stories.reduce(
+    (n, s) => n + s.chapters.reduce((m, c) => m + c.sentences.length, 0),
+    0,
+  );
+  const summary = {
+    language: 'fr',
+    stories: stories.length,
+    chapters: chapterCount,
+    sentences: sentenceCount,
+    tokens: tokenCount,
+    mappedTokens,
+    tokensWithoutDictionaryEntry: missingTokens,
+    dictionaryEntries: dictionary.length,
+    dictionaryWithAudio: audioKeyHits,
+    dictionaryWithoutAudio: dictionary.length - audioKeyHits,
+    forms: formCount,
+    formKeys: Object.keys(formsMap).length,
+    covers: fs.existsSync(coversOut) ? fs.readdirSync(coversOut).filter((f) => f.endsWith('.svg')).length : 0,
+    referencedAssetsMissing: exoticFilesMissing,
+    missingAudioWords: missingAudio,
+    catalogBytes: fs.statSync(path.join(catalogOut, 'catalog.json')).size,
+    dictionaryBytes: fs.statSync(path.join(catalogOut, 'dictionary.json')).size,
+    formsBytes: fs.statSync(path.join(catalogOut, 'forms.json')).size,
+  };
+
+  if (stories.length !== 19) throw new Error(`Expected 19 bundled French stories, got ${stories.length}`);
+  if (chapterCount !== 57) throw new Error(`Expected 57 bundled French chapters, got ${chapterCount}`);
+  if (sentenceCount !== 285) throw new Error(`Expected 285 bundled French sentences, got ${sentenceCount}`);
+  if (tokenCount !== 2975) throw new Error(`Expected 2975 bundled French tokens, got ${tokenCount}`);
+  if (missingTokens !== 0) throw new Error(`Expected 0 unresolved French tokens, got ${missingTokens}`);
+  if (dictionary.length !== 520) throw new Error(`Expected 520 French dictionary entries, got ${dictionary.length}`);
+  if (audioKeyHits !== 520) throw new Error(`Expected 520 French dictionary audio clips, got ${audioKeyHits}`);
+  if (formCount !== 4685) throw new Error(`Expected 4685 French forms, got ${formCount}`);
+  if (exoticFilesMissing > 0) {
+    throw new Error(`Missing ${exoticFilesMissing} referenced French media files`);
+  }
+  return summary;
+}
+
 const { language } = parseArgs(process.argv.slice(2));
 if (language === 'zh' || language === 'all') {
   console.log(JSON.stringify(buildChinese(), null, 2));
@@ -840,4 +1141,7 @@ if (language === 'ru' || language === 'all') {
 }
 if (language === 'es' || language === 'all') {
   console.log(JSON.stringify(buildSpanish(), null, 2));
+}
+if (language === 'fr' || language === 'all') {
+  console.log(JSON.stringify(buildFrench(), null, 2));
 }

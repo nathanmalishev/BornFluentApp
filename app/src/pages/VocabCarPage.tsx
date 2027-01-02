@@ -4,7 +4,7 @@ import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp } from '../lib/store';
 import { usePlayer } from '../lib/audio/PlayerProvider';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath } from '../lib/languages';
 import { entryDisplay } from '../lib/script';
 import {
   parsePauseSeconds,
@@ -511,6 +511,7 @@ export function VocabCarPage() {
             clip={currentMeta?.clip ?? 'word'}
             repeatWord={options.repeatWord}
             shuffle={options.shuffle}
+            showReadingAid={languageConfig(language).features.readingAid}
             playbackSpeed={options.playbackSpeed}
             onExit={handleExit}
             onPrevWord={handlePrevWord}

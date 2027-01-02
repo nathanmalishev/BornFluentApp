@@ -72,6 +72,12 @@ function rulesLinkCopy(language: LanguageCode): { title: string; subtitle: strin
       subtitle: 'Pronunciation, gender, verbs and spelling traps.',
     };
   }
+  if (language === 'fr') {
+    return {
+      title: 'French rules',
+      subtitle: 'Pronunciation, gender, verbs and spelling traps.',
+    };
+  }
   return {
     title: 'Chinese rules',
     subtitle: 'Tones, tone changes, pinyin, measure words and grammar.',
@@ -375,7 +381,7 @@ export function SettingsPage() {
             <div
               role="group"
               aria-label="Study language"
-              className="grid grid-cols-3 gap-2 sm:gap-2.5"
+              className="grid grid-cols-2 gap-2 sm:gap-2.5"
             >
               {supportedLanguages().map((option) => {
                 const selected = language === option.code;
@@ -451,35 +457,37 @@ export function SettingsPage() {
               description={`How ${config.name} text and translations appear in the reader.`}
             />
             <SettingsCard>
-              <div className="space-y-3 px-4 py-3.5">
-                <div className="space-y-0.5">
-                  <p id="pinyin-mode-label" className="text-[0.95rem] font-medium leading-snug">
-                    {config.features.readingAidLabel} mode
-                  </p>
-                  <p className="text-xs leading-relaxed text-base-content/50">
-                    {config.features.tones
-                      ? 'Show pronunciation above characters as you read.'
-                      : 'Show stress marks above words as you read.'}
-                  </p>
+              {config.features.readingAid && (
+                <div className="space-y-3 px-4 py-3.5">
+                  <div className="space-y-0.5">
+                    <p id="pinyin-mode-label" className="text-[0.95rem] font-medium leading-snug">
+                      {config.features.readingAidLabel} mode
+                    </p>
+                    <p className="text-xs leading-relaxed text-base-content/50">
+                      {config.features.tones
+                        ? 'Show pronunciation above characters as you read.'
+                        : 'Show stress marks above words as you read.'}
+                    </p>
+                  </div>
+                  <div role="group" aria-labelledby="pinyin-mode-label">
+                    <SegmentedGroup>
+                      {PINYIN_OPTIONS.map((option) => (
+                        <OptionChip
+                          key={option.value}
+                          id={`pinyin-mode-${option.value}`}
+                          field="pinyin_mode"
+                          value={option.value}
+                          label={option.label}
+                          subtitle={config.ui.readingAidOptionSubtitles[option.value]}
+                          icon={option.icon}
+                          active={pending.pinyinMode === option.value}
+                          onClick={() => patch({ pinyinMode: option.value })}
+                        />
+                      ))}
+                    </SegmentedGroup>
+                  </div>
                 </div>
-                <div role="group" aria-labelledby="pinyin-mode-label">
-                  <SegmentedGroup>
-                    {PINYIN_OPTIONS.map((option) => (
-                      <OptionChip
-                        key={option.value}
-                        id={`pinyin-mode-${option.value}`}
-                        field="pinyin_mode"
-                        value={option.value}
-                        label={option.label}
-                        subtitle={config.ui.readingAidOptionSubtitles[option.value]}
-                        icon={option.icon}
-                        active={pending.pinyinMode === option.value}
-                        onClick={() => patch({ pinyinMode: option.value })}
-                      />
-                    ))}
-                  </SegmentedGroup>
-                </div>
-              </div>
+              )}
 
               <SwitchRow
                 id="show-english-input"

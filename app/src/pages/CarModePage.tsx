@@ -958,7 +958,9 @@ export function CarModePage() {
             storyTitle={currentStory ? currentStory.titleEn || currentStory.titleZh || '' : ''}
             storySubtitle={currentStory?.titleZh || ''}
             sentenceZh={currentSentence?.zhText || ''}
-            sentencePinyin={currentSentence?.pinyin || ''}
+            sentencePinyin={
+              languageConfig(language).features.readingAid ? currentSentence?.pinyin || '' : ''
+            }
             sentenceEn={currentSentence?.enText || ''}
             shadowStatus={shadowStatus}
             playing={playing}

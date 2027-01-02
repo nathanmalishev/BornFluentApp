@@ -84,6 +84,33 @@ describe('language rules data', () => {
     }
   });
 
+  it('covers French rules with CEFR-oriented sections and quick facts', () => {
+    const doc = rulesForLanguage('fr');
+    expect(doc.code).toBe('fr');
+    expect(doc.title).toBe('French rules');
+    expect(doc.subtitle.length).toBeGreaterThan(0);
+    expect(doc.nativeTagline.length).toBeGreaterThan(0);
+    expect(doc.quickFacts).toHaveLength(5);
+    expect(doc.sections.length).toBeGreaterThanOrEqual(6);
+    const ids = doc.sections.map((section) => section.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const section of doc.sections) {
+      expect(section.title.length).toBeGreaterThan(0);
+      expect(section.shortTitle.length).toBeGreaterThan(0);
+      expect(section.summary.length).toBeGreaterThan(0);
+      expect(section.blocks.length).toBeGreaterThan(0);
+      expect(ruleAnchorId(section.id)).toBe(`rule-${section.id}`);
+    }
+    const fr = JSON.stringify(doc);
+    expect(fr).toContain('Bonjour');
+    expect(fr).toContain('quatre-vingt-dix-neuf');
+    expect(fr).toContain('être');
+    expect(fr).toContain('passé composé');
+    expect(fr).toContain('imparfait');
+    expect(fr).toContain('CEFR');
+    expect(fr).not.toContain('HSK');
+  });
+
   it('covers the headline rules for Russian', () => {
     const ru = JSON.stringify(rulesForLanguage('ru'));
     for (const caseName of [

@@ -10,7 +10,7 @@ import {
   statusLabel,
   StatusBadge,
 } from './vocabShared';
-import type { LanguageCode } from '../../lib/languages';
+import { languageConfig, type LanguageCode } from '../../lib/languages';
 import { VOCAB_CAR_PAGE_SIZE, vocabCarSelectedCountLabel, type VocabCarWord } from './vocabCarQueue';
 
 export type VocabCarStatusFilter = 'all' | 'needs_practice' | 'learning' | 'known';
@@ -458,7 +458,7 @@ export function VocabCarSelectStep({
                     <span className="font-cjk truncate text-lg font-semibold text-base-content/90">
                       {row.displayWord}
                     </span>
-                    {row.pinyin && (
+                    {languageConfig(language).features.readingAid && row.pinyin && (
                       <span className="truncate text-xs font-medium text-primary/90">
                         {row.pinyin}
                       </span>

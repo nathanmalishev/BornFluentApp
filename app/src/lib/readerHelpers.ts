@@ -652,13 +652,17 @@ export function readingAidModeLabel(
   return labels[mode as keyof typeof labels] ?? mode;
 }
 
-/** Language-neutral alias for `showPinyin` (stress marks for Russian). */
+/**
+ * Language-neutral alias for `showPinyin` (stress marks for Russian/Spanish).
+ * Languages without a reading aid (French) never show one.
+ */
 export function showReading(
   mode: string | null | undefined,
   status: string | null | undefined,
   reading: string | null | undefined,
-  _language: LanguageCode = 'zh',
+  language: LanguageCode = 'zh',
 ): boolean {
+  if (!languageConfig(language).features.readingAid) return false;
   return showPinyin(mode, status, reading);
 }
 

@@ -79,7 +79,7 @@ export function apiUrl(path: string): string {
 
 /**
  * Appends `language=<code>` to `/api/v1` paths for non-default study
- * languages (`ru`, `es`). Chinese omits the parameter to keep the default
+ * languages (`ru`, `es`, `fr`). Chinese omits the parameter to keep the default
  * contract byte-compatible.
  */
 export function withApiLanguage(path: string, language: LanguageCode = apiLanguage): string {

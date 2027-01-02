@@ -164,7 +164,7 @@ describe('Spanish persisted state buckets', () => {
     expect(loaded.schemaVersion).toBe(4);
     expect(loaded.preferredLanguage).toBe('zh');
     expect(loaded.languageChosen).toBe(true);
-    expect(Object.keys(loaded.languages).sort()).toEqual(['es', 'ru', 'zh']);
+    expect(Object.keys(loaded.languages).sort()).toEqual(['es', 'fr', 'ru', 'zh']);
     expect(loaded.languages.zh.wordProgress['1'].status).toBe('known');
     expect(loaded.languages.zh.storyProgress['2'].percentComplete).toBe(50);
     expect(loaded.languages.zh.listeningMisses['201001'].missCount).toBe(2);
@@ -204,7 +204,7 @@ describe('Spanish persisted state buckets', () => {
     expect(loaded.schemaVersion).toBe(4);
     expect(loaded.preferredLanguage).toBe('ru');
     expect(loaded.languageChosen).toBe(true);
-    expect(Object.keys(loaded.languages).sort()).toEqual(['es', 'ru', 'zh']);
+    expect(Object.keys(loaded.languages).sort()).toEqual(['es', 'fr', 'ru', 'zh']);
     expect(loaded.languages.es).toEqual(EMPTY_ES_BUCKET);
     expect(loaded.languages.zh.wordProgress['1'].status).toBe('known');
     expect(loaded.languages.zh.dailyChallenge).toEqual(zhDaily);
@@ -491,8 +491,8 @@ describe('Spanish sync outbox and conflicts', () => {
   it('includes es in multi-language outboxes, normalizes legacy v2/v1, and reports pending languages', () => {
     const empty = createEmptyMultiOutbox(7);
     expect(empty.version).toBe(2);
-    expect(Object.keys(empty.languages).sort()).toEqual(['es', 'ru', 'zh']);
-    for (const code of ['zh', 'ru', 'es'] as const) {
+    expect(Object.keys(empty.languages).sort()).toEqual(['es', 'fr', 'ru', 'zh']);
+    for (const code of ['zh', 'ru', 'es', 'fr'] as const) {
       expect(empty.languages[code]).toMatchObject({
         userId: 7,
         nextSeq: 1,
@@ -513,7 +513,7 @@ describe('Spanish sync outbox and conflicts', () => {
       },
     };
     const normalizedV2 = normalizeMultiOutbox(v2Legacy);
-    expect(Object.keys(normalizedV2.languages).sort()).toEqual(['es', 'ru', 'zh']);
+    expect(Object.keys(normalizedV2.languages).sort()).toEqual(['es', 'fr', 'ru', 'zh']);
     expect(normalizedV2.languages.zh.settings?.value).toEqual({ theme: 'dark' });
     expect(normalizedV2.languages.es.wordProgress).toEqual({});
     expect(languagesWithPendingOutbox(normalizedV2)).toEqual(['zh']);

@@ -201,6 +201,20 @@ describe('pack catalog and manifests', () => {
     expect(descriptor.meta?.language).toBe('es');
   });
 
+  it('derives French number pack keys from the fr/seed number audio namespace', () => {
+    setApiLanguage('fr');
+    const keys = deriveNumberPackKeys('fr');
+    expect(keys.length).toBe(369);
+    expect(keys.every((key) => key.startsWith('fr/seed/audio/numbers/'))).toBe(true);
+    for (const key of keys) {
+      const rel = key.replace(/^fr\/seed\//, '');
+      expect(fs.existsSync(path.join(repoRoot, 'content/fr/seed', rel))).toBe(true);
+    }
+    const descriptor = numberPackDescriptor(null, 'fr');
+    expect(descriptor.packId).toBe('numbers-fr');
+    expect(descriptor.meta?.language).toBe('fr');
+  });
+
   it('derives community story keys from story audio plus cover', () => {
     const story = { ...testStories[0], coverKey: 'seed/covers/story.jpg' };
     const keys = communityStoryPackKeys(story);

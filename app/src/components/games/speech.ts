@@ -1,7 +1,7 @@
 /**
  * Browser speech-synthesis fallback used by game hooks when a dictionary word
  * or sentence has no stored audio clip. Language-aware: each language uses its
- * configured locale voices (`zh-CN`, `ru-RU`, `es-ES`).
+ * configured locale voices (`zh-CN`, `ru-RU`, `es-ES`, `fr-FR`).
  */
 import { languageConfig, type LanguageCode } from '../../lib/languages';
 
@@ -24,7 +24,7 @@ export function speakText(
     utterance.rate = rate;
     const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
     // Match voices by the locale's language subtag (`es-ES` -> `es`,
-    // `ru-RU` -> `ru`, `zh-CN` -> `zh`).
+    // `ru-RU` -> `ru`, `fr-FR` -> `fr`, `zh-CN` -> `zh`).
     const prefix = config.speech.locale.split('-')[0].toLowerCase();
     const preferredIds = new Set(config.speech.voices.map((voice) => voice.id));
     const match =

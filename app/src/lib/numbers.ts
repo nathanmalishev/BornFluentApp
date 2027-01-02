@@ -3,11 +3,11 @@
  *
  * Exact TypeScript port of `lib/language_app/numbers.ex`:
  * Mandarin number→Chinese conversion (standard, colloquial 两/shorthand,
- * digit-by-digit), Spanish cardinal number words (0..99,999), learner answer
- * parsing/matching (digits, Chinese characters, tone-less pinyin, or accent/
- * punctuation-insensitive Spanish words), deterministic number-round
- * generation, and deterministic sequence/hit-window validation for the Spot
- * Your Number game.
+ * digit-by-digit), Spanish and French cardinal number words (0..99,999),
+ * learner answer parsing/matching (digits, Chinese characters, tone-less
+ * pinyin, or accent/punctuation-insensitive Spanish/French words),
+ * deterministic number-round generation, and deterministic sequence/hit-window
+ * validation for the Spot Your Number game.
  *
  * Seeded randomness uses the exact Erlang/OTP exsss PRNG, and `phash2` used for
  * catalog sampling / spoken-variant selection / target positions is ported from
@@ -330,11 +330,13 @@ export function colloquial(number: number): string {
   return shortenTrailing(text, number);
 }
 
-type NumberLanguage = 'zh' | 'es';
+type NumberLanguage = 'zh' | 'es' | 'fr';
 
-/** Mirrors `Numbers.normalize_language/1`: Spanish (`es`) or Chinese fallback. */
+/** Mirrors `Numbers.normalize_language/1`: Spanish/French or Chinese fallback. */
 export function normalizeNumberLanguage(language: unknown): NumberLanguage {
-  return normalizeLanguage(language) === 'es' ? 'es' : 'zh';
+  const normalized = normalizeLanguage(language);
+  if (normalized === 'es' || normalized === 'fr') return normalized;
+  return 'zh';
 }
 
 // ---------------------------------------------------------------------------
@@ -595,11 +597,319 @@ export function spanishNumberMatches(number: number, answer: unknown): boolean {
   );
 }
 
+// ---------------------------------------------------------------------------
+// French number words 0..99,999
+// ---------------------------------------------------------------------------
+
+const FR_SMALL: Record<number, string> = {
+  0: 'zéro',
+  1: 'un',
+  2: 'deux',
+  3: 'trois',
+  4: 'quatre',
+  5: 'cinq',
+  6: 'six',
+  7: 'sept',
+  8: 'huit',
+  9: 'neuf',
+  10: 'dix',
+  11: 'onze',
+  12: 'douze',
+  13: 'treize',
+  14: 'quatorze',
+  15: 'quinze',
+  16: 'seize',
+};
+
+const FR_UNITS: Record<number, string> = {
+  1: 'un',
+  2: 'deux',
+  3: 'trois',
+  4: 'quatre',
+  5: 'cinq',
+  6: 'six',
+  7: 'sept',
+  8: 'huit',
+  9: 'neuf',
+};
+
+const FR_TENS: Record<number, string> = {
+  20: 'vingt',
+  30: 'trente',
+  40: 'quarante',
+  50: 'cinquante',
+  60: 'soixante',
+};
+
+const FR_SMALL_WORDS: Record<string, number> = {
+  zero: 0,
+  un: 1,
+  deux: 2,
+  trois: 3,
+  quatre: 4,
+  cinq: 5,
+  six: 6,
+  sept: 7,
+  huit: 8,
+  neuf: 9,
+  dix: 10,
+  onze: 11,
+  douze: 12,
+  treize: 13,
+  quatorze: 14,
+  quinze: 15,
+  seize: 16,
+};
+
+const FR_UNITS_WORDS: Record<string, number> = {
+  un: 1,
+  deux: 2,
+  trois: 3,
+  quatre: 4,
+  cinq: 5,
+  six: 6,
+  sept: 7,
+  huit: 8,
+  neuf: 9,
+};
+
+const FR_TENS_WORDS: Record<string, number> = {
+  vingt: 20,
+  trente: 30,
+  quarante: 40,
+  cinquante: 50,
+  soixante: 60,
+};
+
+function frenchUnder100(number: number): string {
+  if (number < 17) return FR_SMALL[number];
+  if (number < 20) return `dix-${FR_UNITS[number - 10]}`;
+  if (number < 70) {
+    const tens = Math.floor(number / 10) * 10;
+    const units = number % 10;
+    const base = FR_TENS[tens];
+    if (units === 0) return base;
+    if (units === 1) return `${base} et un`;
+    return `${base}-${FR_UNITS[units]}`;
+  }
+  if (number === 71) return 'soixante et onze';
+  if (number < 80) return `soixante-${frenchUnder100(number - 60)}`;
+  if (number === 80) return 'quatre-vingts';
+  return `quatre-vingt-${frenchUnder100(number - 80)}`;
+}
+
+function frenchUnder1000(number: number): string {
+  const hundreds = Math.floor(number / 100);
+  const rest = number % 100;
+  if (hundreds === 0) return frenchUnder100(rest);
+  if (hundreds === 1) {
+    return rest === 0 ? 'cent' : `cent ${frenchUnder100(rest)}`;
+  }
+  return rest === 0
+    ? `${FR_UNITS[hundreds]} cents`
+    : `${FR_UNITS[hundreds]} cent ${frenchUnder100(rest)}`;
+}
+
+/** Converts 0..99,999 to standard French cardinal words. */
+export function toFrenchWords(number: number): string {
+  if (!Number.isInteger(number) || number < 0) return String(number);
+  if (number === 0) return 'zéro';
+  if (number < 100) return frenchUnder100(number);
+  if (number < 1000) return frenchUnder1000(number);
+  if (number < 100_000) {
+    const thousands = Math.floor(number / 1000);
+    const rest = number % 1000;
+    const prefix =
+      thousands === 1
+        ? 'mille'
+        : `${frenchUnder100(thousands).replace(/vingts$/, 'vingt')} mille`;
+    return rest === 0 ? prefix : `${prefix} ${frenchUnder1000(rest)}`;
+  }
+  return String(number);
+}
+
+/** Accent- and punctuation-insensitive French word normalization. */
+export function normalizeFrenchWords(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Mn}+/gu, '')
+    .toLowerCase()
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .replace(/[^a-z0-9]+/gu, ' ')
+    .trim()
+    .replace(/\s+/gu, ' ');
+}
+
+function frenchParseUnder20(tokens: string[]): number | null {
+  if (tokens.length === 1) {
+    const value = FR_SMALL_WORDS[tokens[0]];
+    return value === undefined ? null : value;
+  }
+  if (tokens.length === 2 && tokens[0] === 'dix') {
+    const value = FR_UNITS_WORDS[tokens[1]];
+    if (value !== undefined && value >= 7 && value <= 9) return 10 + value;
+  }
+  return null;
+}
+
+function frenchParseQuatre(rest: string[]): number | null {
+  if (rest.length === 1 && (rest[0] === 'vingts' || rest[0] === 'vingt')) return 80;
+  if (rest[0] === 'vingts') return null;
+  if (rest[0] === 'vingt') {
+    const value = frenchParseUnder20(rest.slice(1));
+    if (value !== null && value >= 1 && value <= 19) return 80 + value;
+    return null;
+  }
+  return null;
+}
+
+function frenchParseUnder100(tokens: string[]): number | null {
+  if (tokens.length === 1 && tokens[0] === 'zero') return 0;
+  if (tokens.length === 1 && tokens[0] === 'quatre') return 4;
+  if (tokens.length >= 2 && tokens[0] === 'quatre') return frenchParseQuatre(tokens.slice(1));
+  if (tokens.length === 1 && tokens[0] === 'soixante') return 60;
+  if (
+    tokens.length === 3 &&
+    tokens[0] === 'soixante' &&
+    tokens[1] === 'et' &&
+    tokens[2] === 'un'
+  ) {
+    return 61;
+  }
+  if (
+    tokens.length === 3 &&
+    tokens[0] === 'soixante' &&
+    tokens[1] === 'et' &&
+    tokens[2] === 'onze'
+  ) {
+    return 71;
+  }
+  if (tokens.length >= 2 && tokens[0] === 'soixante') {
+    const value = frenchParseUnder20(tokens.slice(1));
+    if (value !== null && value >= 2 && value <= 19 && value !== 11) return 60 + value;
+    return null;
+  }
+  if (tokens.length >= 1 && FR_TENS_WORDS[tokens[0]] !== undefined) {
+    const base = FR_TENS_WORDS[tokens[0]];
+    const rest = tokens.slice(1);
+    if (rest.length === 0) return base;
+    if (rest.length === 2 && rest[0] === 'et' && rest[1] === 'un') return base + 1;
+    if (rest.length === 1) {
+      const unitValue = FR_UNITS_WORDS[rest[0]];
+      if (unitValue !== undefined && unitValue >= 2 && unitValue <= 9) {
+        return base + unitValue;
+      }
+      return null;
+    }
+    return null;
+  }
+  return frenchParseUnder20(tokens);
+}
+
+function frenchParseUnder1000(tokens: string[]): number | null {
+  if (tokens.length === 1 && tokens[0] === 'cent') return 100;
+  if (tokens.length === 1 && tokens[0] === 'cents') return null;
+  if (tokens.length >= 2 && tokens[0] === 'cent') {
+    const value = frenchParseUnder100(tokens.slice(1));
+    if (value !== null && value >= 1 && value <= 99) return 100 + value;
+    return null;
+  }
+  if (
+    tokens.length >= 2 &&
+    (tokens[1] === 'cent' || tokens[1] === 'cents')
+  ) {
+    const unitValue = FR_UNITS_WORDS[tokens[0]];
+    if (unitValue !== undefined && unitValue >= 2 && unitValue <= 9) {
+      const rest = tokens.slice(2);
+      if (rest.length === 0) return unitValue * 100;
+      if (tokens[1] === 'cent') {
+        const value = frenchParseUnder100(rest);
+        if (value !== null && value >= 1 && value <= 99) return unitValue * 100 + value;
+      }
+      return null;
+    }
+  }
+  const value = frenchParseUnder100(tokens);
+  if (value !== null && value >= 0 && value <= 99) return value;
+  return null;
+}
+
+function frenchParseThousandsMultiplier(tokens: string[]): number | null {
+  if (tokens.length === 0) return 1;
+  const value = frenchParseUnder100(tokens);
+  if (value !== null && value >= 1 && value <= 99) return value;
+  return null;
+}
+
+function frenchParseRemainder(tokens: string[]): number | null {
+  if (tokens.length === 0) return 0;
+  const value = frenchParseUnder1000(tokens);
+  if (value !== null && value >= 0 && value <= 999) return value;
+  return null;
+}
+
+function frenchParseTokens(tokens: string[]): number | null {
+  const milIndex = tokens.indexOf('mille');
+  if (milIndex === -1) return frenchParseRemainder(tokens);
+  const thousandsTokens = tokens.slice(0, milIndex);
+  const remainder = tokens.slice(milIndex + 1);
+  const multiplier = frenchParseThousandsMultiplier(thousandsTokens);
+  if (multiplier === null) return null;
+  const remainderValue = frenchParseRemainder(remainder);
+  if (remainderValue === null) return null;
+  const value = multiplier * 1000 + remainderValue;
+  return value <= 99_999 ? value : null;
+}
+
+function normalizeFrenchDigits(text: string): string {
+  return text
+    .replace(/[０-９]/gu, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - 0xff10 + '0'.charCodeAt(0)),
+    )
+    .replace(/，/g, ',')
+    .replace(/．/g, '.')
+    .replace(/　/g, ' ');
+}
+
+/** Parses digits or French number words into an integer, or null. */
+export function parseFrenchNumberAnswer(answer: unknown): number | null {
+  if (typeof answer !== 'string') return null;
+  const raw = normalizeFrenchDigits(answer).trim();
+  if (raw === '') return null;
+  if (/^\d+$/u.test(raw)) {
+    const parsed = Number(raw);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  if (/^\d{1,3}([.,\s\u00A0\u202F]\d{3})+$/u.test(raw)) {
+    const parsed = Number(raw.replace(/[.,\s\u00A0\u202F]/gu, ''));
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  const normalizedWords = normalizeFrenchWords(answer);
+  if (normalizedWords === '') return null;
+  return frenchParseTokens(normalizedWords.split(' ').filter(Boolean));
+}
+
+/** Accent- and punctuation-insensitive French number word matching. */
+export function frenchNumberMatches(number: number, answer: unknown): boolean {
+  if (!Number.isInteger(number) || number < 0 || typeof answer !== 'string') return false;
+  return (
+    parseFrenchNumberAnswer(answer) === number ||
+    normalizeFrenchWords(answer) === normalizeFrenchWords(toFrenchWords(number))
+  );
+}
+
+function latinNumberWords(number: number, language: 'es' | 'fr'): string {
+  return language === 'es' ? toSpanishWords(number) : toFrenchWords(number);
+}
+
 export function numberVariants(
   number: number,
   language: LanguageCode = 'zh',
 ): string[] {
-  if (normalizeNumberLanguage(language) === 'es') return [toSpanishWords(number)];
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es') return [toSpanishWords(number)];
+  if (normalized === 'fr') return [toFrenchWords(number)];
   const variants = [toChinese(number), colloquial(number), digitByDigit(number)].filter(
     (value) => value !== '',
   );
@@ -616,12 +926,15 @@ export function pinyinVariants(
   number: number,
   language: LanguageCode = 'zh',
 ): string[] {
-  if (normalizeNumberLanguage(language) === 'es') return [];
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es' || normalized === 'fr') return [];
   return numberVariants(number).map((variant) => toPinyin(variant));
 }
 
 export function toWords(number: number, language: LanguageCode = 'zh'): string {
-  if (normalizeNumberLanguage(language) === 'es') return toSpanishWords(number);
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es') return toSpanishWords(number);
+  if (normalized === 'fr') return toFrenchWords(number);
   return toChinese(number);
 }
 
@@ -699,7 +1012,9 @@ export function parseNumberAnswer(
   answer: unknown,
   language: LanguageCode = 'zh',
 ): number | null {
-  if (normalizeNumberLanguage(language) === 'es') return parseSpanishNumberAnswer(answer);
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es') return parseSpanishNumberAnswer(answer);
+  if (normalized === 'fr') return parseFrenchNumberAnswer(answer);
   if (typeof answer !== 'string') return null;
   const cleaned = answer.trim().replace(/[\s,。.、，!?！？]/gu, '');
   if (cleaned === '') return null;
@@ -730,9 +1045,9 @@ export function numberMatches(
   answer: unknown,
   language: LanguageCode = 'zh',
 ): boolean {
-  if (normalizeNumberLanguage(language) === 'es') {
-    return spanishNumberMatches(number, answer);
-  }
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es') return spanishNumberMatches(number, answer);
+  if (normalized === 'fr') return frenchNumberMatches(number, answer);
   if (!Number.isInteger(number) || typeof answer !== 'string') return false;
   const cleanedChinese = normalizeText(answer);
   const parsed = parseNumberAnswer(answer);
@@ -795,7 +1110,10 @@ function pickSpokenVariant(
   index: number,
   language: LanguageCode = 'zh',
 ): string {
-  if (normalizeNumberLanguage(language) === 'es') return toSpanishWords(number);
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es' || normalized === 'fr') {
+    return latinNumberWords(number, normalized);
+  }
   const bucket = phash2([seed, index]) % 3;
   let kind: string;
   if (bucket === 0) kind = toChinese(number);
@@ -822,8 +1140,9 @@ export function buildNumberRound(
   language: LanguageCode = 'zh',
 ): NumberRound {
   const normalizedSeed = normalizeNumberSeed(seed);
-  if (normalizeNumberLanguage(language) === 'es') {
-    const words = toSpanishWords(number);
+  const normalizedLanguage = normalizeNumberLanguage(language);
+  if (normalizedLanguage === 'es' || normalizedLanguage === 'fr') {
+    const words = latinNumberWords(number, normalizedLanguage);
     return {
       id: `${index}-${number}`,
       index,
@@ -973,7 +1292,8 @@ function hitWindowMs(durationMs: number): number {
 }
 
 function estimateDurationMs(spoken: string, language: LanguageCode = 'zh'): number {
-  if (normalizeNumberLanguage(language) === 'es') {
+  const normalized = normalizeNumberLanguage(language);
+  if (normalized === 'es' || normalized === 'fr') {
     return Math.max(700, 62 * Array.from(spoken).length + 350);
   }
   return Math.max(700, 180 * Array.from(spoken).length + 350);
@@ -1038,7 +1358,7 @@ export function spotRound(
       index,
       number,
       zhText: spoken,
-      pinyin: language === 'es' ? '' : toPinyin(spoken),
+      pinyin: language === 'es' || language === 'fr' ? '' : toPinyin(spoken),
       variants,
       target: number === target,
       durationMs,
@@ -1055,8 +1375,14 @@ export function spotRound(
     level: normalizedLevel,
     seed: normalizedSeed,
     target,
-    targetChinese: language === 'es' ? toSpanishWords(target) : toChinese(target),
-    targetPinyin: language === 'es' ? '' : toPinyin(toChinese(target)),
+    targetChinese:
+      language === 'es'
+        ? toSpanishWords(target)
+        : language === 'fr'
+          ? toFrenchWords(target)
+          : toChinese(target),
+    targetPinyin:
+      language === 'es' || language === 'fr' ? '' : toPinyin(toChinese(target)),
     total,
     items,
     totalDurationMs: items.length > 0 ? items[items.length - 1].hitDeadlineMs : 0,

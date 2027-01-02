@@ -454,7 +454,7 @@ function InvalidLanguagePage({ segment }: { segment: string }) {
   );
 }
 
-function LegacyCategoriesRedirect({ prefix }: { prefix: '' | '/zh' | '/ru' | '/es' }) {
+function LegacyCategoriesRedirect({ prefix }: { prefix: '' | '/zh' | '/ru' | '/es' | '/fr' }) {
   const location = useLocation();
   const base = prefix ? `${prefix}/vocab/tags` : '/vocab/tags';
   return <Navigate to={`${base}${location.search}`} replace />;
@@ -469,12 +469,12 @@ function CatchAllRoute() {
 
 type RouteEntry = { path: string; element: ReactNode };
 
-function routePath(prefix: '' | '/zh' | '/ru' | '/es', suffix: string): string {
+function routePath(prefix: '' | '/zh' | '/ru' | '/es' | '/fr', suffix: string): string {
   if (suffix === '/') return prefix || '/';
   return `${prefix}${suffix}`;
 }
 
-function studyRoutes(prefix: '' | '/zh' | '/ru' | '/es'): RouteEntry[] {
+function studyRoutes(prefix: '' | '/zh' | '/ru' | '/es' | '/fr'): RouteEntry[] {
   const p = (suffix: string) => routePath(prefix, suffix);
   const guarded = (element: ReactNode) => (
     <RequireLanguageChoice>{element}</RequireLanguageChoice>
@@ -588,6 +588,7 @@ export function AppRoutes() {
     ...studyRoutes('/zh'),
     ...studyRoutes('/ru'),
     ...studyRoutes('/es'),
+    ...studyRoutes('/fr'),
     { path: '*', element: <CatchAllRoute /> },
   ];
   return (

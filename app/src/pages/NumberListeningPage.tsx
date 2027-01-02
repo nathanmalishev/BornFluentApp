@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -111,7 +111,9 @@ function paramsMatch(
 
 export function NumberListeningPage() {
   const { recordActivity, language } = useApp();
+  const config = languageConfig(language);
   const isZh = language === 'zh';
+  const readingAid = config.features.readingAid;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -408,7 +410,7 @@ export function NumberListeningPage() {
               <p className="mt-1 text-sm text-base-content/65">
                 {isZh
                   ? '10 rounds. Numbers may be read in several valid ways; digits, Chinese characters, or pinyin are accepted.'
-                  : '10 rounds. Type the number you heard in digits or Spanish words (accents optional).'}
+                  : `10 rounds. Type the number you heard in digits or ${config.name} words (accents optional).`}
               </p>
             </section>
             <Link
@@ -557,7 +559,9 @@ export function NumberListeningPage() {
                       maxLength={60}
                       autoComplete="off"
                       placeholder={
-                        isZh ? 'e.g. 105, 一百零五, or yi bai ling wu' : 'e.g. 105 or ciento cinco'
+                        isZh
+                          ? 'e.g. 105, 一百零五, or yi bai ling wu'
+                          : `e.g. 105 or ${language === 'fr' ? 'cent cinq' : 'ciento cinco'}`
                       }
                       required
                       value={inputValue}
@@ -628,12 +632,12 @@ export function NumberListeningPage() {
                   <p id="numbers-correct-zh" className="text-sm font-medium text-primary">
                     {current.zhText}
                   </p>
-                  {current.pinyin ? (
+                  {readingAid && current.pinyin ? (
                     <p id="numbers-correct-pinyin" className="text-sm text-base-content/70">
                       {current.pinyin}
                     </p>
                   ) : null}
-                  {(language !== 'es' ||
+                  {(language === 'zh' ||
                     current.variants.length > 1 ||
                     (current.variants.length === 1 &&
                       current.variants[0] !== current.zhText)) && (
