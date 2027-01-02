@@ -790,3 +790,346 @@ export const testEsCommunityStories = [
     created_at: '2026-01-05T10:00:00Z',
   },
 ];
+
+// ---------------------------------------------------------------------------
+// French test fixtures (language-scoped IDs collide with Chinese/Russian/
+// Spanish on purpose; French has no separate reading aid, so `pinyin` holds
+// the plain surface/reading field used by tokens/dictionary entries).
+// ---------------------------------------------------------------------------
+
+function frEntry(
+  id: number,
+  simplified: string,
+  definitions: string[],
+  hskLevel: number,
+  pos: string | null = null,
+  audioKey: string | null = null,
+): DictionaryEntry {
+  return {
+    id,
+    simplified,
+    traditional: null,
+    pinyin: simplified,
+    definitions,
+    hskLevel,
+    pos,
+    frequencyRank: id,
+    audioKey,
+  };
+}
+
+export const testFrDictionary: DictionaryEntry[] = [
+  frEntry(1, 'bonjour', ['hello', 'good morning'], 1, 'interjection', 'fr/seed/audio/words/test-bonjour.mp3'),
+  frEntry(2, 'être', ['to be'], 1, 'verb', 'fr/seed/audio/words/test-etre.mp3'),
+  frEntry(3, 'maison', ['house', 'home'], 1, 'noun', 'fr/seed/audio/words/test-maison.mp3'),
+  frEntry(4, 'école', ['school'], 1, 'noun', 'fr/seed/audio/words/test-ecole.mp3'),
+  frEntry(5, 'enfant', ['child'], 1, 'noun', null),
+  frEntry(6, 'voyage', ['trip', 'journey'], 2, 'noun', null),
+  frEntry(7, 'histoire', ['story', 'history'], 2, 'noun', 'fr/seed/audio/words/test-histoire.mp3'),
+  frEntry(8, 'décision', ['decision'], 3, 'noun', null),
+  frEntry(9, 'bibliothèque', ['library'], 4, 'noun', null),
+  frEntry(10, 'attention', ['attention'], 5, 'noun', null),
+  frEntry(11, 'phare', ['lighthouse'], 6, 'noun', null),
+  frEntry(12, 'habiter', ['to live', 'to dwell'], 1, 'verb', 'fr/seed/audio/words/test-habiter.mp3'),
+];
+
+export const testFrDictionaryFile: DictionaryFile = {
+  schemaVersion: 1,
+  language: 'fr',
+  entries: testFrDictionary,
+};
+
+export const testFrForms = {
+  schemaVersion: 1,
+  language: 'fr',
+  forms: {
+    bonjour: 1,
+    être: 2,
+    suis: 2,
+    es: 2,
+    est: 2,
+    sommes: 2,
+    êtes: 2,
+    sont: 2,
+    étais: 2,
+    fus: 2,
+    maison: 3,
+    maisons: 3,
+    école: 4,
+    écoles: 4,
+    enfant: 5,
+    enfants: 5,
+    voyage: 6,
+    voyages: 6,
+    histoire: 7,
+    histoires: 7,
+    décision: 8,
+    décisions: 8,
+    bibliothèque: 9,
+    bibliothèques: 9,
+    attention: 10,
+    attentions: 10,
+    phare: 11,
+    phares: 11,
+    habiter: 12,
+    habite: 12,
+    habites: 12,
+    habitons: 12,
+    habitez: 12,
+    habitent: 12,
+  },
+};
+
+interface FrTokenSpec {
+  surface: string;
+  entryId: number | null;
+}
+
+interface FrSentenceSpec {
+  zh: string;
+  pinyin: string;
+  en: string;
+  speaker?: string;
+  tokens: FrTokenSpec[];
+}
+
+function frSentence(
+  id: number,
+  position: number,
+  spec: FrSentenceSpec,
+  slug: string,
+): Sentence {
+  let cursor = 0;
+  const tokens = spec.tokens.map((token, idx) => {
+    const found = spec.zh.indexOf(token.surface, cursor);
+    const charStart = found >= 0 ? found : cursor;
+    const charEnd = charStart + token.surface.length;
+    cursor = charEnd;
+    const entry =
+      token.entryId != null
+        ? testFrDictionary.find((item) => item.id === token.entryId) ?? null
+        : null;
+    return {
+      position: idx,
+      surface: token.surface,
+      pinyin: token.surface,
+      hskLevel: entry?.hskLevel ?? null,
+      charStart,
+      charEnd,
+      startMs: 100 + position * 1200 + idx * 300,
+      endMs: 100 + position * 1200 + idx * 300 + 280,
+      dictionaryEntryId: token.entryId,
+    };
+  });
+  return {
+    id,
+    position,
+    zhText: spec.zh,
+    pinyin: spec.pinyin,
+    enText: spec.en,
+    speaker: spec.speaker ?? 'narrator',
+    audioKey: `fr/seed/audio/${slug}/chapter-1/sentence-${position + 1}.mp3`,
+    englishAudioKey: `fr/seed/audio/${slug}/chapter-1/sentence-${position + 1}-en.mp3`,
+    audioStartMs: position * 1200,
+    audioEndMs: position * 1200 + 900,
+    tokens,
+  };
+}
+
+interface FrStorySpec {
+  id: number;
+  slug: string;
+  titleZh: string;
+  titleEn: string;
+  description: string;
+  hskLevel: number;
+  cast: NonNullable<Story['cast']>;
+  chapterTitleZh: string;
+  chapterTitleEn: string;
+  sentences: FrSentenceSpec[];
+}
+
+function makeFrStory(spec: FrStorySpec): Story {
+  const chapterId = spec.id * 100 + 1;
+  return {
+    id: spec.id,
+    slug: spec.slug,
+    titleZh: spec.titleZh,
+    titleEn: spec.titleEn,
+    description: spec.description,
+    hskLevel: spec.hskLevel,
+    source: 'seed',
+    status: 'published',
+    publishedAt: '2026-01-15T12:00:00Z',
+    cast: spec.cast,
+    coverKey: `fr/seed/covers/${spec.slug}.svg`,
+    coverUrl: `/covers/fr/${spec.slug}.svg`,
+    language: 'fr',
+    chapters: [
+      {
+        id: chapterId,
+        position: 0,
+        titleZh: spec.chapterTitleZh,
+        titleEn: spec.chapterTitleEn,
+        audioKey: `fr/seed/audio/${spec.slug}/chapter-1.mp3`,
+        audioDurationMs: 6000 + spec.sentences.length * 1200,
+        sentences: spec.sentences.map((sentence, index) =>
+          frSentence(chapterId * 1000 + index + 1, index, sentence, spec.slug),
+        ),
+      },
+    ],
+  };
+}
+
+export const testFrStories: Story[] = [
+  makeFrStory({
+    id: 1,
+    slug: 'fr1-1',
+    titleZh: 'Ma famille',
+    titleEn: 'My Family',
+    description: 'A simple story about a family and their home.',
+    hskLevel: 1,
+    cast: {
+      characters: [],
+      genders: { narrator: 'female' },
+      voices: { narrator: 'fr-FR-DeniseNeural' },
+    },
+    chapterTitleZh: 'Le matin',
+    chapterTitleEn: 'Morning',
+    sentences: [
+      {
+        zh: 'Bonjour, je suis une enfant.',
+        pinyin: 'Bonjour, je suis une enfant.',
+        en: 'Hello, I am a child.',
+        tokens: [
+          { surface: 'Bonjour', entryId: 1 },
+          { surface: 'je', entryId: null },
+          { surface: 'suis', entryId: 2 },
+          { surface: 'une', entryId: null },
+          { surface: 'enfant', entryId: 5 },
+        ],
+      },
+      {
+        zh: "J'habite dans une maison.",
+        pinyin: "J'habite dans une maison.",
+        en: 'I live in a house.',
+        tokens: [
+          { surface: 'J', entryId: null },
+          { surface: 'habite', entryId: 12 },
+          { surface: 'dans', entryId: null },
+          { surface: 'une', entryId: null },
+          { surface: 'maison', entryId: 3 },
+        ],
+      },
+    ],
+  }),
+  makeFrStory({
+    id: 2,
+    slug: 'fr1-2',
+    titleZh: 'Une journée à l’école',
+    titleEn: 'A Day at School',
+    description: 'A teacher and a student share a simple day at school.',
+    hskLevel: 1,
+    cast: {
+      characters: ['professeur', 'étudiante'],
+      genders: { narrator: 'female', professeur: 'male', étudiante: 'female' },
+      voices: {
+        narrator: 'fr-FR-DeniseNeural',
+        professeur: 'fr-FR-HenriNeural',
+        étudiante: 'fr-FR-EloiseNeural',
+      },
+    },
+    chapterTitleZh: 'En classe',
+    chapterTitleEn: 'In Class',
+    sentences: [
+      {
+        zh: 'Bonjour, je suis une étudiante.',
+        pinyin: 'Bonjour, je suis une étudiante.',
+        en: 'Hello, I am a student.',
+        speaker: 'étudiante',
+        tokens: [
+          { surface: 'Bonjour', entryId: 1 },
+          { surface: 'je', entryId: null },
+          { surface: 'suis', entryId: 2 },
+          { surface: 'une', entryId: null },
+          { surface: 'étudiante', entryId: null },
+        ],
+      },
+      {
+        zh: 'Bonjour, je suis le professeur.',
+        pinyin: 'Bonjour, je suis le professeur.',
+        en: 'Hello, I am the teacher.',
+        speaker: 'professeur',
+        tokens: [
+          { surface: 'Bonjour', entryId: 1 },
+          { surface: 'je', entryId: null },
+          { surface: 'suis', entryId: 2 },
+          { surface: 'le', entryId: null },
+          { surface: 'professeur', entryId: null },
+        ],
+      },
+    ],
+  }),
+  makeFrStory({
+    id: 3,
+    slug: 'fr2-1',
+    titleZh: 'Un voyage',
+    titleEn: 'A Trip',
+    description: 'A level two story about a trip and a story at home.',
+    hskLevel: 2,
+    cast: {
+      characters: ['ami'],
+      genders: { narrator: 'female', ami: 'male' },
+      voices: { narrator: 'fr-FR-EloiseNeural', ami: 'fr-FR-HenriNeural' },
+    },
+    chapterTitleZh: 'Le voyage',
+    chapterTitleEn: 'The Trip',
+    sentences: [
+      {
+        zh: 'Un voyage à la nouvelle école.',
+        pinyin: 'Un voyage à la nouvelle école.',
+        en: 'A trip to the new school.',
+        speaker: 'narrator',
+        tokens: [
+          { surface: 'Un', entryId: null },
+          { surface: 'voyage', entryId: 6 },
+          { surface: 'à', entryId: null },
+          { surface: 'la', entryId: null },
+          { surface: 'nouvelle', entryId: null },
+          { surface: 'école', entryId: 4 },
+        ],
+      },
+      {
+        zh: 'Une histoire de la maison.',
+        pinyin: 'Une histoire de la maison.',
+        en: 'A story of the house.',
+        speaker: 'ami',
+        tokens: [
+          { surface: 'Une', entryId: null },
+          { surface: 'histoire', entryId: 7 },
+          { surface: 'de', entryId: null },
+          { surface: 'la', entryId: null },
+          { surface: 'maison', entryId: 3 },
+        ],
+      },
+    ],
+  }),
+];
+
+export const testFrCatalog: Catalog = {
+  schemaVersion: 1,
+  language: 'fr',
+  generatedAt: '2026-01-15T12:00:00Z',
+  stories: testFrStories,
+};
+
+export const testFrCommunityStories = [
+  {
+    story: { ...testFrStories[2], id: 9301, source: 'custom' },
+    author_username: 'fr_author',
+    word_list: ['bonjour', 'maison'],
+    upvotes_count: 4,
+    upvoted: false,
+    created_at: '2026-01-05T10:00:00Z',
+  },
+];

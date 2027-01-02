@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Validates the bundled Chinese/Russian/Spanish content counts and metadata.
+ * Validates the bundled Chinese/Russian/Spanish/French content counts and metadata.
  * Run after `node scripts/build-content.mjs --language all`.
  */
 import fs from 'node:fs';
@@ -18,6 +18,8 @@ const ruStories = readJson('content/ru/stories.json').stories;
 const ruWords = readJson('content/ru/words.json');
 const esStories = readJson('content/es/stories.json').stories;
 const esWords = readJson('content/es/words.json');
+const frStories = readJson('content/fr/stories.json').stories;
+const frWords = readJson('content/fr/words.json');
 const zhChapters = zhStories.reduce((n, s) => n + (s.chapters || []).length, 0);
 const zhSentences = zhStories.reduce(
   (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
@@ -78,6 +80,44 @@ const esTokens = esStories.reduce(
 const esForms = esWords.reduce((n, w) => n + (w.forms || []).length, 0);
 const esCovers = countFiles(path.join(root, 'content/es/seed/covers'));
 const esSeedFiles = countFiles(path.join(root, 'content/es/seed'));
+
+const frChapters = frStories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const frSentences = frStories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const frTokens = frStories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) =>
+        m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
+const frForms = frWords.reduce((n, w) => n + (w.forms || []).length, 0);
+const frCovers = countFiles(path.join(root, 'content/fr/seed/covers'));
+const frSeedFiles = countFiles(path.join(root, 'content/fr/seed'));
+
+assert(frStories.length === 19, `Expected 19 FR stories, got ${frStories.length}`);
+assert(frChapters === 57, `Expected 57 FR chapters, got ${frChapters}`);
+assert(frSentences === 285, `Expected 285 FR sentences, got ${frSentences}`);
+assert(frTokens === 2975, `Expected 2975 FR tokens, got ${frTokens}`);
+assert(frWords.length === 520, `Expected 520 FR dictionary entries, got ${frWords.length}`);
+assert(frForms === 4685, `Expected 4685 FR forms, got ${frForms}`);
+assert(frCovers === 19, `Expected 19 FR covers, got ${frCovers}`);
+assert(frSeedFiles === 1535, `Expected 1535 FR seed files, got ${frSeedFiles}`);
+assert(fs.existsSync(path.join(root, 'content/fr/ATTRIBUTION.md')), 'Missing content/fr/ATTRIBUTION.md');
+assert(
+  fs.existsSync(path.join(root, 'app/public/content/fr/ATTRIBUTION.md')),
+  'Missing app/public/content/fr/ATTRIBUTION.md',
+);
+assert(
+  fs.readFileSync(path.join(root, 'app/public/content/fr/ATTRIBUTION.md'), 'utf8') ===
+    fs.readFileSync(path.join(root, 'content/fr/ATTRIBUTION.md'), 'utf8'),
+  'Bundled FR ATTRIBUTION.md must match content/fr/ATTRIBUTION.md',
+);
 
 assert(esStories.length === 37, `Expected 37 ES stories, got ${esStories.length}`);
 assert(esChapters === 111, `Expected 111 ES chapters, got ${esChapters}`);
@@ -447,6 +487,189 @@ for (const [form, entryId] of Object.entries(esFormsFile.forms)) {
 const esBuiltCovers = countFiles(path.join(root, 'app/public/covers/es'));
 assert(esBuiltCovers === 37, `Expected 37 bundled ES covers, got ${esBuiltCovers}`);
 
+const frCatalog = readJson('app/public/content/fr/catalog.json');
+const frDictionary = readJson('app/public/content/fr/dictionary.json');
+const frFormsFile = readJson('app/public/content/fr/forms.json');
+assert(frCatalog.language === 'fr', 'Built FR catalog must be marked language fr');
+assert(frCatalog.stories.length === 19, 'Built FR catalog must contain 19 stories');
+assert(
+  frCatalog.stories.every((story, index) => story.id === index + 1),
+  'Built FR catalog story IDs must be sequential from 1',
+);
+assert(
+  frCatalog.stories.map((story) => story.slug).join(',') ===
+    frStories.map((story) => story.slug).join(','),
+  'Built FR catalog story order must match the source manifest',
+);
+const frBuiltChapters = frCatalog.stories.reduce((n, s) => n + (s.chapters || []).length, 0);
+const frBuiltSentences = frCatalog.stories.reduce(
+  (n, s) => n + (s.chapters || []).reduce((m, c) => m + (c.sentences || []).length, 0),
+  0,
+);
+const frBuiltTokens = frCatalog.stories.reduce(
+  (n, s) =>
+    n +
+    (s.chapters || []).reduce(
+      (m, c) =>
+        m + (c.sentences || []).reduce((k, se) => k + (se.tokens || []).length, 0),
+      0,
+    ),
+  0,
+);
+assert(frBuiltChapters === 57, `Expected 57 bundled FR chapters, got ${frBuiltChapters}`);
+assert(frBuiltSentences === 285, `Expected 285 bundled FR sentences, got ${frBuiltSentences}`);
+assert(frBuiltTokens === 2975, `Expected 2975 bundled FR tokens, got ${frBuiltTokens}`);
+const FR_VOICE_GENDERS = {
+  'fr-FR-DeniseNeural': 'female',
+  'fr-FR-EloiseNeural': 'female',
+  'fr-FR-HenriNeural': 'male',
+};
+const frVoiceGender = (voice) => FR_VOICE_GENDERS[String(voice || '')] ?? null;
+for (const story of frCatalog.stories) {
+  assert(
+    story.language === 'fr' && story.coverUrl && story.coverKey,
+    `FR story ${story.slug}: every bundled story must have a cover`,
+  );
+  const builtCover = path.join(root, 'app/public', String(story.coverUrl).replace(/^\//, ''));
+  assert(fs.existsSync(builtCover), `FR story ${story.slug}: missing built cover ${story.coverUrl}`);
+  assert(String(story.coverKey).startsWith('fr/seed/'), `FR story ${story.slug}: coverKey must use fr/seed/`);
+  const sourceCover = String(story.coverKey).replace(/^fr\/seed\//, '');
+  assert(
+    fs.existsSync(path.join(root, 'content/fr/seed', sourceCover)),
+    `FR story ${story.slug}: missing source cover ${story.coverKey}`,
+  );
+  const audioKeys = [];
+  for (const chapter of story.chapters || []) {
+    assert(
+      typeof chapter.audioKey === 'string' && chapter.audioKey.startsWith('fr/seed/'),
+      `FR story ${story.slug}: every chapter must have an fr/seed audioKey`,
+    );
+    audioKeys.push(chapter.audioKey);
+    for (const sentence of chapter.sentences || []) {
+      assert(
+        typeof sentence.audioKey === 'string' && sentence.audioKey.startsWith('fr/seed/'),
+        `FR story ${story.slug}: every sentence must have an fr/seed audioKey`,
+      );
+      assert(
+        typeof sentence.englishAudioKey === 'string' &&
+          sentence.englishAudioKey.startsWith('fr/seed/'),
+        `FR story ${story.slug}: every sentence must have an fr/seed englishAudioKey`,
+      );
+      audioKeys.push(sentence.audioKey, sentence.englishAudioKey);
+      assert(
+        sentence.tokens.every((token) => typeof token.dictionaryEntryId === 'number'),
+        `FR story ${story.slug}: every token must map to a dictionary entry`,
+      );
+      assert(sentence.pinyin && sentence.enText, `FR story ${story.slug}: sentence needs reading + English`);
+    }
+  }
+  assert(audioKeys.length > 0, `FR story ${story.slug}: every bundled story must have audio`);
+  for (const key of audioKeys) {
+    assert(key.startsWith('fr/seed/'), `FR story ${story.slug}: audio key must use fr/seed/: ${key}`);
+    const rel = key.replace(/^fr\/seed\//, '');
+    assert(
+      fs.existsSync(path.join(root, 'content/fr/seed', rel)),
+      `FR story ${story.slug}: missing audio file ${key}`,
+    );
+  }
+  const cast = story.cast || {};
+  const voices = cast.voices || {};
+  const genders = cast.genders || {};
+  const speakers = new Set();
+  for (const chapter of story.chapters || []) {
+    for (const sentence of chapter.sentences || []) {
+      speakers.add(sentence.speaker || 'narrator');
+    }
+  }
+  for (const speaker of speakers) {
+    assert(
+      speaker === 'narrator' || (cast.characters || []).includes(speaker),
+      `FR story ${story.slug}: invalid speaker ${speaker}`,
+    );
+    const voice = voices[speaker];
+    assert(voice, `FR story ${story.slug}: speaker ${speaker} has no voice`);
+    const expected = genders[speaker];
+    const actual = frVoiceGender(voice);
+    assert(
+      actual !== null,
+      `FR story ${story.slug}: voice ${voice} is not an allowed French voice`,
+    );
+    assert(
+      !expected || expected === actual,
+      `FR story ${story.slug}: voice gender mismatch for ${speaker}`,
+    );
+  }
+  assert(
+    new Set([...speakers].map((speaker) => voices[speaker])).size === speakers.size,
+    `FR story ${story.slug}: speakers share a voice`,
+  );
+}
+assert(frDictionary.language === 'fr', 'Built FR dictionary must be marked language fr');
+assert(frDictionary.entries.length === 520, 'Built FR dictionary must contain 520 entries');
+assert(
+  frDictionary.entries.every(
+    (entry) => typeof entry.audioKey === 'string' && entry.audioKey.startsWith('fr/seed/audio/words/'),
+  ),
+  'FR dictionary audio keys must use fr/seed/audio/words/',
+);
+for (const entry of frDictionary.entries) {
+  const rel = entry.audioKey.replace(/^fr\/seed\//, '');
+  assert(
+    fs.existsSync(path.join(root, 'content/fr/seed', rel)),
+    `FR dictionary entry ${entry.simplified}: missing audio file ${entry.audioKey}`,
+  );
+  assert(entry.hskLevel >= 1 && entry.hskLevel <= 6, `FR dictionary entry ${entry.simplified}: CEFR level must be 1..6`);
+}
+assert(Object.keys(frFormsFile.forms).length === 4676, 'Built FR forms lookup must contain 4676 keys');
+const normalizeFrForm = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFC');
+for (const entry of frDictionary.entries) {
+  assert(
+    frFormsFile.forms[normalizeFrForm(entry.simplified)] === entry.id,
+    `FR forms lookup must resolve headword ${entry.simplified} to ${entry.id}`,
+  );
+}
+const frEntryIds = new Set(frDictionary.entries.map((entry) => entry.id));
+for (const [form, entryId] of Object.entries(frFormsFile.forms)) {
+  assert(
+    Number.isInteger(entryId) && frEntryIds.has(entryId),
+    `FR forms lookup ${form} must map to a valid dictionary entry id`,
+  );
+}
+for (const story of frCatalog.stories) {
+  for (const chapter of story.chapters || []) {
+    for (const sentence of chapter.sentences || []) {
+      for (const token of sentence.tokens || []) {
+        assert(
+          frEntryIds.has(token.dictionaryEntryId),
+          `FR story ${story.slug}: token ${token.surface} references unknown dictionary entry ${token.dictionaryEntryId}`,
+        );
+      }
+    }
+  }
+}
+for (const word of frWords) {
+  const normalizedHeadword = normalizeFrForm(word.simplified);
+  assert(
+    frFormsFile.forms[normalizedHeadword] != null,
+    `FR source headword ${word.simplified} missing from built forms lookup`,
+  );
+  for (const form of word.forms || []) {
+    const surface = typeof form === 'string' ? form : form?.surface;
+    if (typeof surface !== 'string' || surface.trim() === '') continue;
+    const normalizedForm = normalizeFrForm(surface);
+    assert(
+      frFormsFile.forms[normalizedForm] != null,
+      `FR source form ${surface} missing from built forms lookup`,
+    );
+  }
+}
+const frBuiltCovers = countFiles(path.join(root, 'app/public/covers/fr'));
+assert(frBuiltCovers === 19, `Expected 19 bundled FR covers, got ${frBuiltCovers}`);
+
 console.log(
   JSON.stringify(
     {
@@ -472,6 +695,14 @@ console.log(
       esForms: 3939,
       esCovers,
       esSeedFiles,
+      frStories: frStories.length,
+      frChapters: frBuiltChapters,
+      frSentences: frBuiltSentences,
+      frTokens: frBuiltTokens,
+      frDictionary: frDictionary.entries.length,
+      frForms: 4676,
+      frCovers: frBuiltCovers,
+      frSeedFiles,
     },
     null,
     2,

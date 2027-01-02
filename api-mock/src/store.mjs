@@ -39,22 +39,34 @@ export const ES_VOICES = [
 export const ES_VOICE_IDS = new Set(ES_VOICES.map((voice) => voice.id));
 export const ES_DEFAULT_VOICE = 'es-ES-ElviraNeural';
 
+export const FR_VOICES = [
+  { id: 'fr-FR-DeniseNeural', label: 'Denise · warm female' },
+  { id: 'fr-FR-EloiseNeural', label: 'Eloise · clear female' },
+  { id: 'fr-FR-HenriNeural', label: 'Henri · friendly male' },
+];
+
+export const FR_VOICE_IDS = new Set(FR_VOICES.map((voice) => voice.id));
+export const FR_DEFAULT_VOICE = 'fr-FR-DeniseNeural';
+
 const VOICES_BY_LANGUAGE = {
   zh: VOICES,
   ru: RU_VOICES,
   es: ES_VOICES,
+  fr: FR_VOICES,
 };
 
 const VOICE_IDS_BY_LANGUAGE = {
   zh: VOICE_IDS,
   ru: RU_VOICE_IDS,
   es: ES_VOICE_IDS,
+  fr: FR_VOICE_IDS,
 };
 
 const DEFAULT_VOICE_BY_LANGUAGE = {
   zh: DEFAULT_VOICE,
   ru: RU_DEFAULT_VOICE,
   es: ES_DEFAULT_VOICE,
+  fr: FR_DEFAULT_VOICE,
 };
 
 export function voicesForLanguage(language) {
@@ -72,7 +84,7 @@ export function defaultVoiceForLanguage(language) {
 export function voiceLabel(languageOrId, maybeVoiceId) {
   const voiceId = maybeVoiceId === undefined ? languageOrId : maybeVoiceId;
   const pool =
-    maybeVoiceId === undefined ? [...VOICES, ...RU_VOICES, ...ES_VOICES] : voicesForLanguage(languageOrId);
+    maybeVoiceId === undefined ? [...VOICES, ...RU_VOICES, ...ES_VOICES, ...FR_VOICES] : voicesForLanguage(languageOrId);
   const match = pool.find((voice) => voice.id === voiceId);
   return match ? match.label : String(voiceId ?? '');
 }
@@ -168,7 +180,7 @@ function normalizeStore(raw) {
           .filter((entry) => entry && Number.isInteger(entry.storyId))
           .map((entry) => ({
             storyId: entry.storyId,
-            language: ['zh', 'ru', 'es'].includes(entry.language) ? entry.language : 'zh',
+            language: ['zh', 'ru', 'es', 'fr'].includes(entry.language) ? entry.language : 'zh',
             deletedAt: typeof entry.deletedAt === 'string' ? entry.deletedAt : null,
           }))
       : [],

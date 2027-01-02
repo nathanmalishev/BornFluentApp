@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { languagePath, type LanguageCode } from '../lib/languages';
+import { languageConfig, languagePath, type LanguageCode } from '../lib/languages';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
@@ -128,6 +128,7 @@ function chineseOptionDisplay(
 
 export function DailyChallengePage() {
   const { user, dictionary, catalog, wordProgress, settings, recordActivity, language } = useApp();
+  const readingAid = languageConfig(language).features.readingAid;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -625,6 +626,7 @@ export function DailyChallengePage() {
                             </span>
                           )}
                           {!compact &&
+                            readingAid &&
                             option.sublabel &&
                             (question.type === 'cloze' ||
                               question.type === 'tone' ||
@@ -682,10 +684,14 @@ export function DailyChallengePage() {
                               </span>
                               {targetEntry && (
                                 <>
-                                  {' '}
-                                  <span className="font-semibold text-primary">
-                                    {targetEntry.pinyin}
-                                  </span>{' '}
+                                  {readingAid && (
+                                    <>
+                                      {' '}
+                                      <span className="font-semibold text-primary">
+                                        {targetEntry.pinyin}
+                                      </span>
+                                    </>
+                                  )}{' '}
                                   <span className="text-base-content/60">
                                     — {formatDailyDefinition(targetEntry)}
                                   </span>

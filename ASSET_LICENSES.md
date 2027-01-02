@@ -84,6 +84,20 @@ for the full notice and the license links for upstream candidates that must be
 attributed if the fixture is later replaced with production Spanish dictionary
 data. No third-party non-free Spanish assets are bundled.
 
+## French learning content
+
+The bundled French starter dataset (`content/fr/`, `app/public/content/fr/`,
+and `app/public/covers/fr/`) is an **original, hand-curated development
+fixture** created for this repository; it is not a bulk export of a dictionary
+or frequency corpus. It is distributed under the project's BornFluent
+Source-Available License, Version 1.1. `frequency_rank` values use a
+deterministic curated fixture ordering with no external frequency corpus
+bundled; see `content/fr/ATTRIBUTION.md` (copied to
+`app/public/content/fr/ATTRIBUTION.md`) for the full notice, audio voice
+details, and the license links for upstream candidates that must be attributed
+if the fixture is later replaced with production French dictionary data. No
+third-party non-free French assets are bundled.
+
 ## Story text, cover artwork, and audio
 
 - Story text, exercises, and vocabulary entries in `content/` and the generated
@@ -93,9 +107,9 @@ data. No third-party non-free Spanish assets are bundled.
   Source-Available License, Version 1.1 (dictionary definitions remain under
   their upstream CC BY-SA 4.0 license as noted above).
 - Story cover images (`app/public/covers/**/*.svg`, `content/seed/covers/`,
-  `content/ru/seed/covers/`, `content/es/seed/covers/`) are original SVG artwork generated for BornFluent
+  `content/ru/seed/covers/`, `content/es/seed/covers/`, `content/fr/seed/covers/`) are original SVG artwork generated for BornFluent
   and distributed under the BornFluent Source-Available License, Version 1.1.
-- Word and story audio (`content/seed/audio/`, `content/ru/seed/audio/`, `content/es/seed/audio/`) was
+- Word and story audio (`content/seed/audio/`, `content/ru/seed/audio/`, `content/es/seed/audio/`, `content/fr/seed/audio/`) was
   synthesized for BornFluent with Azure AI Speech neural voices under the
   operator's Azure account, and is distributed under the BornFluent
   Source-Available License, Version 1.1. No third-party non-free recordings or

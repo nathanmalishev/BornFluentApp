@@ -97,9 +97,11 @@ export function WordSheet({ wordSheet, signedIn, status, onClose, onMark }: Word
                   displaySurface
                 )}
               </h2>
-              <span id="word-sheet-pinyin" className="text-base text-base-content/65">
-                {wordSheet.pinyin}
-              </span>
+              {config.features.readingAid && (
+                <span id="word-sheet-pinyin" className="text-base text-base-content/65">
+                  {wordSheet.pinyin}
+                </span>
+              )}
               {wordSheet.hskLevel != null && (
                 <span
                   id="word-sheet-hsk"

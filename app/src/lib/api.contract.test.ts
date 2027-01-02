@@ -392,6 +392,59 @@ describe.runIf(run)('mobile API contract', () => {
     }
   });
 
+  it('French language parameter: catalog, dictionary, manifest, listening, practice, sync', async () => {
+    setApiLanguage('fr');
+    try {
+      const catalog = await api.catalog();
+      expect(catalog.stories.length).toBe(19);
+      expect((catalog.stories[0] as any).language).toBe('fr');
+      expect(catalog.stories[0].id).toBe(1);
+      expect(catalog.stories[0].slug).toBe('fr1-1');
+      expect(catalog.stories[0].hskLevel).toBe(1);
+      expect(Array.from(new Set(catalog.stories.map((story) => story.hskLevel))).sort()).toEqual([
+        1, 2, 3, 4, 5, 6,
+      ]);
+
+      const dictionary = await api.dictionary();
+      expect(dictionary.entries.length).toBe(520);
+      expect(dictionary.entries[0].simplified).toBe('de');
+      expect(dictionary.entries.some((entry) => entry.simplified === 'bonjour')).toBe(true);
+      expect(
+        dictionary.entries.every(
+          (entry) =>
+            typeof entry.audioKey === 'string' &&
+            entry.audioKey.startsWith('fr/seed/audio/words/'),
+        ),
+      ).toBe(true);
+
+      const manifest = await api.mediaManifest();
+      expect(manifest.manifest?.keys.length).toBe(1535);
+      expect(manifest.manifest?.keys.every((key) => key.key.startsWith('fr/seed/'))).toBe(
+        true,
+      );
+      expect(mediaUrl('fr/seed/covers/fr1-1.svg')).toContain('/api/v1/media/fr/seed/');
+      expect(mediaUrl('fr/seed/covers/fr1-1.svg')).not.toContain('language=');
+
+      const misses = await api.listeningMisses();
+      expect(Object.keys(misses.missed_counts).sort()).toEqual(['1', '2', '3', '4', '5', '6']);
+
+      const config = await api.practiceConfig();
+      expect(config.enabled).toBe(false);
+
+      const sync = await api.getSync();
+      expect(Array.isArray(sync.wordProgress)).toBe(true);
+      expect(Array.isArray(sync.storyProgress)).toBe(true);
+
+      const unknown = await fetch(apiUrl('/api/v1/catalog?language=xx'));
+      expect(unknown.status).toBe(422);
+      const unknownBody = await unknown.json();
+      expect(unknownBody.error.code).toBe('validation_error');
+      expect(unknownBody.error.fields.language).toBeTruthy();
+    } finally {
+      setApiLanguage('zh');
+    }
+  });
+
   it('moderation + account deletion: report, block filtering, delete guards, confirm/token invalidation', async () => {
     const username = `contract_${Date.now().toString(36)}_${Math.floor(Math.random() * 10_000)}`;
     const reg = await api.register({

@@ -182,6 +182,15 @@ function importCopy(language: LanguageCode): ImportCopy {
       invalid: 'No words were imported. Make sure each entry contains Spanish letters.',
     };
   }
+  if (language === 'fr') {
+    return {
+      instruction: 'Paste French words separated by commas and choose zero or more tags.',
+      label: 'French words',
+      placeholder: 'bonjour, mère, maison',
+      empty: 'Enter at least one French word separated by commas.',
+      invalid: 'No words were imported. Make sure each entry contains French letters or accents.',
+    };
+  }
   return {
     instruction: 'Paste Chinese words separated by commas and choose zero or more tags.',
     label: 'Chinese words',
@@ -194,6 +203,7 @@ function importCopy(language: LanguageCode): ImportCopy {
 function vocabSearchPlaceholder(language: LanguageCode): string {
   if (language === 'ru') return 'Cyrillic, stress marks, or English';
   if (language === 'es') return 'Spanish, stress marks, or English';
+  if (language === 'fr') return 'French or English';
   return 'Hanzi, pinyin, or English';
 }
 
@@ -257,7 +267,7 @@ const VocabCard = memo(function VocabCard({
                 displayWord
               )}
             </h3>
-            {entry.pinyin && entry.pinyin !== '' && (
+            {config.features.readingAid && entry.pinyin && entry.pinyin !== '' && (
               <span className="text-sm font-medium text-primary/90">{entry.pinyin}</span>
             )}
           </div>

@@ -438,9 +438,11 @@ export function AccountPage() {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">Settings</span>
                 <span className="block text-xs text-base-content/55">
-                  {config.levelScheme === 'cefr'
-                    ? 'Stress marks, theme, font size, and audio'
-                    : 'Pinyin, theme, font size, and audio'}
+                  {config.levelScheme !== 'cefr'
+                    ? 'Pinyin, theme, font size, and audio'
+                    : config.features.readingAid
+                      ? 'Stress marks, theme, font size, and audio'
+                      : 'Theme, font size, and audio'}
                 </span>
               </span>
               <Icon name="hero-chevron-right" className="size-4 shrink-0 text-base-content/35" />

@@ -190,32 +190,34 @@ export function SettingsSheet({
         </div>
 
         <div className="mt-4 space-y-5">
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium">{config.features.readingAidLabel}</h3>
-              <span className="text-xs text-base-content/50">
-                {pinyinModeLabel(settings.pinyinMode, language)}
-              </span>
-            </div>
-            <div
-              className="grid grid-cols-3 gap-1 rounded-xl bg-base-200/70 p-1"
-              role="group"
-              aria-label={`${config.features.readingAidLabel} mode`}
-            >
-              {(['off', 'smart', 'full'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  id={`pinyin-mode-${mode}`}
-                  onClick={() => onUpdate({ pinyinMode: mode })}
-                  aria-pressed={settings.pinyinMode === mode ? 'true' : 'false'}
-                  className={segmentClass(settings.pinyinMode === mode)}
-                >
-                  {mode === 'off' ? 'Off' : mode === 'smart' ? 'Smart' : 'Full'}
-                </button>
-              ))}
-            </div>
-          </section>
+          {config.features.readingAid && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-medium">{config.features.readingAidLabel}</h3>
+                <span className="text-xs text-base-content/50">
+                  {pinyinModeLabel(settings.pinyinMode, language)}
+                </span>
+              </div>
+              <div
+                className="grid grid-cols-3 gap-1 rounded-xl bg-base-200/70 p-1"
+                role="group"
+                aria-label={`${config.features.readingAidLabel} mode`}
+              >
+                {(['off', 'smart', 'full'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    id={`pinyin-mode-${mode}`}
+                    onClick={() => onUpdate({ pinyinMode: mode })}
+                    aria-pressed={settings.pinyinMode === mode ? 'true' : 'false'}
+                    className={segmentClass(settings.pinyinMode === mode)}
+                  >
+                    {mode === 'off' ? 'Off' : mode === 'smart' ? 'Smart' : 'Full'}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {config.features.tones && (
             <section className="flex items-center justify-between gap-4">

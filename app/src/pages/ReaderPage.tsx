@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { languagePath } from '../lib/languages';
+import { languageConfig, languagePath } from '../lib/languages';
 import { AppShell } from '../components/AppShell';
 import { Icon } from '../components/Icon';
 import { useApp, type WordStatus } from '../lib/store';
@@ -1607,7 +1607,7 @@ function ReaderScreen({ story }: { story: Story }) {
       <div
         id="reader-page"
         className="flex min-h-[60dvh] flex-col gap-2"
-        data-pinyin-mode={settings.pinyinMode}
+        data-pinyin-mode={languageConfig(language).features.readingAid ? settings.pinyinMode : 'off'}
         data-show-english={settings.showEnglish ? 'true' : 'false'}
         data-tone-colors={language === 'zh' && settings.toneColors ? 'true' : 'false'}
         data-theme={settings.theme}

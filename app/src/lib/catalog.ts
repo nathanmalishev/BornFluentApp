@@ -26,7 +26,7 @@ export interface DictionaryIndex {
 
 export interface FormsIndex {
   language: LanguageCode;
-  /** Normalized surface form → dictionary entry id (Russian/Spanish). */
+  /** Normalized surface form → dictionary entry id (Russian/Spanish/French). */
   forms: Map<string, number>;
   lookup: (form: string) => number | null;
 }
@@ -195,8 +195,8 @@ export function loadDictionaryJson(language: LanguageCode = 'zh'): Promise<Dicti
 /**
  * Normalizes a surface form for the forms lookup:
  * - Russian: trim, lowercase, `ё` → `е` (legacy behavior).
- * - Spanish: trim, lowercase, NFC — accents preserved (`si` ≠ `sí`,
- *   matching `Content.Tokenizer.Spanish.normalize_form/1`).
+ * - Spanish/French: trim, lowercase, NFC — accents preserved (`si` ≠ `sí`,
+ *   `cote` ≠ `côte`, matching the backend tokenizer `normalize_form/1`).
  * - Chinese: trim, lowercase (forms.json is unused for zh).
  */
 export function normalizeFormKey(
@@ -205,7 +205,7 @@ export function normalizeFormKey(
 ): string {
   const trimmed = value.trim().toLowerCase();
   if (language === 'ru') return trimmed.replace(/ё/g, 'е');
-  if (language === 'es') return trimmed.normalize('NFC');
+  if (language === 'es' || language === 'fr') return trimmed.normalize('NFC');
   return trimmed;
 }
 
@@ -234,7 +234,7 @@ export function buildFormsIndex(
 /**
  * Loads the normalized form → entry id lookup for a language (formsPath is
  * null for zh, so that resolves to an empty index). No-arg calls default to
- * Russian for backward compatibility. Spanish `forms.json` is
+ * Russian for backward compatibility. Spanish/French `forms.json` is
  * `{forms: {normalized: entryId}}` with NFC/accent-preserving keys.
  */
 export async function loadFormsIndex(language: LanguageCode = 'ru'): Promise<FormsIndex> {

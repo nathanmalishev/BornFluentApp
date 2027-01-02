@@ -74,7 +74,7 @@ export interface StoryCast {
 
 export interface Story {
   id: number;
-  /** Optional content-language metadata (Russian/Spanish bundled content). */
+  /** Optional content-language metadata (Russian/Spanish/French bundled content). */
   language?: LanguageCode;
   slug: string;
   titleZh: string;

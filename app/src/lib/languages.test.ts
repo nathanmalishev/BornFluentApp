@@ -22,13 +22,15 @@ import {
 } from './languages';
 
 describe('language registry', () => {
-  it('registers Chinese, Russian and Spanish with Chinese as the default fallback', () => {
-    expect(supportedLanguages().map((l) => l.code)).toEqual(['zh', 'ru', 'es']);
+  it('registers Chinese, Russian, Spanish and French with Chinese as the default fallback', () => {
+    expect(supportedLanguages().map((l) => l.code)).toEqual(['zh', 'ru', 'es', 'fr']);
     expect(getLanguage('zh')?.name).toBe('Chinese');
     expect(getLanguage('ru')?.name).toBe('Russian');
     expect(getLanguage('ru')?.nativeName).toBe('Русский');
     expect(getLanguage('es')?.name).toBe('Spanish');
     expect(getLanguage('es')?.nativeName).toBe('Español');
+    expect(getLanguage('fr')?.name).toBe('French');
+    expect(getLanguage('fr')?.nativeName).toBe('Français');
     expect(languageConfig('unknown').code).toBe('zh');
     expect(getLanguage('unknown')).toBeNull();
   });
@@ -46,12 +48,19 @@ describe('language registry', () => {
     expect(normalizeLanguage('Spanish')).toBe('es');
     expect(normalizeLanguage('ESPAÑOL')).toBe('es');
     expect(normalizeLanguage('castellano')).toBe('es');
+    expect(normalizeLanguage('fr')).toBe('fr');
+    expect(normalizeLanguage('fr-FR')).toBe('fr');
+    expect(normalizeLanguage('French')).toBe('fr');
+    expect(normalizeLanguage('français')).toBe('fr');
+    expect(normalizeLanguage('FRANCAIS')).toBe('fr');
     expect(normalizeLanguage('de')).toBeNull();
     expect(normalizeLanguage('')).toBeNull();
     expect(normalizeLanguage(null)).toBeNull();
     expect(isSupportedLanguage('russian')).toBe(true);
     expect(isSupportedLanguage('spanish')).toBe(true);
-    expect(isSupportedLanguage('fr')).toBe(false);
+    expect(isSupportedLanguage('french')).toBe(true);
+    expect(isSupportedLanguage('fr')).toBe(true);
+    expect(isSupportedLanguage('de')).toBe(false);
   });
 });
 
@@ -91,6 +100,21 @@ describe('levels', () => {
     expect(parseLevel('ru', 'D1')).toBeNull();
     expect(minLevel('ru')).toBe(1);
     expect(maxLevel('ru')).toBe(6);
+  });
+
+  it('uses CEFR A1–C2 mapped to integers 1–6 for French', () => {
+    expect(languageLevels('fr')).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(languageLevels('fr').map((level) => levelLabel('fr', level))).toEqual([
+      'A1',
+      'A2',
+      'B1',
+      'B2',
+      'C1',
+      'C2',
+    ]);
+    expect(parseLevel('fr', 'b2')).toBe(4);
+    expect(parseLevel('fr', '7')).toBeNull();
+    expect(parseLevel('fr', 'HSK 3')).toBeNull();
   });
 
   it('uses CEFR A1–C2 mapped to integers 1–6 for Spanish', () => {
@@ -166,6 +190,39 @@ describe('features and speech', () => {
     expect(es.readingAidModes).toEqual(['off', 'smart', 'full']);
   });
 
+  it('disables French reading aid while enabling listening and number games', () => {
+    const fr = languageConfig('fr').features;
+    expect(fr).toMatchObject({
+      readingAid: false,
+      readingAidLabel: 'Reading aid',
+      tones: false,
+      toneColors: false,
+      toneGuesser: false,
+      numberGames: true,
+      listeningGame: true,
+      customStories: true,
+      carMode: true,
+      assessment: false,
+    });
+  });
+
+  it('exposes French locale and voice pool', () => {
+    const fr = languageConfig('fr');
+    expect(fr.locale).toBe('fr-FR');
+    expect(fr.speech.locale).toBe('fr-FR');
+    expect(fr.speech.defaultWordVoice).toBe('fr-FR-DeniseNeural');
+    expect(fr.speech.femaleVoices).toEqual([
+      'fr-FR-DeniseNeural',
+      'fr-FR-EloiseNeural',
+    ]);
+    expect(fr.speech.maleVoices).toEqual(['fr-FR-HenriNeural']);
+    expect(fr.speech.voices.map((v) => v.id)).toEqual([
+      'fr-FR-DeniseNeural',
+      'fr-FR-EloiseNeural',
+      'fr-FR-HenriNeural',
+    ]);
+  });
+
   it('exposes language locales and voice pools', () => {
     const zh = languageConfig('zh');
     expect(zh.speech.locale).toBe('zh-CN');
@@ -232,12 +289,22 @@ describe('paths and routing helpers', () => {
       coversPath: '/covers/es',
       seedPrefix: 'es/seed',
     });
+    expect(languagePaths('fr')).toMatchObject({
+      contentBase: '/content/fr',
+      catalogPath: '/content/fr/catalog.json',
+      dictionaryPath: '/content/fr/dictionary.json',
+      formsPath: '/content/fr/forms.json',
+      coversPath: '/covers/fr',
+      seedPrefix: 'fr/seed',
+    });
     expect(coverPath('zh', 'story')).toBe('/covers/story.svg');
     expect(coverPath('ru', 'ru1-4')).toBe('/covers/ru/ru1-4.svg');
     expect(coverPath('es', 'es1-1')).toBe('/covers/es/es1-1.svg');
+    expect(coverPath('fr', 'fr1-1')).toBe('/covers/fr/fr1-1.svg');
     expect(seedKey('zh', 'audio/words/abc.mp3')).toBe('seed/audio/words/abc.mp3');
     expect(seedKey('ru', '/audio/words/abc.mp3')).toBe('ru/seed/audio/words/abc.mp3');
     expect(seedKey('es', '/audio/words/abc.mp3')).toBe('es/seed/audio/words/abc.mp3');
+    expect(seedKey('fr', '/audio/words/abc.mp3')).toBe('fr/seed/audio/words/abc.mp3');
   });
 
   it('builds language-prefixed paths with Chinese unprefixed', () => {
@@ -260,6 +327,11 @@ describe('paths and routing helpers', () => {
     expect(languagePath('ru', '/es/vocab')).toBe('/ru/vocab');
     expect(languagePath('es', 'vocab')).toBe('/es/vocab');
     expect(languageHomePath('es')).toBe('/es');
+    expect(languagePath('fr', '/')).toBe('/fr');
+    expect(languagePath('fr', '/vocab')).toBe('/fr/vocab');
+    expect(languagePath('fr', '/fr/vocab')).toBe('/fr/vocab');
+    expect(languagePath('zh', '/fr/vocab')).toBe('/vocab');
+    expect(languageHomePath('fr')).toBe('/fr');
   });
 
   it('strips prefixes and switches language preserving route/query', () => {
@@ -277,6 +349,9 @@ describe('paths and routing helpers', () => {
     expect(languageSwitchPath('es', '/vocab?level=2')).toBe('/es/vocab?level=2');
     expect(languageSwitchPath('ru', '/es/vocab?level=2')).toBe('/ru/vocab?level=2');
     expect(languageSwitchPath('zh', '/es/vocab?level=2')).toBe('/vocab?level=2');
+    expect(stripLanguagePrefix('/fr')).toBe('/');
+    expect(stripLanguagePrefix('/fr/vocab?x=1')).toBe('/vocab?x=1');
+    expect(languageSwitchPath('fr', '/vocab?level=2')).toBe('/fr/vocab?level=2');
   });
 
   it('derives route language and flags unknown single-segment paths', () => {
@@ -297,6 +372,10 @@ describe('paths and routing helpers', () => {
     expect(invalidLanguageSegment('/es')).toBeNull();
     expect(invalidLanguageSegment('/es/vocab')).toBeNull();
     expect(invalidLanguageSegment('/es/settings')).toBeNull();
+    expect(languageFromPath('/fr')).toBe('fr');
+    expect(languageFromPath('/fr/vocab?x=1')).toBe('fr');
+    expect(invalidLanguageSegment('/fr')).toBeNull();
+    expect(invalidLanguageSegment('/fr/vocab')).toBeNull();
     expect(invalidLanguageSegment('/vocab')).toBeNull();
     expect(invalidLanguageSegment('/welcome')).toBeNull();
   });

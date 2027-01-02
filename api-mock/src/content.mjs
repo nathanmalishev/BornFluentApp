@@ -10,25 +10,26 @@ function normalizeForm(value) {
   return String(value ?? '').trim().toLowerCase().replace(/ё/g, 'е');
 }
 
-// Mirror Tokenizer.Spanish.normalize_form: trim, lowercase, NFC while keeping accents.
-function normalizeSpanishForm(value) {
+// Mirror Tokenizer.Spanish/French.normalize_form: trim, lowercase, NFC while keeping accents.
+function normalizeLatinForm(value) {
   return String(value ?? '').trim().toLowerCase().normalize('NFC');
 }
 
 /**
  * Splits a word-list input. Chinese uses the reference punctuation/whitespace
- * split; Russian preserves hyphens and accepts commas/newlines/spaces; Spanish
- * splits on any non-Latin character (hyphens/apostrophes are separators).
+ * split; Russian preserves hyphens and accepts commas/newlines/spaces;
+ * Spanish/French split on any non-Latin character (hyphens/apostrophes are
+ * separators).
  */
 function parseWordList(input, language = 'zh') {
   if (typeof input === 'string') {
-    if (language === 'es') {
+    if (language === 'es' || language === 'fr') {
       const seen = new Set();
       const out = [];
       for (const part of input.split(/[^\p{Script=Latin}\p{M}]+/u)) {
         const trimmed = part.trim();
         if (!trimmed) continue;
-        const key = normalizeSpanishForm(trimmed);
+        const key = normalizeLatinForm(trimmed);
         if (!key || seen.has(key)) continue;
         seen.add(key);
         out.push(trimmed);
@@ -62,8 +63,8 @@ function parseWordList(input, language = 'zh') {
       if (typeof item !== 'string') continue;
       const trimmed = item.trim();
       if (!trimmed) continue;
-      if (language === 'es') {
-        const key = normalizeSpanishForm(trimmed);
+      if (language === 'es' || language === 'fr') {
+        const key = normalizeLatinForm(trimmed);
         if (!key || seen.has(key)) continue;
         seen.add(key);
       } else if (out.includes(trimmed)) {
@@ -89,7 +90,7 @@ function isCyrillicWord(value) {
   );
 }
 
-function isSpanishWord(value) {
+function isLatinWord(value) {
   return (
     typeof value === 'string' &&
     value.length > 0 &&
@@ -103,10 +104,10 @@ function cefrLevelLabel(level) {
   return labels[level] ?? `A${level}`;
 }
 
-const SPANISH_LATIN_ONLY_RE = /^[\p{Script=Latin}\p{M}]+(?:[ -][\p{Script=Latin}\p{M}]+)*$/u;
-const SPANISH_SPLIT_RE = /[\s,，、;；!?！？.。:：()（）\[\]【】"'“”‘’¿¡«»…\u2014\u2013]+/u;
+const LATIN_ONLY_RE = /^[\p{Script=Latin}\p{M}]+(?:[ -][\p{Script=Latin}\p{M}]+)*$/u;
+const LATIN_SPLIT_RE = /[\s,，、;；!?！？.。:：()（）\[\]【】"'“”‘’¿¡«»…\u2014\u2013]+/u;
 
-function spanishNonTargetTokens(input) {
+function latinNonTargetTokens(input) {
   const sources = [];
   if (typeof input === 'string') sources.push(input);
   else if (Array.isArray(input)) {
@@ -114,10 +115,10 @@ function spanishNonTargetTokens(input) {
   }
   const tokens = [];
   for (const source of sources) {
-    for (const part of source.split(SPANISH_SPLIT_RE)) {
+    for (const part of source.split(LATIN_SPLIT_RE)) {
       const token = part.trim();
       if (!token) continue;
-      if (SPANISH_LATIN_ONLY_RE.test(token)) continue;
+      if (LATIN_ONLY_RE.test(token)) continue;
       if (!tokens.includes(token)) tokens.push(token);
     }
   }
@@ -136,7 +137,7 @@ function isBlankWordInput(input) {
 const CEFR_LABEL_TO_LEVEL = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
 
 export function loadContent(repoRoot, language = 'zh') {
-  const lang = language === 'ru' || language === 'es' ? language : 'zh';
+  const lang = language === 'ru' || language === 'es' || language === 'fr' ? language : 'zh';
   const contentDir = path.join(
     repoRoot,
     'app',
@@ -186,12 +187,12 @@ export function loadContent(repoRoot, language = 'zh') {
     if (entry && entry.id != null) dictionaryEntryIds.add(entry.id);
     if (!entry || typeof entry.simplified !== 'string' || !entry.simplified) continue;
     const level = Number.isInteger(entry.hskLevel) ? entry.hskLevel : null;
-    if (lang === 'ru' || lang === 'es') {
-      const key = lang === 'es' ? normalizeSpanishForm(entry.simplified) : normalizeForm(entry.simplified);
+    if (lang === 'ru' || lang === 'es' || lang === 'fr') {
+      const key = lang === 'ru' ? normalizeForm(entry.simplified) : normalizeLatinForm(entry.simplified);
       const existing = wordLevels.get(key);
       if (existing === undefined) wordLevels.set(key, level);
-      else if (lang === 'es') {
-        // Exact Spanish headwords win and duplicates keep the highest level.
+      else if (lang === 'es' || lang === 'fr') {
+        // Exact Latin headwords win and duplicates keep the highest level.
         if (level != null && (existing == null || level > existing)) wordLevels.set(key, level);
       } else if (level != null && (existing == null || level < existing)) wordLevels.set(key, level);
     } else {
@@ -203,7 +204,7 @@ export function loadContent(repoRoot, language = 'zh') {
       }
     }
   }
-  if (lang === 'ru' || lang === 'es') {
+  if (lang === 'ru' || lang === 'es' || lang === 'fr') {
     // Inflected forms: normalized surface → entry id → level.
     const entryById = new Map(entries.map((entry) => [entry.id, entry]));
     try {
@@ -213,10 +214,10 @@ export function loadContent(repoRoot, language = 'zh') {
         const entry = entryById.get(entryId);
         if (!entry) continue;
         const level = Number.isInteger(entry.hskLevel) ? entry.hskLevel : null;
-        const key = lang === 'es' ? normalizeSpanishForm(form) : normalizeForm(form);
+        const key = lang === 'ru' ? normalizeForm(form) : normalizeLatinForm(form);
         const existing = wordLevels.get(key);
         if (existing === undefined) wordLevels.set(key, level);
-        else if (lang !== 'es' && level != null && (existing == null || level < existing)) {
+        else if (lang !== 'es' && lang !== 'fr' && level != null && (existing == null || level < existing)) {
           wordLevels.set(key, level);
         }
       }
@@ -254,9 +255,9 @@ export function loadContent(repoRoot, language = 'zh') {
   }
 
   function levelForWord(word) {
-    if (lang === 'es') {
-      if (!isSpanishWord(word)) return null;
-      const level = wordLevels.get(normalizeSpanishForm(word));
+    if (lang === 'es' || lang === 'fr') {
+      if (!isLatinWord(word)) return null;
+      const level = wordLevels.get(normalizeLatinForm(word));
       return Number.isInteger(level) ? level : null;
     }
     if (lang === 'ru') {
@@ -298,8 +299,8 @@ export function loadContent(repoRoot, language = 'zh') {
         unrecognized.push(word);
       }
     }
-    if (lang === 'es') {
-      for (const token of spanishNonTargetTokens(input)) {
+    if (lang === 'es' || lang === 'fr') {
+      for (const token of latinNonTargetTokens(input)) {
         if (recognized.includes(token)) continue;
         if (!unrecognized.includes(token)) unrecognized.push(token);
       }
@@ -308,7 +309,7 @@ export function loadContent(repoRoot, language = 'zh') {
   }
 
   function validateWordList(input, selectedLevel) {
-    if (lang === 'es' && isBlankWordInput(input)) {
+    if ((lang === 'es' || lang === 'fr') && isBlankWordInput(input)) {
       return { recognized: [], unrecognized: [], hsk_level_hint: null };
     }
     const { recognized, unrecognized, wordDetails } = wordListBreakdown(input);
@@ -317,7 +318,7 @@ export function loadContent(repoRoot, language = 'zh') {
     const hint = { suggested, words: wordDetails };
     if (Number.isInteger(selectedLevel)) {
       const above = wordDetails.filter((detail) => detail.level > selectedLevel);
-      if (lang === 'es') {
+      if (lang === 'es' || lang === 'fr') {
         hint.selected_level = selectedLevel;
         hint.suggested_level = suggested;
         hint.above_words = above.map((detail) => detail.word);
@@ -365,6 +366,11 @@ export function loadContent(repoRoot, language = 'zh') {
             { base: stories[0], id: 9201, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
             { base: stories[1], id: 9202, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },
           ]
+        : lang === 'fr'
+          ? [
+              { base: stories[0], id: 9301, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
+              { base: stories[1], id: 9302, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },
+            ]
         : [
             { base: stories[0], id: 9001, author: 'demo_writer', createdAt: '2026-01-04T10:00:00Z' },
             { base: stories[1], id: 9002, author: 'learner_active', createdAt: '2026-01-05T10:00:00Z' },

@@ -135,6 +135,7 @@ function sentenceParts(
 
 export function ClozePage() {
   const { catalog, dictionary, settings, wordProgress, recordActivity, language } = useApp();
+  const readingAid = languageConfig(language).features.readingAid;
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -551,7 +552,9 @@ export function ClozePage() {
                       <span className="font-cjk font-semibold">
                         {entryDisplay(entry, script, language)}
                       </span>
-                      <span className="font-medium text-primary">{entry.pinyin}</span>
+                      {readingAid && (
+                        <span className="font-medium text-primary">{entry.pinyin}</span>
+                      )}
                       <span className="text-xs text-base-content/60">
                         {formatDefinitions(entry.definitions, 1)}
                       </span>
@@ -619,7 +622,8 @@ export function ClozePage() {
                   </span>
                   <span>{parts.after}</span>
                 </p>
-                {(evaluation.answered || settings.pinyinMode === 'full') &&
+                {readingAid &&
+                  (evaluation.answered || settings.pinyinMode === 'full') &&
                   current.sentence.pinyin && (
                     <p
                       id="cloze-sentence-pinyin"
@@ -668,7 +672,9 @@ export function ClozePage() {
                       <span className="font-cjk break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
                         {display}
                       </span>
-                      <span className="text-base font-medium text-primary">{reading}</span>
+                      {readingAid && (
+                        <span className="text-base font-medium text-primary">{reading}</span>
+                      )}
                       {evaluation.answered && (
                         <span className="line-clamp-2 text-xs leading-relaxed text-base-content/65">
                           {formatDefinitions(option.definitions, 1)}
@@ -709,9 +715,13 @@ export function ClozePage() {
                         <span className="font-cjk font-semibold">
                           {entryDisplay(current.blank.entry, script, language)}
                         </span>{' '}
-                        <span className="font-semibold text-primary">
-                          {current.blank.entry.pinyin}
-                        </span>{' '}
+                        {readingAid && (
+                          <>
+                            <span className="font-semibold text-primary">
+                              {current.blank.entry.pinyin}
+                            </span>{' '}
+                          </>
+                        )}
                         <span className="text-base-content/60">
                           — {formatDefinitions(current.blank.entry.definitions, 2)}
                         </span>

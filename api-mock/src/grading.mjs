@@ -63,7 +63,7 @@ function similarityScore(referenceTokens, answerTokens) {
   return Math.max(0, Math.min(MAX_SCORE_WITHOUT_EXACT, Math.round(MAX_SCORE_WITHOUT_EXACT * similarity)));
 }
 
-function normalizeSpanishForCompare(value) {
+function normalizeLatinForCompare(value) {
   return String(value ?? '')
     .normalize('NFD')
     .replace(/\p{Mn}+/gu, '')
@@ -73,24 +73,24 @@ function normalizeSpanishForCompare(value) {
     .replace(/\s+/gu, ' ');
 }
 
-function spanishTokens(value) {
-  const normalized = normalizeSpanishForCompare(value);
+function latinTokens(value) {
+  const normalized = normalizeLatinForCompare(value);
   return normalized ? normalized.split(' ') : [];
 }
 
-function gradeSpanishListening(sentence, answer) {
-  const spanishText = typeof sentence.zhText === 'string' ? sentence.zhText : '';
+function gradeLatinListening(sentence, answer) {
+  const targetText = typeof sentence.zhText === 'string' ? sentence.zhText : '';
   const englishText = typeof sentence.enText === 'string' ? sentence.enText : '';
 
-  const normalizedAnswer = normalizeSpanishForCompare(answer);
+  const normalizedAnswer = normalizeLatinForCompare(answer);
   if (!normalizedAnswer) return { score: 0, passed: false };
 
-  const normalizedTarget = normalizeSpanishForCompare(spanishText);
+  const normalizedTarget = normalizeLatinForCompare(targetText);
   if (normalizedTarget && normalizedAnswer === normalizedTarget) {
     return { score: 100, passed: true };
   }
 
-  const normalizedEnglish = normalizeSpanishForCompare(englishText);
+  const normalizedEnglish = normalizeLatinForCompare(englishText);
   if (normalizedEnglish && normalizedEnglish !== normalizedTarget && normalizedAnswer === normalizedEnglish) {
     return { score: 90, passed: true };
   }
@@ -106,8 +106,8 @@ function gradeSpanishListening(sentence, answer) {
     return { score: 90, passed: true };
   }
 
-  const referenceTokens = spanishTokens(spanishText);
-  const answerTokens = spanishTokens(answer);
+  const referenceTokens = latinTokens(targetText);
+  const answerTokens = latinTokens(answer);
   if (referenceTokens.length === 0 || answerTokens.length === 0) {
     return { score: 0, passed: false };
   }
@@ -129,8 +129,8 @@ export function gradeListening(sentence, rawAnswer, language = 'zh') {
     .replace(/[\p{Cc}]+/gu, ' ')
     .trim();
 
-  if (language === 'es') {
-    return gradeSpanishListening(sentence, answer);
+  if (language === 'es' || language === 'fr') {
+    return gradeLatinListening(sentence, answer);
   }
 
   const zhText = typeof sentence.zhText === 'string' ? sentence.zhText : '';

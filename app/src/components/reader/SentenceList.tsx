@@ -231,9 +231,11 @@ function TokenSpan({
   onTokenClick: (sentence: SentenceView, token: TokenView) => void;
   language: LanguageCode;
 }) {
-  const showPinyin = showPinyinFor(settings.pinyinMode, status, token.pinyin);
+  const config = languageConfig(language);
+  const readingAid = config.features.readingAid;
+  const showPinyin = readingAid && showPinyinFor(settings.pinyinMode, status, token.pinyin);
   const toneClassValue =
-    settings.toneColors && languageConfig(language).features.toneColors
+    settings.toneColors && config.features.toneColors
       ? toneClass(token.tone, language)
       : null;
 
@@ -251,10 +253,10 @@ function TokenSpan({
       data-end-ms={token.timed && token.endMs !== null ? token.endMs : undefined}
       data-word-index={token.wordIndex ?? undefined}
       data-surface={surface}
-      data-tone={token.tone ?? undefined}
+      data-tone={readingAid ? token.tone ?? undefined : undefined}
       data-status={status}
       data-entry-id={token.entryId ?? undefined}
-      data-pinyin={token.pinyin}
+      data-pinyin={readingAid ? token.pinyin : undefined}
       data-active={active ? 'true' : undefined}
       aria-label={surface}
       className={[
@@ -269,16 +271,18 @@ function TokenSpan({
         .filter(Boolean)
         .join(' ')}
     >
-      <span
-        id={`token-${token.key}-pinyin`}
-        className={[
-          'pointer-events-none block h-[1.15em] w-full overflow-hidden whitespace-nowrap text-center text-[0.4em] font-medium leading-none text-base-content/55 transition-opacity duration-150',
-          showPinyin ? 'opacity-100' : 'select-none opacity-0',
-        ].join(' ')}
-        aria-hidden={showPinyin ? 'false' : 'true'}
-      >
-        {showPinyin ? token.pinyin : ''}
-      </span>
+      {readingAid && (
+        <span
+          id={`token-${token.key}-pinyin`}
+          className={[
+            'pointer-events-none block h-[1.15em] w-full overflow-hidden whitespace-nowrap text-center text-[0.4em] font-medium leading-none text-base-content/55 transition-opacity duration-150',
+            showPinyin ? 'opacity-100' : 'select-none opacity-0',
+          ].join(' ')}
+          aria-hidden={showPinyin ? 'false' : 'true'}
+        >
+          {showPinyin ? token.pinyin : ''}
+        </span>
+      )}
       <span className={['font-cjk block whitespace-nowrap leading-[1.35]', toneClassValue ?? ''].join(' ')}>
         {surface}
       </span>

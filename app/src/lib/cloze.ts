@@ -27,9 +27,9 @@ export interface ClozeBlank {
   charEnd: number | null;
   entry: DictionaryEntry;
   options: DictionaryEntry[];
-  /** Inflected surface actually shown in the sentence (Spanish tokens). */
+  /** Inflected surface actually shown in the sentence (Spanish/French tokens). */
   surface?: string;
-  /** Stress-marked reading for the inflected surface (Spanish tokens). */
+  /** Reading for the inflected surface (Spanish/French tokens). */
   reading?: string;
 }
 
@@ -308,33 +308,34 @@ function sentenceCandidates(
     if (!entry && typeof token.dictionaryEntryId === 'number') {
       entry = entriesById.get(token.dictionaryEntryId);
     }
-    // Spanish fallback for un-inflated tokens without a dictionaryEntryId:
-    // resolve the normalized surface directly against entry headwords.
-    if (!entry && language === 'es') {
+    // Spanish/French fallback for un-inflated tokens without a
+    // dictionaryEntryId: resolve the normalized surface against headwords.
+    if (!entry && (language === 'es' || language === 'fr')) {
       const surface = tokenSurface(token);
-      if (surface !== '') entry = entriesByForm.get(normalizeSpanishForm(surface));
+      if (surface !== '') entry = entriesByForm.get(normalizeLatinForm(surface));
     }
     if (!entry) continue;
     if (typeof entry.simplified !== 'string' || entry.simplified === '') continue;
     // Keep blanks aligned with dictionary surfaces (skip fused tokenizations
     // such as 你好 -> 你 where the display word would not match the token).
     // Russian tokens may be inflected: compare normalized surface/headword.
-    // Spanish tokens carry an inflected surface ("Soy", "casas") plus a
-    // `dictionaryEntryId` pointing at the lemma entry ("ser", "casa"); the
-    // tokenizer only assigns that id when the surface resolves to the entry,
-    // so the id match is authoritative. Normalized surface comparison (trim,
-    // lowercase, NFC, accents preserved) is a fallback for un-inflated tokens.
+    // Spanish/French tokens carry an inflected surface ("Soy", "habite") plus
+    // a `dictionaryEntryId` pointing at the lemma entry ("ser", "habiter");
+    // the tokenizer only assigns that id when the surface resolves to the
+    // entry, so the id match is authoritative. Normalized surface comparison
+    // (trim, lowercase, NFC, accents preserved) is a fallback for un-inflated
+    // tokens.
     const surface = tokenSurface(token);
     const matches =
       language === 'ru'
         ? surface.trim().toLowerCase() === entry.simplified.trim().toLowerCase() ||
           normalizeRussianForm(surface) === normalizeRussianForm(entry.simplified)
-        : language === 'es'
+        : language === 'es' || language === 'fr'
           ? (typeof token.dictionaryEntryId === 'number' &&
               token.dictionaryEntryId === entry.id) ||
             (token.dictionaryEntry != null && token.dictionaryEntry.id === entry.id) ||
             (surface !== '' &&
-              normalizeSpanishForm(surface) === normalizeSpanishForm(entry.simplified))
+              normalizeLatinForm(surface) === normalizeLatinForm(entry.simplified))
           : surface === entry.simplified;
     if (!matches) continue;
     if (savedIds && !savedIds.has(entry.id)) continue;
@@ -349,8 +350,8 @@ function normalizeRussianForm(value: string): string {
   return value.trim().toLowerCase().replace(/ё/g, 'е');
 }
 
-/** Mirrors the Spanish tokenizer `normalize_form/1`: trim, lowercase, NFC; accents stay distinct. */
-function normalizeSpanishForm(value: string): string {
+/** Mirrors the Spanish/French tokenizer `normalize_form/1`: trim, lowercase, NFC; accents stay distinct. */
+function normalizeLatinForm(value: string): string {
   return value.trim().toLowerCase().normalize('NFC');
 }
 
@@ -385,9 +386,9 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
       entry &&
       typeof entry.simplified === 'string' &&
       entry.simplified !== '' &&
-      !entriesByForm.has(normalizeSpanishForm(entry.simplified))
+      !entriesByForm.has(normalizeLatinForm(entry.simplified))
     ) {
-      entriesByForm.set(normalizeSpanishForm(entry.simplified), entry);
+      entriesByForm.set(normalizeLatinForm(entry.simplified), entry);
     }
   }
   const source = opts.source ?? 'stories';
@@ -452,8 +453,12 @@ export function buildClozeRounds(opts: ClozeBuildOptions): ClozeRound[] {
         charEnd: numericField(candidate.token, 'charEnd'),
         entry: candidate.entry,
         options,
-        ...(language === 'es' && surfaceText !== '' ? { surface: surfaceText } : {}),
-        ...(language === 'es' && tokenReading ? { reading: tokenReading } : {}),
+        ...((language === 'es' || language === 'fr') && surfaceText !== ''
+          ? { surface: surfaceText }
+          : {}),
+        ...((language === 'es' || language === 'fr') && tokenReading
+          ? { reading: tokenReading }
+          : {}),
       },
     });
   }

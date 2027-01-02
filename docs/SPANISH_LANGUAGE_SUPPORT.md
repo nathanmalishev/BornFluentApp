@@ -1,14 +1,14 @@
 # Spanish language support (zh + ru + es)
 
-BornFluent now supports three study languages: Chinese (`zh`, unchanged default), Russian (`ru`), and Spanish (`es`, CEFR A1–C2). The UI chrome stays English, matching the reference app. Russian-specific behavior is documented in [RUSSIAN_LANGUAGE_SUPPORT.md](RUSSIAN_LANGUAGE_SUPPORT.md).
+BornFluent now supports four study languages: Chinese (`zh`, unchanged default), Russian (`ru`), Spanish (`es`, CEFR A1–C2), and French (`fr` — see [FRENCH_LANGUAGE_SUPPORT.md](FRENCH_LANGUAGE_SUPPORT.md)). The UI chrome stays English, matching the reference app. Russian-specific behavior is documented in [RUSSIAN_LANGUAGE_SUPPORT.md](RUSSIAN_LANGUAGE_SUPPORT.md).
 
 ## Routes & onboarding
 
 - Literal prefixes: `/zh/...`, `/ru/...`, and `/es/...` mirror every route (including `/welcome`, `/attribution`, legal, auth, settings, vocab, reader, etc.).
 - Unprefixed routes remain Chinese (`/vocab`, `/settings`); only `/` redirects to `/es` (or `/ru`) when the persisted device preference is that language.
-- Fresh installs with no persisted language choice route to `/welcome`, which now shows three cards: `#welcome-language-zh`, `#welcome-language-ru`, and `#welcome-language-es` (`Español · SPANISH · CEFR A1–C2 · Listening games, Spanish audio`).
+- Fresh installs with no persisted language choice route to `/welcome`, which now shows four cards: `#welcome-language-zh`, `#welcome-language-ru`, `#welcome-language-es`, and `#welcome-language-fr` (`Español · SPANISH · CEFR A1–C2 · Listening games, Spanish audio`).
 - Language switching lives in Settings (`#settings-language-section`, 3-card grid) and is device-local (`preferredLanguage` + `languageChosen` in app-state-v4), not part of server sync settings.
-- Unknown single-segment language paths render an “Unsupported language” page listing Chinese, Russian, and Spanish.
+- Unknown single-segment language paths render an “Unsupported language” page listing Chinese, Russian, Spanish, and French.
 
 ## Language config (`app/src/lib/languages.ts`)
 
@@ -27,7 +27,7 @@ BornFluent now supports three study languages: Chinese (`zh`, unchanged default)
   - `stories.json` — 37 stories (111 chapters, 573 sentences, 4,967 tokens; level 1 has 7 stories, levels 2–6 have 6 each). Pinned manifest order `es1-1..es6-3` then appended `es1-5..es6-6` (mobile story IDs 1–37).
   - `ATTRIBUTION.md` (also copied to `app/public/content/es/ATTRIBUTION.md`).
   - `seed/**` — 2,212 files: 37 SVG covers, 549 word clips, 369 number clips, 111 chapter MP3s, 573 Spanish sentence MP3s, 573 English sentence MP3s. All committed audio lives under `es/seed/...` keys.
-- Build: `node scripts/build-content.mjs --language es` (or `--language zh|ru|es|all`; zh/ru outputs stay byte-identical). Outputs:
+- Build: `node scripts/build-content.mjs --language es` (or `--language zh|ru|es|fr|all`; zh/ru/es outputs stay byte-identical). Outputs:
   - `app/public/content/es/catalog.json` (~964 KB; 37 stories, 111 chapters, 573 sentences, 4,967 tokens, all 4,967 tokens mapped to dictionary entries; 4 multi-speaker stories with distinct Elvira/Ximena/Álvaro casts).
   - `app/public/content/es/dictionary.json` (~114 KB; 549 entries, all 549 with `es/seed/audio/words/<sha256(simplified + NUL + pinyin)[0..24]>.mp3` keys).
   - `app/public/content/es/forms.json` (~57 KB; 3,939 normalized form keys from 3,971 forms; normalization = trim + lowercase + NFC, accents preserved to match the backend Spanish tokenizer). Build registers all normalized dictionary headwords first in a two-pass map, then adds inflected surfaces only when absent, so headwords win collisions (`como` → 27, `pasado` → 125, `camino` → 139, `encuentro` → 300, `cambio` → 230).
@@ -54,7 +54,7 @@ BornFluent now supports three study languages: Chinese (`zh`, unchanged default)
 
 - Local state schema v4 (`app-state-v1`) has `languages: { zh, ru, es }` buckets for word progress, story progress, listening misses, custom dictionary entries, activity (tagged with `language`) and daily challenge records; shared settings/tags/retention remain global.
 - Sync outbox v2 (`bf:sync-outbox-v2`, `languages: { zh, ru, es }`) is per language; legacy v1 migrates to `zh`. Every `/api/v1` request appends `language=ru` or `language=es` when that language is active (zh omits it, keeping the default contract byte-compatible); conflict IDs are prefixed per non-zh language; outbox flush passes the batch language explicitly to `postSync` without mutating the global API language, so concurrent requests stay in the active language. Server pulls capture the requested language before awaiting and merge into that language bucket; pull-in-flight tracking is per language so a language switch is not blocked, and a response older than the current server revision skips shared settings/tags while still merging its captured language records. The same stale-revision guard applies to outbox push (`POST /sync`) responses, not just pulls. Server `revision` remains global.
-- Backup envelope v2 (`languages: { zh?, ru?, es? }` plus shared settings/retention/tags) exports all local buckets, imports legacy v1 as `zh`, applies replace/merge per included language, and validates custom-entry ID collisions per target language. Merge/replace outbox enqueue only touches languages included in the backup, so omitted es/ru buckets are never enqueued from overlapping numeric IDs. Preview lists Chinese, Russian, and Spanish counts.
+- Backup envelope v2 (`languages: { zh?, ru?, es?, fr? }` plus shared settings/retention/tags) exports all local buckets, imports legacy v1 as `zh`, applies replace/merge per included language, and validates custom-entry ID collisions per target language. Merge/replace outbox enqueue only touches languages included in the backup, so omitted es/ru buckets are never enqueued from overlapping numeric IDs. Preview lists Chinese, Russian, Spanish, and French counts.
 - Offline media keys stay namespaced (`seed/...`, `ru/seed/...`, `es/seed/...`); manifests/pack IDs are language-scoped (`community-story-es-<id>`); Spanish has a language-scoped numbers pack (`numbers-es`, 369 `es/seed/audio/numbers/` clips) because number games are enabled; Settings filters number packs by language (legacy `numbers` is treated as Chinese) so zh/es never show or remove each other's pack. Manifest fetches pass the captured language through `api.mediaManifest` to avoid cross-language cache races; `clearMediaCache` clears the shared cache for all languages.
 - `api-mock` also implements `language=es`, Spanish grading, Spanish word-list validation (backend alias order with nil skipping; Spanish hints return backend fields without `message`), Spanish custom voices/options (missing/invalid `hsk_level` → 422 `is invalid`), 6-key listening misses, community levels 1..6, practice disabled/assess 503, and language-scoped sync state. Tests: `api-mock/test/spanish.test.mjs`.
 

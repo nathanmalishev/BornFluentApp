@@ -76,6 +76,10 @@ The two reference web games that were missing from the mobile app are now implem
 - **Larger text / high-contrast theme** and reduced-motion game timings.
 
 
+## French support notes
+
+French (`fr`, CEFR A1–C2) enables reading/vocab/flashcards/custom/community/car/offline/backup/sync, Cloze, Daily Challenge (cloze+meaning mix), the listening game, and both number games (Number listening + Spot Your Number with French number words and 369 pre-generated clips). French has no reading-aid/pinyin overlay (disabled), and tone guesser, pronunciation practice, tone colors, traditional script, and Pleco are hidden/gated (backend feature flags). The bundled content is complete: 19 stories / 57 chapters / 285 sentences / 2,975 tokens (all tokens mapped), 520 dictionary entries (all with word audio), 4,685 forms (4,676 lookup keys), 19 covers; no known content gaps. Rules page ships a French cheat sheet; `/attribution` includes the French starter-dictionary notice.
+
 ## Spanish support notes
 
 Spanish (`es`, CEFR A1–C2) enables reading/vocab/flashcards/custom/community/car/offline/backup/sync, Cloze, Daily Challenge (cloze+meaning mix), the listening game, and both number games (Number listening + Spot Your Number with Spanish number words and 369 pre-generated clips). Tone guesser, pronunciation practice, tone colors, traditional script, and Pleco are hidden/gated (backend feature flags). The bundled content is complete: 37 stories / 111 chapters / 573 sentences / 4,967 tokens (all tokens mapped), 549 dictionary entries (all with word audio), 3,971 forms (3,939 lookup keys), 37 covers; no known content gaps. Rules page ships a Spanish cheat sheet; `/attribution` includes the Spanish starter-dictionary notice.

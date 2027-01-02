@@ -20,6 +20,7 @@ export interface VocabCarPlayStepProps {
   clip: 'word' | 'en';
   repeatWord: boolean;
   shuffle: boolean;
+  showReadingAid?: boolean;
   playbackSpeed: number;
   onExit: () => void;
   onPrevWord: () => void;
@@ -45,6 +46,7 @@ export function VocabCarPlayStep({
   clip,
   repeatWord,
   shuffle,
+  showReadingAid = true,
   playbackSpeed,
   onExit,
   onPrevWord,
@@ -107,7 +109,7 @@ export function VocabCarPlayStep({
           >
             {displayWord}
           </p>
-          {pinyin && (
+          {showReadingAid && pinyin && (
             <p
               id="vocab-car-current-pinyin"
               className="mt-3 text-base font-medium tracking-wide text-base-content/60"

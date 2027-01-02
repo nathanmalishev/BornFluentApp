@@ -104,6 +104,20 @@ function Attribution({ date }: { date: string }) {
         </p>
 
         <h2 className="text-base font-semibold text-base-content">
+          French vocabulary and stories
+        </h2>
+        <p id="attribution-french">
+          The bundled French starter dictionary and seed stories are original curated
+          development content; frequency ranks use a deterministic curated fixture ordering with
+          no external frequency corpus bundled. Audio is synthesized with Azure AI{' '}
+          <span className="whitespace-nowrap">Speech French neural voices</span>:
+          fr-FR-DeniseNeural is the pinned default female voice for word and number clips, and
+          story narration and character voices use fr-FR-DeniseNeural, fr-FR-EloiseNeural, and
+          fr-FR-HenriNeural. Full notices live in priv/data/fr/ATTRIBUTION.md; the bundled copy is
+          content/fr/ATTRIBUTION.md.
+        </p>
+
+        <h2 className="text-base font-semibold text-base-content">
           Audio, artwork, and generation tooling
         </h2>
         <p>
@@ -563,7 +577,9 @@ function Terms({ date }: { date: string }) {
             ? 'Russian vocabulary data includes the bundled starter fixture and derived open dictionary data (CC BY-SA 4.0), with permissive frequency lists; see the Attribution page for details. Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'
             : language === 'es'
               ? 'Spanish vocabulary data includes the bundled starter dictionary and seed stories with frequency ranks derived from the hermitdave/FrequencyWords Spanish list (MIT); see the Attribution page for details. Any redistribution of derived vocabulary data must preserve the applicable attribution terms.'
-              : 'Vocabulary data includes CC-CEDICT (CC BY-SA) and HSK word lists (MIT). Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'}
+              : language === 'fr'
+                ? 'French vocabulary data includes the bundled starter dictionary and seed stories with deterministic curated fixture frequency ordering; see the Attribution page for details. Any redistribution of derived vocabulary data must preserve the applicable attribution terms.'
+                : 'Vocabulary data includes CC-CEDICT (CC BY-SA) and HSK word lists (MIT). Any redistribution of derived vocabulary data must preserve the applicable attribution and share-alike terms.'}
         </p>
 
         <h2 className="text-base font-semibold text-base-content">Changes and termination</h2>

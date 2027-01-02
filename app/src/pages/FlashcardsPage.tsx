@@ -1036,9 +1036,11 @@ export function FlashcardsPage() {
 
                   {session.revealed ? (
                     <>
-                      <p id="flashcard-pinyin" className="mt-5 text-lg font-medium text-primary">
-                        {currentEntry.pinyin}
-                      </p>
+                      {languageConfig(language).features.readingAid && (
+                        <p id="flashcard-pinyin" className="mt-5 text-lg font-medium text-primary">
+                          {currentEntry.pinyin}
+                        </p>
+                      )}
                       <p className="mt-2 max-w-md text-base leading-relaxed text-base-content/80">
                         {formatDefinitions(currentEntry.definitions, 3)}
                       </p>

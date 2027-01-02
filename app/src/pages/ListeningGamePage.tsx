@@ -1153,9 +1153,11 @@ export function ListeningGamePage() {
                       >
                         {sentence?.zhText}
                       </p>
-                      <p id="listen-correct-pinyin" className="text-sm font-medium text-primary">
-                        {sentence?.pinyin}
-                      </p>
+                      {config.features.readingAid && (
+                        <p id="listen-correct-pinyin" className="text-sm font-medium text-primary">
+                          {sentence?.pinyin}
+                        </p>
+                      )}
                       <p id="listen-correct-en" className="text-sm text-base-content/70">
                         {sentence?.enText}
                       </p>

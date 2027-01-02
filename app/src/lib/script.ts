@@ -165,7 +165,7 @@ function entryForToken(
 
 /**
  * Displays a dictionary entry in the chosen script. Only Chinese has a
- * simplified/traditional distinction; Russian and Spanish always show the
+ * simplified/traditional distinction; Russian, Spanish, and French always show the
  * entry text unchanged.
  */
 export function entryDisplay(

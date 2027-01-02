@@ -40,6 +40,10 @@ const esDictionary = JSON.parse(
   fs.readFileSync(path.join(appRoot, 'public/content/es/dictionary.json'), 'utf8'),
 );
 const esDictionaryIds = esDictionary.entries.map((entry) => entry.id);
+const frDictionary = JSON.parse(
+  fs.readFileSync(path.join(appRoot, 'public/content/fr/dictionary.json'), 'utf8'),
+);
+const frDictionaryIds = frDictionary.entries.map((entry) => entry.id);
 
 function navCasesFor(language) {
   if (language === 'ru') {
@@ -50,12 +54,12 @@ function navCasesFor(language) {
       { name: 'Account', selector: '#nav-account', path: '/ru/account', ready: '#account-page' },
     ];
   }
-  if (language === 'es') {
+  if (language === 'es' || language === 'fr') {
     return [
-      { name: 'Library', selector: '#nav-library', path: '/es', ready: '#library-greeting' },
-      { name: 'Vocab', selector: '#nav-vocab', path: '/es/vocab', ready: '#vocab-page' },
-      { name: 'Settings', selector: '#nav-settings', path: '/es/settings', ready: '#settings-page' },
-      { name: 'Account', selector: '#nav-account', path: '/es/account', ready: '#account-page' },
+      { name: 'Library', selector: '#nav-library', path: `/${language}`, ready: '#library-greeting' },
+      { name: 'Vocab', selector: '#nav-vocab', path: `/${language}/vocab`, ready: '#vocab-page' },
+      { name: 'Settings', selector: '#nav-settings', path: `/${language}/settings`, ready: '#settings-page' },
+      { name: 'Account', selector: '#nav-account', path: `/${language}/account`, ready: '#account-page' },
     ];
   }
   return [
@@ -133,7 +137,9 @@ async function measureScenario(browser, { words, throttle, rounds, language = 'z
       ? ruDictionaryIds
       : language === 'es'
         ? esDictionaryIds
-        : dictionaryIds;
+        : language === 'fr'
+          ? frDictionaryIds
+          : dictionaryIds;
   if (!Array.isArray(ids) || ids.length === 0) {
     throw new Error(`No dictionary ids available for ${language}`);
   }

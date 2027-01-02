@@ -200,6 +200,6 @@ without adding history entries (like `push_patch`).
 - Report: files changed, store/API calls made, anything not ported and why, test results.
 
 
-## Language routes (`zh`, `ru`, `es`)
+## Language routes (`zh`, `ru`, `es`, `fr`)
 
-Russian routes are literal `/ru/*` aliases and Spanish routes are literal `/es/*` aliases; Chinese remains unprefixed (and `/zh/*` also works). Use `languagePath(language, path)` from `app/src/lib/languages.ts` for every internal link. Feature gating uses `languageConfig(language).features`; levels use `levelLabel`/`parseLevel`; per-language strings use `languageConfig(language).ui`. Never branch on `language === 'ru'` when a feature flag or config field exists (`tones`, `toneColors`, `numberGames`, etc.).
+Russian routes are literal `/ru/*` aliases, Spanish routes `/es/*`, and French routes `/fr/*`; Chinese remains unprefixed (and `/zh/*` also works). Use `languagePath(language, path)` from `app/src/lib/languages.ts` for every internal link. Feature gating uses `languageConfig(language).features`; levels use `levelLabel`/`parseLevel`; per-language strings use `languageConfig(language).ui`. Never branch on `language === 'ru'` when a feature flag or config field exists (`tones`, `toneColors`, `numberGames`, etc.).
